@@ -1,0 +1,132 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+
+import '../core/bridge/lokara_studio_controller.dart';
+import '../core/design_system/layout/adaptive_scaffold.dart';
+import '../core/design_system/theme/lokara_theme_engine.dart';
+import '../features/create_studio/create_studio_screen.dart';
+import '../features/diagnostics/diagnostics_screen.dart';
+import '../features/projects/projects_screen.dart';
+import '../features/settings/settings_screen.dart';
+import '../features/studio_hub/studio_hub_screens.dart';
+import '../features/world_editor/world_editor_screen.dart';
+import '../features/world_logic/world_logic_screen.dart';
+
+class LokaraApp extends StatefulWidget {
+  const LokaraApp({super.key});
+
+  @override
+  State<LokaraApp> createState() => _LokaraAppState();
+}
+
+class _LokaraAppState extends State<LokaraApp> {
+  final LokaraThemeController _themeController = LokaraThemeController();
+  final LokaraStudioController _studioController = LokaraStudioController();
+  final GlobalKey<NavigatorState> _navKey = GlobalKey<NavigatorState>();
+  int _selectedIndex = 0;
+
+  static const _destinations = [
+    LokaraNavDestination(
+      id: 'projects',
+      label: 'Projects',
+      icon: Icons.folder_outlined,
+      selectedIcon: Icons.folder_rounded,
+    ),
+    LokaraNavDestination(
+      id: 'create',
+      label: 'Create',
+      icon: Icons.auto_awesome_outlined,
+      selectedIcon: Icons.auto_awesome_rounded,
+    ),
+    LokaraNavDestination(
+      id: 'world',
+      label: 'World 3D',
+      icon: Icons.public_outlined,
+      selectedIcon: Icons.public_rounded,
+    ),
+    LokaraNavDestination(
+      id: 'logic',
+      label: 'Logic',
+      icon: Icons.rule_folder_outlined,
+      selectedIcon: Icons.rule_folder_rounded,
+    ),
+    LokaraNavDestination(
+      id: 'studio',
+      label: 'Produce',
+      icon: Icons.movie_outlined,
+      selectedIcon: Icons.movie_rounded,
+    ),
+    LokaraNavDestination(
+      id: 'settings',
+      label: 'Settings',
+      icon: Icons.tune_outlined,
+      selectedIcon: Icons.tune_rounded,
+    ),
+  ];
+
+  void _openDiagnostics() {
+    _navKey.currentState?.push(
+      MaterialPageRoute<void>(
+        settings: const RouteSettings(name: 'settings/diagnostics'),
+        builder: (_) => DiagnosticsControlCenterScreen(
+          controller: _studioController,
+          themeController: _themeController,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: Listenable.merge([_themeController, _studioController]),
+      builder: (context, _) {
+        final theme = LokaraThemeFactory.buildThemeData(
+          family: _themeController.family,
+          mode: _themeController.mode,
+        );
+
+        return MaterialApp(
+          title: 'LOKARA',
+          debugShowCheckedModeBanner: false,
+          navigatorKey: _navKey,
+          theme: theme,
+          supportedLocales: const [Locale('en')],
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
+          home: LokaraAdaptiveScaffold(
+            title: _destinations[_selectedIndex].label,
+            destinations: _destinations,
+            selectedIndex: _selectedIndex,
+            onSelectIndex: (i) => setState(() => _selectedIndex = i),
+            themeController: _themeController,
+            body: switch (_selectedIndex) {
+              0 => ProjectsHomeScreen(
+                controller: _studioController,
+                onOpenEditor: () => setState(() => _selectedIndex = 2),
+                onOpenCreate: () => setState(() => _selectedIndex = 1),
+              ),
+              1 => CreateStudioScreen(
+                controller: _studioController,
+                onCreated: () => setState(() => _selectedIndex = 2),
+              ),
+              2 => WorldEditorScreen(controller: _studioController),
+              3 => WorldLogicScreen(controller: _studioController),
+              4 => StudioProductionScreen(
+                controller: _studioController,
+                onOpenDiagnostics: _openDiagnostics,
+              ),
+              _ => SettingsScreen(
+                themeController: _themeController,
+                onOpenDiagnostics: _openDiagnostics,
+              ),
+            },
+          ),
+        );
+      },
+    );
+  }
+}

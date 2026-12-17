@@ -1,0 +1,11 @@
+[package]
+name = "lokara_engine"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+lokara_domain = { path = "../lokara_domain" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+glam.workspace = true

@@ -1,0 +1,185 @@
+use lokara_domain::diagnostics_model::{
+    sanitize_diagnostic_text, DiagnosticSeverity, DiagnosticsSnapshot, SubsystemCheckResult,
+    SubsystemGroup, SubsystemStatus,
+};
+use lokara_domain::director_contract::{
+    PlannedCameraShot, PlannedPropOrSubject, ProductionPlan, SemanticAnchor,
+    CURRENT_DIRECTOR_SCHEMA_VERSION,
+};
+use lokara_domain::geometry::{generate_cube, generate_plane};
+use lokara_domain::logic::{
+    parse_world_logic_markdown, ConflictKind, EvalValue, ExprNode, RuleRegistry, RuleScope,
+    RuleType, WorldRule, RuleOperation,
+};
+use lokara_domain::math::{Aabb, DeterministicRng, Ray, Transform, Vec3};
+use lokara_domain::project::{validate_safe_relative_path, ProjectManifest, QualityTier};
+use std::collections::HashMap;
+
+#[test]
+fn deterministic_rng_reproduces_identical_sequence() {
+    let mut a = DeterministicRng::from_seed(42);
+    let mut b = DeterministicRng::from_seed(42);
+    for _ in 0..32 {
+        assert_eq!(a.next_u64(), b.next_u64());
+    }
+}
+
+#[test]
+fn math_ray_triangle_and_aabb_work() {
+    let ray = Ray::new(Vec3::new(0.0, 2.0, 0.0), Vec3::new(0.0, -1.0, 0.0)).unwrap();
+    let t = ray
+        .intersect_triangle(
+            Vec3::new(-1.0, 0.0, -1.0),
+            Vec3::new(1.0, 0.0, -1.0),
+            Vec3::new(0.0, 0.0, 1.0),
+        )
+        .unwrap();
+    assert!((t - 2.0).abs() < 1e-4);
+    assert!(Transform::default().is_finite());
+    let box_a = Aabb {
+        min: [0.0, 0.0, 0.0],
+        max: [1.0, 1.0, 1.0],
+    };
+    let box_b = Aabb {
+        min: [0.5, 0.5, 0.5],
+        max: [2.0, 2.0, 2.0],
+    };
+    assert!(box_a.intersects(&box_b));
+}
+
+#[test]
+fn path_traversal_is_blocked() {
+    assert!(validate_safe_relative_path("world/world.json").is_ok());
+    assert!(validate_safe_relative_path("../secret.txt").is_err());
+    assert!(validate_safe_relative_path("/etc/passwd").is_err());
+    assert!(validate_safe_relative_path("C:\\Windows\\system.ini").is_err());
+    assert!(validate_safe_relative_path("world/./scene.json").is_err());
+}
+
+#[test]
+fn project_manifest_validates_title_and_schema() {
+    let m = ProjectManifest::new("p-1", "Mountain Valley", "Test", 123, "2026-12-17T00:00:00Z")
+        .expect("valid manifest");
+    assert!(m.validate().is_ok());
+    assert!(ProjectManifest::new("p-2", "   ", "Empty", 1, "2026-12-17T00:00:00Z").is_err());
+}
+
+#[test]
+fn cube_is_watertight_and_plane_is_not_watertight() {
+    let cube = generate_cube(2.0);
+    let cube_report = cube.validate_for_print();
+    assert!(cube_report.is_watertight);
+    assert!(cube_report.is_manifold);
+    assert!(cube_report.printable);
+
+    let plane = generate_plane(10.0, 10.0, 4, 4);
+    let plane_report = plane.validate_for_print();
+    assert!(!plane_report.is_watertight);
+    assert!(!plane_report.printable);
+}
+
+#[test]
+fn world_logic_seed_parses_and_detects_gravity_contradiction() {
+    let seed = include_str!("../../../assets/WORLD_LOGIC_MASTER.md");
+    let rules = parse_world_logic_markdown(seed).expect("seed markdown parses cleanly");
+    assert!(rules.len() >= 5);
+
+    let registry = RuleRegistry::from_rules(rules).expect("registry builds");
+    let conflicting_gravity = WorldRule {
+        id: "PHYS-999".to_string(),
+        heading: "Zero Gravity Override".to_string(),
+        category: "physics".to_string(),
+        rule_type: RuleType::CreativeOverride,
+        scope: RuleScope::Project,
+        priority: 50,
+        override_policy: "allow_conditional".to_string(),
+        status: "active".to_string(),
+        version: "1.0.0".to_string(),
+        tags: vec!["gravity".to_string()],
+        conditions: vec![],
+        operation: RuleOperation {
+            op_id: "physics.set_gravity_y".to_string(),
+            expr: "0.0".to_string(),
+        },
+        dependencies: vec![],
+        explanation: "Attempts to override terrestrial gravity.".to_string(),
+    };
+
+    let conflicts = registry.detect_conflicts(&conflicting_gravity);
+    assert!(conflicts
+        .iter()
+        .any(|c| c.kind == ConflictKind::ScopeOverrideBlocked));
+}
+
+#[test]
+fn safe_ast_evaluates_math_and_blocks_missing_vars() {
+    let ast = ExprNode::Max(
+        Box::new(ExprNode::Var("camera_y".into())),
+        Box::new(ExprNode::Add(
+            Box::new(ExprNode::Var("terrain_y".into())),
+            Box::new(ExprNode::Number(0.35)),
+        )),
+    );
+    let mut vars = HashMap::new();
+    vars.insert("camera_y".into(), EvalValue::Number(9.8));
+    vars.insert("terrain_y".into(), EvalValue::Number(10.0));
+    let out = ast.evaluate(&vars, 0).unwrap();
+    assert_eq!(out, EvalValue::Number(10.35));
+}
+
+#[test]
+fn director_plan_validates_anchors_and_shots() {
+    let plan = ProductionPlan {
+        schema_version: CURRENT_DIRECTOR_SCHEMA_VERSION,
+        project_id: "p-1".into(),
+        revision: 1,
+        deterministic_seed: 777,
+        quality_target: QualityTier::Balanced,
+        premise: "Traveller reaches waterfall".into(),
+        anchors: vec![SemanticAnchor {
+            anchor_id: "waterfall_viewpoint".into(),
+            role: "landmark".into(),
+            biome: "mountain_forest".into(),
+            relative_to: None,
+            min_clearance_m: 2.0,
+        }],
+        entities: vec![PlannedPropOrSubject {
+            entity_id: "traveller_1".into(),
+            generator_id: "character.placeholder.v1".into(),
+            anchor_id: "waterfall_viewpoint".into(),
+            count: 1,
+        }],
+        shots: vec![PlannedCameraShot {
+            shot_id: "shot_1".into(),
+            purpose: "establishing".into(),
+            camera_type: "orbit".into(),
+            target_anchor_id: "waterfall_viewpoint".into(),
+            duration_s: 4.0,
+            fov_deg: 50.0,
+        }],
+        logic_rule_refs: vec!["PHYS-001".into()],
+        unsupported_features: vec![],
+        warnings: vec![],
+    };
+    assert!(plan.validate().is_ok());
+}
+
+#[test]
+fn diagnostics_health_score_and_sanitizer_work() {
+    let results: Vec<SubsystemCheckResult> = SubsystemGroup::ALL
+        .iter()
+        .map(|g| SubsystemCheckResult {
+            group: *g,
+            status: SubsystemStatus::Healthy,
+            severity: DiagnosticSeverity::Info,
+            summary: "OK".into(),
+            latency_ms: 1,
+            root_cause: None,
+        })
+        .collect();
+    assert_eq!(DiagnosticsSnapshot::compute_health_score(&results), 100);
+
+    let sanitized = sanitize_diagnostic_text("Error reading /data/user/0/com.agy/files/secret.json");
+    assert!(!sanitized.contains("/data/user/0/"));
+    assert!(sanitized.contains("<REDACTED_PATH>"));
+}
