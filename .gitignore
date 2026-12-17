@@ -1,0 +1,49 @@
+# Rust
+/target/
+**/*.rs.bk
+lokara_core/target/
+Cargo.lock
+
+# Flutter / Dart
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+build/
+lokara_ui/.flutter-plugins
+lokara_ui/.flutter-plugins-dependencies
+lokara_ui/build/
+lokara_ui/.dart_tool/
+
+# Android / Gradle
+*.iml
+.gradle/
+local.properties
+*.apk
+*.aab
+*.ap_
+*.dex
+*.class
+bin/
+gen/
+out/
+.cxx/
+
+# iOS / macOS
+**/ios/Pods/
+**/ios/.symlinks/
+**/macos/Pods/
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+
+# Windows / Linux
+**/windows/flutter/ephemeral/
+**/linux/flutter/ephemeral/
+
+# IDE & OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+*.log
+*.tmp

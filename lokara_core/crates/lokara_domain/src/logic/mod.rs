@@ -1,0 +1,635 @@
+//! Master World Logic System (`WORLD_LOGIC_MASTER.md`) parser, registry,
+//! conflict detector, and safe declarative expression AST.
+//!
+//! Security boundary: NO arbitrary shell, filesystem, or native code execution.
+
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum LogicDomainError {
+    #[error("rule parsing error at line {line}: {message}")]
+    ParseError { line: usize, message: String },
+    #[error("duplicate rule ID: {0}")]
+    DuplicateRuleId(String),
+    #[error("unknown operation ID (not in allowlist): {0}")]
+    DisallowedOperation(String),
+    #[error("invalid expression syntax: {0}")]
+    InvalidExpression(String),
+    #[error("rule evaluation limit exceeded")]
+    EvaluationLimitExceeded,
+    #[error("missing dependency rule ID: {0}")]
+    MissingDependency(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RuleType {
+    PhysicalTruth,
+    SimulationApproximation,
+    CreativeOverride,
+    EngineConstraint,
+}
+
+/// 6-tier scope hierarchy ordered from highest authority (`CorePhysical`) to lowest (`TemporaryPreview`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RuleScope {
+    CorePhysical = 0,
+    Engine = 1,
+    Project = 2,
+    Scene = 3,
+    Object = 4,
+    TemporaryPreview = 5,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConditionOp {
+    Eq,
+    Neq,
+    Lt,
+    Lte,
+    Gt,
+    Gte,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RuleCondition {
+    pub field: String,
+    pub op: ConditionOp,
+    pub value: serde_json::Value,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RuleOperation {
+    pub op_id: String,
+    pub expr: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct WorldRule {
+    pub id: String,
+    pub heading: String,
+    pub category: String,
+    pub rule_type: RuleType,
+    pub scope: RuleScope,
+    pub priority: i32,
+    pub override_policy: String,
+    pub status: String,
+    pub version: String,
+    pub tags: Vec<String>,
+    pub conditions: Vec<RuleCondition>,
+    pub operation: RuleOperation,
+    pub dependencies: Vec<String>,
+    pub explanation: String,
+}
+
+/// Allowlisted safe operations that declarative rules may bind to.
+pub fn is_allowlisted_op(op_id: &str) -> bool {
+    matches!(
+        op_id,
+        "physics.set_gravity_y"
+            | "scatter.allow_vegetation"
+            | "water.validate_downhill"
+            | "camera.enforce_clearance"
+            | "mesh.validate_printable"
+            | "terrain.clamp_slope"
+    )
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConflictKind {
+    DuplicateId,
+    ExactDuplicate,
+    ScopeOverrideBlocked,
+    ContradictoryOutcome,
+    MissingDependency,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleConflict {
+    pub kind: ConflictKind,
+    pub existing_rule_id: Option<String>,
+    pub incoming_rule_id: String,
+    pub explanation: String,
+    pub suggested_resolutions: Vec<String>,
+}
+
+/// In-memory indexed rule registry. Disposable and rebuildable from `WORLD_LOGIC_MASTER.md`.
+#[derive(Debug, Default, Clone)]
+pub struct RuleRegistry {
+    rules: HashMap<String, WorldRule>,
+    by_category: HashMap<String, Vec<String>>,
+}
+
+impl RuleRegistry {
+    pub fn from_rules(rules: Vec<WorldRule>) -> Result<Self, LogicDomainError> {
+        let mut reg = Self::default();
+        for rule in rules {
+            if reg.rules.contains_key(&rule.id) {
+                return Err(LogicDomainError::DuplicateRuleId(rule.id));
+            }
+            if !is_allowlisted_op(&rule.operation.op_id) {
+                return Err(LogicDomainError::DisallowedOperation(
+                    rule.operation.op_id,
+                ));
+            }
+            reg.by_category
+                .entry(rule.category.clone())
+                .or_default()
+                .push(rule.id.clone());
+            reg.rules.insert(rule.id.clone(), rule);
+        }
+        // Validate dependencies exist
+        for rule in reg.rules.values() {
+            for dep in &rule.dependencies {
+                if !reg.rules.contains_key(dep) {
+                    return Err(LogicDomainError::MissingDependency(dep.clone()));
+                }
+            }
+        }
+        Ok(reg)
+    }
+
+    pub fn len(&self) -> usize {
+        self.rules.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.rules.is_empty()
+    }
+
+    pub fn get(&self, id: &str) -> Option<&WorldRule> {
+        self.rules.get(id)
+    }
+
+    pub fn list_by_category(&self, category: &str) -> Vec<&WorldRule> {
+        self.by_category
+            .get(category)
+            .map(|ids| ids.iter().filter_map(|id| self.rules.get(id)).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn list_all(&self) -> Vec<&WorldRule> {
+        let mut all: Vec<&WorldRule> = self.rules.values().collect();
+        all.sort_by(|a, b| a.id.cmp(&b.id));
+        all
+    }
+
+    /// Queries only rules relevant to specific tags or categories for a bounded AI context.
+    pub fn query_relevant(&self, categories: &[&str], tags: &[&str]) -> Vec<&WorldRule> {
+        let cat_set: HashSet<&str> = categories.iter().copied().collect();
+        let tag_set: HashSet<&str> = tags.iter().copied().collect();
+        let mut matched: Vec<&WorldRule> = self
+            .rules
+            .values()
+            .filter(|r| {
+                cat_set.contains(r.category.as_str())
+                    || r.tags.iter().any(|t| tag_set.contains(t.as_str()))
+            })
+            .collect();
+        matched.sort_by(|a, b| a.scope.cmp(&b.scope).then_with(|| a.id.cmp(&b.id)));
+        matched
+    }
+
+    /// Structured conflict detection for incoming rules (Phase 3.5).
+    pub fn detect_conflicts(&self, incoming: &WorldRule) -> Vec<RuleConflict> {
+        let mut conflicts = Vec::new();
+        let standard_resolutions = vec![
+            "keep_existing".to_string(),
+            "replace_existing".to_string(),
+            "keep_both_with_disjoint_conditions".to_string(),
+            "merge_rules".to_string(),
+            "cancel".to_string(),
+        ];
+
+        if let Some(existing) = self.rules.get(&incoming.id) {
+            conflicts.push(RuleConflict {
+                kind: ConflictKind::DuplicateId,
+                existing_rule_id: Some(existing.id.clone()),
+                incoming_rule_id: incoming.id.clone(),
+                explanation: format!(
+                    "Rule ID '{}' already exists ('{}').",
+                    existing.id, existing.heading
+                ),
+                suggested_resolutions: standard_resolutions.clone(),
+            });
+        }
+
+        for dep in &incoming.dependencies {
+            if !self.rules.contains_key(dep) {
+                conflicts.push(RuleConflict {
+                    kind: ConflictKind::MissingDependency,
+                    existing_rule_id: None,
+                    incoming_rule_id: incoming.id.clone(),
+                    explanation: format!("Missing required dependency rule '{}'.", dep),
+                    suggested_resolutions: vec!["cancel".to_string()],
+                });
+            }
+        }
+
+        for existing in self.rules.values() {
+            if existing.id == incoming.id {
+                continue;
+            }
+            if existing.operation == incoming.operation && existing.conditions == incoming.conditions {
+                conflicts.push(RuleConflict {
+                    kind: ConflictKind::ExactDuplicate,
+                    existing_rule_id: Some(existing.id.clone()),
+                    incoming_rule_id: incoming.id.clone(),
+                    explanation: format!(
+                        "Rule '{}' has identical conditions and operation to '{}'.",
+                        incoming.id, existing.id
+                    ),
+                    suggested_resolutions: standard_resolutions.clone(),
+                });
+                continue;
+            }
+
+            if existing.operation.op_id == incoming.operation.op_id
+                && conditions_may_overlap(&existing.conditions, &incoming.conditions)
+            {
+                if incoming.scope > existing.scope
+                    && (existing.scope == RuleScope::CorePhysical || existing.scope == RuleScope::Engine)
+                {
+                    conflicts.push(RuleConflict {
+                        kind: ConflictKind::ScopeOverrideBlocked,
+                        existing_rule_id: Some(existing.id.clone()),
+                        incoming_rule_id: incoming.id.clone(),
+                        explanation: format!(
+                            "Lower-scope rule '{}' ({:?}) cannot silently override higher-scope rule '{}' ({:?}) on operation '{}'.",
+                            incoming.id, incoming.scope, existing.id, existing.scope, existing.operation.op_id
+                        ),
+                        suggested_resolutions: standard_resolutions.clone(),
+                    });
+                } else if existing.operation.expr != incoming.operation.expr {
+                    conflicts.push(RuleConflict {
+                        kind: ConflictKind::ContradictoryOutcome,
+                        existing_rule_id: Some(existing.id.clone()),
+                        incoming_rule_id: incoming.id.clone(),
+                        explanation: format!(
+                            "Rule '{}' contradicts '{}' on shared operation '{}' with overlapping conditions ('{}' vs '{}').",
+                            incoming.id, existing.id, existing.operation.op_id, incoming.operation.expr, existing.operation.expr
+                        ),
+                        suggested_resolutions: standard_resolutions.clone(),
+                    });
+                }
+            }
+        }
+
+        conflicts
+    }
+}
+
+fn conditions_may_overlap(a: &[RuleCondition], b: &[RuleCondition]) -> bool {
+    if a.is_empty() || b.is_empty() {
+        return true;
+    }
+    for cond_a in a {
+        for cond_b in b {
+            if cond_a.field == cond_b.field
+                && cond_a.op == ConditionOp::Eq
+                && cond_b.op == ConditionOp::Eq
+                && cond_a.value != cond_b.value
+            {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Safe restricted arithmetic/comparison AST for declarative rule expressions.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ExprNode {
+    Number(f64),
+    Bool(bool),
+    Var(String),
+    Neg(Box<ExprNode>),
+    Add(Box<ExprNode>, Box<ExprNode>),
+    Sub(Box<ExprNode>, Box<ExprNode>),
+    Mul(Box<ExprNode>, Box<ExprNode>),
+    Div(Box<ExprNode>, Box<ExprNode>),
+    Lte(Box<ExprNode>, Box<ExprNode>),
+    Gte(Box<ExprNode>, Box<ExprNode>),
+    And(Box<ExprNode>, Box<ExprNode>),
+    Max(Box<ExprNode>, Box<ExprNode>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum EvalValue {
+    Number(f64),
+    Bool(bool),
+}
+
+impl ExprNode {
+    pub fn evaluate(
+        &self,
+        vars: &HashMap<String, EvalValue>,
+        depth: usize,
+    ) -> Result<EvalValue, LogicDomainError> {
+        if depth > 64 {
+            return Err(LogicDomainError::EvaluationLimitExceeded);
+        }
+        match self {
+            ExprNode::Number(n) => Ok(EvalValue::Number(*n)),
+            ExprNode::Bool(b) => Ok(EvalValue::Bool(*b)),
+            ExprNode::Var(k) => vars
+                .get(k)
+                .cloned()
+                .ok_or_else(|| LogicDomainError::InvalidExpression(format!("missing var '{k}'"))),
+            ExprNode::Neg(inner) => match inner.evaluate(vars, depth + 1)? {
+                EvalValue::Number(n) => Ok(EvalValue::Number(-n)),
+                _ => Err(LogicDomainError::InvalidExpression("expected number".into())),
+            },
+            ExprNode::Add(l, r) => bin_num(l, r, vars, depth, |a, b| a + b),
+            ExprNode::Sub(l, r) => bin_num(l, r, vars, depth, |a, b| a - b),
+            ExprNode::Mul(l, r) => bin_num(l, r, vars, depth, |a, b| a * b),
+            ExprNode::Div(l, r) => {
+                let lv = expect_num(l.evaluate(vars, depth + 1)?)?;
+                let rv = expect_num(r.evaluate(vars, depth + 1)?)?;
+                if rv.abs() < 1e-12 {
+                    return Err(LogicDomainError::InvalidExpression("division by zero".into()));
+                }
+                Ok(EvalValue::Number(lv / rv))
+            }
+            ExprNode::Max(l, r) => bin_num(l, r, vars, depth, f64::max),
+            ExprNode::Lte(l, r) => {
+                let lv = expect_num(l.evaluate(vars, depth + 1)?)?;
+                let rv = expect_num(r.evaluate(vars, depth + 1)?)?;
+                Ok(EvalValue::Bool(lv <= rv))
+            }
+            ExprNode::Gte(l, r) => {
+                let lv = expect_num(l.evaluate(vars, depth + 1)?)?;
+                let rv = expect_num(r.evaluate(vars, depth + 1)?)?;
+                Ok(EvalValue::Bool(lv >= rv))
+            }
+            ExprNode::And(l, r) => {
+                let lv = expect_bool(l.evaluate(vars, depth + 1)?)?;
+                let rv = expect_bool(r.evaluate(vars, depth + 1)?)?;
+                Ok(EvalValue::Bool(lv && rv))
+            }
+        }
+    }
+}
+
+fn expect_num(v: EvalValue) -> Result<f64, LogicDomainError> {
+    match v {
+        EvalValue::Number(n) if n.is_finite() => Ok(n),
+        _ => Err(LogicDomainError::InvalidExpression("expected finite number".into())),
+    }
+}
+
+fn expect_bool(v: EvalValue) -> Result<bool, LogicDomainError> {
+    match v {
+        EvalValue::Bool(b) => Ok(b),
+        _ => Err(LogicDomainError::InvalidExpression("expected boolean".into())),
+    }
+}
+
+fn bin_num(
+    l: &ExprNode,
+    r: &ExprNode,
+    vars: &HashMap<String, EvalValue>,
+    depth: usize,
+    op: impl FnOnce(f64, f64) -> f64,
+) -> Result<EvalValue, LogicDomainError> {
+    let lv = expect_num(l.evaluate(vars, depth + 1)?)?;
+    let rv = expect_num(r.evaluate(vars, depth + 1)?)?;
+    Ok(EvalValue::Number(op(lv, rv)))
+}
+
+/// Parses `WORLD_LOGIC_MASTER.md` sections containing `yaml` or `json` rule metadata blocks.
+pub fn parse_world_logic_markdown(markdown: &str) -> Result<Vec<WorldRule>, LogicDomainError> {
+    let mut rules = Vec::new();
+    let lines: Vec<&str> = markdown.lines().collect();
+    let mut i = 0;
+
+    while i < lines.len() {
+        let trimmed = lines[i].trim();
+        if trimmed == "```yaml" || trimmed == "```json" {
+            let is_json = trimmed == "```json";
+            let start_line = i + 1;
+            i += 1;
+            let mut block = String::new();
+            while i < lines.len() && lines[i].trim() != "```" {
+                block.push_str(lines[i]);
+                block.push('\n');
+                i += 1;
+            }
+            if i >= lines.len() {
+                return Err(LogicDomainError::ParseError {
+                    line: start_line,
+                    message: "unterminated fenced metadata block".into(),
+                });
+            }
+            // Capture plain-language explanation following the block until next heading
+            let mut explanation = String::new();
+            let mut j = i + 1;
+            while j < lines.len() && !lines[j].trim_start().starts_with("## ") {
+                let l = lines[j].trim();
+                if l != "---" && !l.is_empty() {
+                    if !explanation.is_empty() {
+                        explanation.push(' ');
+                    }
+                    explanation.push_str(l);
+                }
+                j += 1;
+            }
+
+            let rule = if is_json {
+                let mut r: WorldRule =
+                    serde_json::from_str(&block).map_err(|e| LogicDomainError::ParseError {
+                        line: start_line,
+                        message: e.to_string(),
+                    })?;
+                if r.explanation.is_empty() {
+                    r.explanation = explanation;
+                }
+                r
+            } else {
+                parse_simple_yaml_rule(&block, explanation, start_line)?
+            };
+            rules.push(rule);
+        }
+        i += 1;
+    }
+
+    Ok(rules)
+}
+
+fn parse_simple_yaml_rule(
+    yaml: &str,
+    explanation: String,
+    start_line: usize,
+) -> Result<WorldRule, LogicDomainError> {
+    let mut id = String::new();
+    let mut heading = String::new();
+    let mut category = String::new();
+    let mut rule_type = RuleType::PhysicalTruth;
+    let mut scope = RuleScope::Project;
+    let mut priority = 50i32;
+    let mut override_policy = "explicit_approval_only".to_string();
+    let mut status = "active".to_string();
+    let mut version = "1.0.0".to_string();
+    let mut tags = Vec::new();
+    let mut op_id = String::new();
+    let mut expr = String::new();
+    let mut dependencies = Vec::new();
+    let mut conditions = Vec::new();
+
+    let mut section = "";
+    let mut cond_field = String::new();
+    let mut cond_op = ConditionOp::Eq;
+
+    for (offset, raw) in yaml.lines().enumerate() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let indent = raw.len() - raw.trim_start().len();
+        if indent == 0 {
+            section = "";
+            if let Some((k, v)) = line.split_once(':') {
+                let key = k.trim();
+                let val = v.trim().trim_matches('"');
+                match key {
+                    "id" => id = val.to_string(),
+                    "heading" => heading = val.to_string(),
+                    "category" => category = val.to_string(),
+                    "rule_type" => {
+                        rule_type = match val {
+                            "physical_truth" => RuleType::PhysicalTruth,
+                            "simulation_approximation" => RuleType::SimulationApproximation,
+                            "creative_override" => RuleType::CreativeOverride,
+                            "engine_constraint" => RuleType::EngineConstraint,
+                            other => {
+                                return Err(LogicDomainError::ParseError {
+                                    line: start_line + offset,
+                                    message: format!("unknown rule_type '{other}'"),
+                                })
+                            }
+                        }
+                    }
+                    "scope" => {
+                        scope = match val {
+                            "core_physical" => RuleScope::CorePhysical,
+                            "engine" => RuleScope::Engine,
+                            "project" => RuleScope::Project,
+                            "scene" => RuleScope::Scene,
+                            "object" => RuleScope::Object,
+                            "temporary_preview" => RuleScope::TemporaryPreview,
+                            other => {
+                                return Err(LogicDomainError::ParseError {
+                                    line: start_line + offset,
+                                    message: format!("unknown scope '{other}'"),
+                                })
+                            }
+                        }
+                    }
+                    "priority" => {
+                        priority = val.parse::<i32>().map_err(|_| LogicDomainError::ParseError {
+                            line: start_line + offset,
+                            message: "invalid integer priority".into(),
+                        })?;
+                    }
+                    "override_policy" => override_policy = val.to_string(),
+                    "status" => status = val.to_string(),
+                    "version" => version = val.to_string(),
+                    "tags" => tags = parse_inline_list(val),
+                    "dependencies" => dependencies = parse_inline_list(val),
+                    "conditions" => section = "conditions",
+                    "operation" => section = "operation",
+                    _ => {}
+                }
+            }
+        } else if section == "operation" {
+            if let Some((k, v)) = line.split_once(':') {
+                let val = v.trim().trim_matches('"');
+                match k.trim() {
+                    "op_id" => op_id = val.to_string(),
+                    "expr" => expr = val.to_string(),
+                    _ => {}
+                }
+            }
+        } else if section == "conditions" {
+            let cleaned = line.trim_start_matches("- ").trim();
+            if let Some((k, v)) = cleaned.split_once(':') {
+                let val = v.trim().trim_matches('"');
+                match k.trim() {
+                    "field" => cond_field = val.to_string(),
+                    "op" => {
+                        cond_op = match val {
+                            "eq" => ConditionOp::Eq,
+                            "neq" => ConditionOp::Neq,
+                            "lt" => ConditionOp::Lt,
+                            "lte" => ConditionOp::Lte,
+                            "gt" => ConditionOp::Gt,
+                            "gte" => ConditionOp::Gte,
+                            _ => ConditionOp::Eq,
+                        }
+                    }
+                    "value" => {
+                        let json_val = if val == "true" {
+                            serde_json::Value::Bool(true)
+                        } else if val == "false" {
+                            serde_json::Value::Bool(false)
+                        } else if let Ok(n) = val.parse::<f64>() {
+                            serde_json::json!(n)
+                        } else {
+                            serde_json::Value::String(val.to_string())
+                        };
+                        if !cond_field.is_empty() {
+                            conditions.push(RuleCondition {
+                                field: cond_field.clone(),
+                                op: cond_op,
+                                value: json_val,
+                            });
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+
+    if id.is_empty() || heading.is_empty() || category.is_empty() || op_id.is_empty() {
+        return Err(LogicDomainError::ParseError {
+            line: start_line,
+            message: "missing required rule fields (id, heading, category, or operation.op_id)"
+                .into(),
+        });
+    }
+
+    Ok(WorldRule {
+        id,
+        heading,
+        category,
+        rule_type,
+        scope,
+        priority,
+        override_policy,
+        status,
+        version,
+        tags,
+        conditions,
+        operation: RuleOperation { op_id, expr },
+        dependencies,
+        explanation,
+    })
+}
+
+fn parse_inline_list(raw: &str) -> Vec<String> {
+    let trimmed = raw.trim().trim_start_matches('[').trim_end_matches(']');
+    if trimmed.is_empty() {
+        return Vec::new();
+    }
+    trimmed
+        .split(',')
+        .map(|s| s.trim().trim_matches('"').to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
+}

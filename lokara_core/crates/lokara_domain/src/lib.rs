@@ -1,0 +1,12 @@
+#![forbid(unsafe_code)]
+
+//! Pure deterministic domain layer for LOKARA.
+//!
+//! Contains zero I/O, zero platform/FFI dependencies, and zero AI runtime dependencies.
+
+pub mod diagnostics_model;
+pub mod director_contract;
+pub mod geometry;
+pub mod logic;
+pub mod math;
+pub mod project;

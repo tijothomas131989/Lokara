@@ -1,0 +1,10 @@
+[package]
+name = "lokara_renderer"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+lokara_domain = { path = "../lokara_domain" }
+lokara_engine = { path = "../lokara_engine" }
+lokara_app = { path = "../lokara_app" }
+serde.workspace = true

@@ -1,0 +1,21 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/lokara_domain",
+    "crates/lokara_engine",
+    "crates/lokara_app",
+    "crates/lokara_adapters",
+    "crates/lokara_renderer",
+    "crates/lokara_bridge",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+
+[workspace.dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+thiserror = "2.0"
+glam = "0.29"
+sha2 = "0.10"

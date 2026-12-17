@@ -1,0 +1,25 @@
+name: lokara_ui
+description: LOKARA — Offline-first AI-directed procedural 3D world and cinematic creation studio.
+publish_to: "none"
+version: 0.1.0+1
+
+environment:
+  sdk: ">=3.4.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  intl: ^0.19.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/icons/lokara_icon.png
+    - assets/logic/WORLD_LOGIC_MASTER.md
