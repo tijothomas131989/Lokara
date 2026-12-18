@@ -448,15 +448,18 @@ class LokaraStudioController extends ChangeNotifier {
         eventName,
         _lowMemoryWarningActive,
       );
+      notifyListeners();
       await LokaraPlatformChannels.pauseFilamentSurface();
     } else if (eventName == 'resumed') {
       LokaraNativeBridge.instance.tryNotifyLifecycleEvent(
         eventName,
         _lowMemoryWarningActive,
       );
+      notifyListeners();
       await LokaraPlatformChannels.resumeFilamentSurface();
+    } else {
+      notifyListeners();
     }
-    notifyListeners();
   }
 
   /// Handles Android `onTrimMemory`/`onLowMemory` or Flutter `didHaveMemoryPressure` (`1.4.3`).

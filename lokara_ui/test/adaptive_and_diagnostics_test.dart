@@ -456,30 +456,40 @@ void main() {
     },
   );
 
-  test(
-    'Phase 1.4 UiSessionState clamps tabs and sanitizes empty project IDs',
-    () {
-      final restored = LokaraUiSessionState.fromJson({
-        'schema_version': 1,
-        'active_project_id': '   ',
-        'selected_tab_index': 99,
-        'theme_family': 'emeraldForest',
-        'theme_dark_mode': false,
-        'locale_code': 'es',
-        'updated_utc': '2026-12-18T10:00:00Z',
-        'clean_shutdown': true,
-      });
-      expect(restored.activeProjectId, 'mountain_valley_01');
-      expect(restored.selectedTabIndex, 5);
-      expect(restored.themeFamily, 'emeraldForest');
-      expect(restored.themeDarkMode, isFalse);
-      expect(restored.localeCode, 'es');
-      expect(restored.toJson()['selected_tab_index'], 5);
-    },
-  );
+  test('Phase 1.4 UiSessionState clamps tabs and persists on pause', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final restored = LokaraUiSessionState.fromJson({
+      'schema_version': 1,
+      'active_project_id': '   ',
+      'selected_tab_index': 99,
+      'theme_family': 'emeraldForest',
+      'theme_dark_mode': false,
+      'locale_code': 'es',
+      'updated_utc': '2026-12-18T10:00:00Z',
+      'clean_shutdown': true,
+    });
+    expect(restored.activeProjectId, 'mountain_valley_01');
+    expect(restored.selectedTabIndex, 5);
+    expect(restored.themeFamily, 'emeraldForest');
+    expect(restored.themeDarkMode, isFalse);
+    expect(restored.localeCode, 'es');
+    expect(restored.toJson()['selected_tab_index'], 5);
+
+    final ctrl = LokaraStudioController();
+    await ctrl.handleLifecycleTransition(
+      eventName: 'paused',
+      selectedTabIndex: 2,
+      themeFamily: 'emeraldForest',
+      themeDarkMode: false,
+    );
+    expect(ctrl.lastLifecycleEvent, 'paused');
+    expect(ctrl.lastSavedUiSession?.selectedTabIndex, 2);
+    expect(ctrl.lastSavedUiSession?.cleanShutdown, isTrue);
+    ctrl.dispose();
+  });
 
   testWidgets(
-    'Phase 1.4 lifecycle pause/resume & memory pressure surface cleanly in Settings',
+    'Phase 1.4 lifecycle transitions & memory pressure surface cleanly in Settings',
     (tester) async {
       await tester.pumpWidget(const LokaraApp());
       await tester.pumpAndSettle();
@@ -489,10 +499,11 @@ void main() {
 
       expect(find.text('Lifecycle: created'), findsOneWidget);
 
-      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       await tester.pumpAndSettle();
-      expect(find.text('Lifecycle: paused'), findsOneWidget);
+      expect(find.text('Lifecycle: inactive'), findsOneWidget);
 
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
       expect(find.text('Lifecycle: resumed'), findsOneWidget);
