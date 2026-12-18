@@ -129,10 +129,15 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('0.2.1–0.2.11 Evaluated Stack Decisions'), findsOneWidget);
-    expect(
-      find.text('0.2.12 Permissive Dependency Licence Inventory'),
-      findsOneWidget,
+    final licenceFinder = find.text(
+      '0.2.12 Permissive Dependency Licence Inventory',
     );
+    await tester.scrollUntilVisible(
+      licenceFinder,
+      200,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(licenceFinder, findsOneWidget);
   });
 
   test('TechInvestigationSpec and ProbeMeshData parse Rust JSON payloads', () {
