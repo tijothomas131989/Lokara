@@ -256,8 +256,9 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         lokara_begin_task, lokara_benchmark_ffi, lokara_cancel_task, lokara_create_project,
         lokara_free_string, lokara_get_architecture_decisions, lokara_get_build_info,
         lokara_get_logging_policy, lokara_get_probe_mesh, lokara_get_product_spec,
-        lokara_get_tech_investigations, lokara_init, lokara_list_world_rules, lokara_ping,
-        lokara_plan_story, lokara_poll_task_progress, lokara_run_diagnostics,
+        lokara_get_tech_investigations, lokara_init, lokara_list_world_rules, lokara_load_ui_state,
+        lokara_notify_lifecycle_event, lokara_ping, lokara_plan_story, lokara_poll_task_progress,
+        lokara_run_diagnostics, lokara_save_ui_state,
     };
     use std::ffi::{CStr, CString};
 
@@ -361,6 +362,27 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         let log_json = CStr::from_ptr(log_ptr).to_string_lossy().into_owned();
         lokara_free_string(log_ptr);
         assert!(log_json.contains("\"pii_scrubbed\":true"));
+
+        let c_state = CString::new(
+            r#"{"schema_version":1,"active_project_id":"ffi_proj_1","selected_tab_index":2,"theme_family":"oceanMist","theme_dark_mode":false,"locale_code":"es","updated_utc":"2026-12-18T10:40:00Z","clean_shutdown":true}"#,
+        )
+        .unwrap();
+        let save_ptr = lokara_save_ui_state(c_state.as_ptr());
+        let save_json = CStr::from_ptr(save_ptr).to_string_lossy().into_owned();
+        lokara_free_string(save_ptr);
+        assert!(save_json.contains("\"theme_family\":\"oceanMist\""));
+
+        let load_ptr = lokara_load_ui_state();
+        let load_json = CStr::from_ptr(load_ptr).to_string_lossy().into_owned();
+        lokara_free_string(load_ptr);
+        assert!(load_json.contains("\"active_project_id\":\"ffi_proj_1\""));
+        assert!(load_json.contains("\"selected_tab_index\":2"));
+
+        let c_paused = CString::new("paused").unwrap();
+        let life_ptr = lokara_notify_lifecycle_event(c_paused.as_ptr(), true);
+        let life_json = CStr::from_ptr(life_ptr).to_string_lossy().into_owned();
+        lokara_free_string(life_ptr);
+        assert!(life_json.contains("lifecycle_ack:paused"));
     }
 
     let _ = fs::remove_dir_all(&dir);

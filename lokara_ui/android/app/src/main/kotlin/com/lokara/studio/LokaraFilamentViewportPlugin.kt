@@ -160,6 +160,10 @@ class LokaraFilamentViewportPlugin(
         paused = true
     }
 
+    fun onHostResume() {
+        paused = false
+    }
+
     fun onHostDestroy() {
         disposeSurfaceInternal()
     }

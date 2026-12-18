@@ -31,4 +31,8 @@ class LokaraNativeBridge {
   }) => null;
   String? tryListWorldRules() => null;
   String? tryRunDiagnostics(String auditedAtUtc) => null;
+  String? trySaveUiState(String stateJson) => null;
+  String? tryLoadUiState() => null;
+  String? tryNotifyLifecycleEvent(String eventName, bool memoryPressure) =>
+      null;
 }

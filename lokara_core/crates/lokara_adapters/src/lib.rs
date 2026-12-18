@@ -13,6 +13,7 @@ use lokara_domain::diagnostics_model::{
     DiagnosticSeverity, SubsystemCheckResult, SubsystemGroup, SubsystemStatus,
 };
 use lokara_domain::geometry::{MeshBuffer, PrintValidationReport};
+use lokara_domain::lifecycle::UiSessionState;
 use lokara_domain::logic::parse_world_logic_markdown;
 use lokara_domain::project::{validate_safe_relative_path, ProjectManifest};
 use lokara_engine::SceneGraph;
@@ -172,6 +173,49 @@ impl FileLogicRepository {
             active_file: dir.join("WORLD_LOGIC_MASTER.md"),
             history_dir: dir.join("logic_history"),
         }
+    }
+}
+
+/// Atomic persistence for last safe UI session state & active project ID across process kill (Phase 1.4).
+pub struct FileUiSessionStore {
+    state_file: PathBuf,
+    history_dir: PathBuf,
+}
+
+impl FileUiSessionStore {
+    pub fn new(storage_dir: impl Into<PathBuf>) -> Self {
+        let dir: PathBuf = storage_dir.into();
+        Self {
+            state_file: dir.join("ui_state.json"),
+            history_dir: dir.join("history"),
+        }
+    }
+
+    pub fn save_state(&self, state: &UiSessionState) -> Result<(), AppError> {
+        state.validate().map_err(AppError::Project)?;
+        let json =
+            serde_json::to_vec_pretty(state).map_err(|e| AppError::Project(e.to_string()))?;
+        atomic_write_with_snapshot(&self.state_file, Some(&self.history_dir), &json)?;
+        Ok(())
+    }
+
+    pub fn load_state(&self) -> Result<UiSessionState, AppError> {
+        if let Ok(raw) = fs::read_to_string(&self.state_file) {
+            if let Ok(s) = serde_json::from_str::<UiSessionState>(&raw) {
+                if s.validate().is_ok() {
+                    return Ok(s);
+                }
+            }
+        }
+        let bak = self.history_dir.join("ui_state.json.bak");
+        if let Ok(raw) = fs::read_to_string(&bak) {
+            if let Ok(s) = serde_json::from_str::<UiSessionState>(&raw) {
+                if s.validate().is_ok() {
+                    return Ok(s);
+                }
+            }
+        }
+        Ok(UiSessionState::default())
     }
 }
 

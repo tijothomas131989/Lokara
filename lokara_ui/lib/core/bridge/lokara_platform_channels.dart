@@ -63,6 +63,23 @@ class LokaraPlatformChannels {
     'com.lokara.studio/runtime_env',
   );
 
+  static void setMemoryPressureHandler(
+    void Function(int level, int availRamMb)? onPressure,
+  ) {
+    if (onPressure == null) {
+      _runtimeEnvChannel.setMethodCallHandler(null);
+      return;
+    }
+    _runtimeEnvChannel.setMethodCallHandler((call) async {
+      if (call.method == 'onMemoryPressure' && call.arguments is Map) {
+        final args = Map<String, dynamic>.from(call.arguments as Map);
+        final level = (args['level'] as num?)?.toInt() ?? 15;
+        final availMb = (args['availRamMb'] as num?)?.toInt() ?? 256;
+        onPressure(level, availMb);
+      }
+    });
+  }
+
   static Future<LokaraAndroidRuntimeEnv?> getRuntimeEnv() async {
     try {
       final raw = await _runtimeEnvChannel.invokeMapMethod<String, dynamic>(
@@ -140,6 +157,22 @@ class LokaraPlatformChannels {
       await _viewportChannel.invokeMethod<void>('disposeSurface');
     } on MissingPluginException {
       // Safe no-op
+    }
+  }
+
+  static Future<void> pauseFilamentSurface() async {
+    try {
+      await _viewportChannel.invokeMethod<void>('pauseSurface');
+    } on MissingPluginException {
+      // Safe no-op on non-Android host
+    }
+  }
+
+  static Future<void> resumeFilamentSurface() async {
+    try {
+      await _viewportChannel.invokeMethod<void>('resumeSurface');
+    } on MissingPluginException {
+      // Safe no-op on non-Android host
     }
   }
 

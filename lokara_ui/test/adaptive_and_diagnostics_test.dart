@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lokara_ui/app/lokara_app.dart';
 import 'package:lokara_ui/core/bridge/lokara_models.dart';
@@ -452,6 +453,58 @@ void main() {
       });
       expect(logPolicy.piiScrubbed, isTrue);
       expect(logPolicy.recentLogs.single, contains('lokara_bridge'));
+    },
+  );
+
+  test(
+    'Phase 1.4 UiSessionState clamps tabs and sanitizes empty project IDs',
+    () {
+      final restored = LokaraUiSessionState.fromJson({
+        'schema_version': 1,
+        'active_project_id': '   ',
+        'selected_tab_index': 99,
+        'theme_family': 'emeraldForest',
+        'theme_dark_mode': false,
+        'locale_code': 'es',
+        'updated_utc': '2026-12-18T10:00:00Z',
+        'clean_shutdown': true,
+      });
+      expect(restored.activeProjectId, 'mountain_valley_01');
+      expect(restored.selectedTabIndex, 5);
+      expect(restored.themeFamily, 'emeraldForest');
+      expect(restored.themeDarkMode, isFalse);
+      expect(restored.localeCode, 'es');
+      expect(restored.toJson()['selected_tab_index'], 5);
+    },
+  );
+
+  testWidgets(
+    'Phase 1.4 lifecycle pause/resume & memory pressure surface cleanly in Settings',
+    (tester) async {
+      await tester.pumpWidget(const LokaraApp());
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Lifecycle: created'), findsOneWidget);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+      await tester.pumpAndSettle();
+      expect(find.text('Lifecycle: paused'), findsOneWidget);
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(find.text('Lifecycle: resumed'), findsOneWidget);
+
+      await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .handlePlatformMessage(
+            'flutter/system',
+            const JSONMessageCodec().encodeMessage({'type': 'memoryPressure'}),
+            (_) {},
+          );
+      await tester.pumpAndSettle();
+      expect(find.text('Mem: LOW (15)'), findsOneWidget);
     },
   );
 }

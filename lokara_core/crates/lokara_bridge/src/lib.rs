@@ -10,7 +10,8 @@ use crate::task_bridge::{
     BridgeProgressEvent, BridgeTaskRegistry, LogRingBuffer, LoggingPolicySnapshot,
 };
 use lokara_adapters::{
-    BasicSubsystemProbe, FileLogicRepository, FileProjectRepository, OfflineSafeModelRuntime,
+    BasicSubsystemProbe, FileLogicRepository, FileProjectRepository, FileUiSessionStore,
+    OfflineSafeModelRuntime,
 };
 use lokara_app::{
     AppError, DiagnosticsProbePort, LogicRepository, LogicUseCases, LokaraDiagnosticsAggregator,
@@ -20,6 +21,7 @@ use lokara_domain::architecture_spec::ArchitectureSpec;
 use lokara_domain::diagnostics_model::{DiagnosticsSnapshot, SubsystemGroup};
 use lokara_domain::director_contract::ProductionPlan;
 use lokara_domain::geometry::generate_cube;
+use lokara_domain::lifecycle::UiSessionState;
 use lokara_domain::logic::{RuleConflict, WorldRule};
 use lokara_domain::product_spec::ProductScopeSpec;
 use lokara_domain::project::ProjectManifest;
@@ -92,6 +94,7 @@ pub struct LokaraRuntimeFacade {
     projects: ProjectUseCases<FileProjectRepository>,
     logic_repo: Arc<FileLogicRepository>,
     logic: LogicUseCases<FileLogicRepository>,
+    ui_session: FileUiSessionStore,
     orchestrator: SequentialModelOrchestrator<OfflineSafeModelRuntime>,
     renderer: FilamentRendererAdapter,
     tasks: BridgeTaskRegistry,
@@ -138,11 +141,43 @@ impl LokaraRuntimeFacade {
             projects: ProjectUseCases::new(project_repo),
             logic: LogicUseCases::new(logic_repo.clone()),
             logic_repo,
+            ui_session: FileUiSessionStore::new(root.join("session")),
             orchestrator: SequentialModelOrchestrator::new(runtime),
             renderer: FilamentRendererAdapter::default(),
             tasks: BridgeTaskRegistry::default(),
             logs,
         }
+    }
+
+    pub fn save_ui_state(&self, state: &UiSessionState) -> BridgeResponse<UiSessionState> {
+        match self.ui_session.save_state(state) {
+            Ok(()) => BridgeResponse::success(state.clone()),
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    pub fn load_ui_state(&self) -> BridgeResponse<UiSessionState> {
+        match self.ui_session.load_state() {
+            Ok(state) => BridgeResponse::success(state),
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    pub fn notify_lifecycle_event(
+        &self,
+        event: &str,
+        memory_pressure: bool,
+    ) -> BridgeResponse<String> {
+        if event == "paused" || event == "detached" || memory_pressure {
+            let _ = self.renderer.pause_surface();
+        }
+        let level = if memory_pressure { "WARN" } else { "INFO" };
+        self.logs.record(
+            level,
+            "lifecycle",
+            &format!("event={event}, memory_pressure={memory_pressure}"),
+        );
+        BridgeResponse::success(format!("lifecycle_ack:{event}"))
     }
 
     pub fn begin_task(&self, operation: &str) -> BridgeResponse<BridgeProgressEvent> {

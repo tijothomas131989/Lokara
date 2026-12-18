@@ -333,6 +333,16 @@ class SettingsScreen extends StatelessWidget {
                         ),
                         backgroundColor: c.chipBackground,
                       ),
+                      Chip(
+                        label: Text(
+                          studioController.lowMemoryWarningActive
+                              ? 'Mem: LOW (${studioController.memoryPressureLevel})'
+                              : 'Lifecycle: ${studioController.lastLifecycleEvent}',
+                        ),
+                        backgroundColor: studioController.lowMemoryWarningActive
+                            ? c.warning.withValues(alpha: 0.22)
+                            : c.chipBackground,
+                      ),
                     ],
                   ),
                   const SizedBox(height: 8),

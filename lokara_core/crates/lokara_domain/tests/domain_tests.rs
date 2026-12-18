@@ -298,3 +298,23 @@ fn build_versioning_spec_validates_semver_and_licence() {
     assert_eq!(info.licence_spdx, "Apache-2.0");
     assert_eq!(info.project_schema_version, 1);
 }
+
+#[test]
+fn ui_session_state_validates_project_id_and_tab_bounds() {
+    use lokara_domain::lifecycle::UiSessionState;
+
+    let ok = UiSessionState::default();
+    assert!(ok.validate().is_ok());
+
+    let bad_tab = UiSessionState {
+        selected_tab_index: 9,
+        ..UiSessionState::default()
+    };
+    assert!(bad_tab.validate().is_err());
+
+    let bad_pid = UiSessionState {
+        active_project_id: "../escape".into(),
+        ..UiSessionState::default()
+    };
+    assert!(bad_pid.validate().is_err());
+}

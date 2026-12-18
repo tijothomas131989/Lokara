@@ -54,6 +54,15 @@ typedef _LokaraPlanStoryDart = ffi.Pointer<ffi.Char> Function(
   int,
 );
 
+typedef _LokaraLifecycleNative = ffi.Pointer<ffi.Char> Function(
+  ffi.Pointer<ffi.Char>,
+  ffi.Bool,
+);
+typedef _LokaraLifecycleDart = ffi.Pointer<ffi.Char> Function(
+  ffi.Pointer<ffi.Char>,
+  bool,
+);
+
 typedef _LokaraFreeNative = ffi.Void Function(ffi.Pointer<ffi.Char>);
 typedef _LokaraFreeDart = void Function(ffi.Pointer<ffi.Char>);
 
@@ -116,6 +125,17 @@ class LokaraNativeBridge {
       _diag = _lib!.lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
         'lokara_run_diagnostics',
       );
+      _saveUiState = _lib!
+          .lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
+            'lokara_save_ui_state',
+          );
+      _loadUiState = _lib!.lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+        'lokara_load_ui_state',
+      );
+      _notifyLifecycle = _lib!
+          .lookupFunction<_LokaraLifecycleNative, _LokaraLifecycleDart>(
+            'lokara_notify_lifecycle_event',
+          );
       _free = _lib!.lookupFunction<_LokaraFreeNative, _LokaraFreeDart>(
         'lokara_free_string',
       );
@@ -141,6 +161,9 @@ class LokaraNativeBridge {
   _LokaraPlanStoryDart? _planStory;
   _LokaraNoArgDart? _listRules;
   _LokaraOneStrDart? _diag;
+  _LokaraOneStrDart? _saveUiState;
+  _LokaraNoArgDart? _loadUiState;
+  _LokaraLifecycleDart? _notifyLifecycle;
   _LokaraFreeDart? _free;
 
   bool get isNativeLoaded => _lib != null;
@@ -299,6 +322,34 @@ class LokaraNativeBridge {
     final ptr = _allocUtf8(auditedAtUtc);
     try {
       return _consumeUtf8(diagFn(ptr));
+    } finally {
+      _freeAlloc(ptr);
+    }
+  }
+
+  String? trySaveUiState(String stateJson) {
+    final fn = _saveUiState;
+    if (fn == null) return null;
+    final ptr = _allocUtf8(stateJson);
+    try {
+      return _consumeUtf8(fn(ptr));
+    } finally {
+      _freeAlloc(ptr);
+    }
+  }
+
+  String? tryLoadUiState() {
+    final fn = _loadUiState;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryNotifyLifecycleEvent(String eventName, bool memoryPressure) {
+    final fn = _notifyLifecycle;
+    if (fn == null) return null;
+    final ptr = _allocUtf8(eventName);
+    try {
+      return _consumeUtf8(fn(ptr, memoryPressure));
     } finally {
       _freeAlloc(ptr);
     }

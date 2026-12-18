@@ -982,3 +982,59 @@ class LokaraLoggingPolicy {
     );
   }
 }
+
+/// Safe serializable UI session state (Phase 1.4 App Lifecycle).
+@immutable
+class LokaraUiSessionState {
+  const LokaraUiSessionState({
+    required this.schemaVersion,
+    required this.activeProjectId,
+    required this.selectedTabIndex,
+    required this.themeFamily,
+    required this.themeDarkMode,
+    required this.localeCode,
+    required this.updatedUtc,
+    required this.cleanShutdown,
+  });
+
+  final int schemaVersion;
+  final String activeProjectId;
+  final int selectedTabIndex;
+  final String themeFamily;
+  final bool themeDarkMode;
+  final String localeCode;
+  final String updatedUtc;
+  final bool cleanShutdown;
+
+  factory LokaraUiSessionState.fromJson(Map<String, dynamic> json) {
+    final tabRaw = (json['selected_tab_index'] as num?)?.toInt() ?? 0;
+    final safeTab = tabRaw.clamp(0, 5);
+    final projRaw = (json['active_project_id'] as String?) ?? '';
+    final safeProj = projRaw.trim().isEmpty
+        ? 'mountain_valley_01'
+        : projRaw.trim();
+    return LokaraUiSessionState(
+      schemaVersion: (json['schema_version'] as num?)?.toInt() ?? 1,
+      activeProjectId: safeProj,
+      selectedTabIndex: safeTab,
+      themeFamily: (json['theme_family'] as String?) ?? 'royalSapphire',
+      themeDarkMode: (json['theme_dark_mode'] as bool?) ?? true,
+      localeCode: (json['locale_code'] as String?) ?? 'en',
+      updatedUtc:
+          (json['updated_utc'] as String?) ??
+          DateTime.now().toUtc().toIso8601String(),
+      cleanShutdown: (json['clean_shutdown'] as bool?) ?? true,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'schema_version': schemaVersion,
+    'active_project_id': activeProjectId,
+    'selected_tab_index': selectedTabIndex,
+    'theme_family': themeFamily,
+    'theme_dark_mode': themeDarkMode,
+    'locale_code': localeCode,
+    'updated_utc': updatedUtc,
+    'clean_shutdown': cleanShutdown,
+  };
+}

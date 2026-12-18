@@ -8,6 +8,7 @@ pub mod architecture_spec;
 pub mod diagnostics_model;
 pub mod director_contract;
 pub mod geometry;
+pub mod lifecycle;
 pub mod logic;
 pub mod math;
 pub mod product_spec;

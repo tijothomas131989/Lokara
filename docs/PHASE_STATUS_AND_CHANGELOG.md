@@ -18,12 +18,18 @@
 | **1.1** | Repository Foundation (8 sub-items: repo layout, README/CONTRIBUTING, Apache-2.0 LICENSE + SPDX notices, `.gitignore`, `rustfmt`/`.editorconfig`/`analysis_options`, Debug & Release build guide, CI gates, Versioning Convention & `lokara_get_build_info` FFI) | **`DONE`** | [11_repository_foundation.md](phase_1/11_repository_foundation.md), [LICENSE](../LICENSE), `lokara_domain::versioning`, `lokara_get_build_info` FFI + Settings Build Identity badge |
 | **1.2** | Flutter Application Shell (12 sub-items: metadata, launcher pipeline, 20-theme engine, responsive chrome, reusable dialogs/progress/error views, accessibility semantics + clamped text scaling, & live `en`/`es` l10n) | **`DONE`** | [12_flutter_application.md](phase_1/12_flutter_application.md), `lokara_feedback.dart` (`LokaraConfirmDialog`, `LokaraProgressView`, `LokaraErrorView`), `LokaraStrings` l10n switcher, widget tests |
 | **1.3** | Rust Integration & Error/Progress/Cancellation Bridge (10 sub-items: workspace, C-ABI FFI, typed `BridgeResponse` error codes, `CancellationToken` task registry, progress polling, Android ABIs, debug/release PII-scrubbed logging policy, crate unit tests) | **`DONE`** | [13_rust_integration.md](phase_1/13_rust_integration.md), `lokara_bridge::task_bridge`, `lokara_begin_task`/`cancel_task`/`poll_task_progress`/`get_logging_policy` FFI, `LokaraBridgeError`/`LokaraProgressEvent` |
-| **1.4** | App Lifecycle, Pause/Resume & Low-Memory State Persistence (6 sub-items) | `NEXT` | Next incremental step after user reviews `1.3` |
+| **1.4** | App Lifecycle, Pause/Resume & Low-Memory State Persistence (6 sub-items: pause/resume GL & Rust, process recreation, `onTrimMemory`/`onLowMemory`/`didHaveMemoryPressure`, active project persistence, safe UI state restore, nonessential task cancellation) | **`DONE`** | [14_app_lifecycle.md](phase_1/14_app_lifecycle.md), `lokara_domain::lifecycle::UiSessionState`, `FileUiSessionStore`, `lokara_save_ui_state`/`load_ui_state`/`notify_lifecycle_event` FFI, `MainActivity` memory handlers & `_LokaraAppState` observer |
+
+## Phase 2 — Project Management & Deterministic Storage
+
+| Sub-Phase | Scope | Status | Verification Evidence |
+| :--- | :--- | :--- | :--- |
+| **2.1** | Project Storage Layout & Manifest System (`project.json`, atomic saves, `.bak` snapshots, migrations, project index, safe project creation & deletion) | `NEXT` | Next incremental step after user reviews `1.4` |
 
 ## Honest Status of Later Master Plan Phases
 
 | Gate / Scope | Honest Current State | Notes |
 | :--- | :--- | :--- |
-| **Core Rust Libraries (`lokara_domain`, `lokara_engine`, `lokara_app`, `lokara_adapters`)** | `BACKEND_ONLY` | Verified by `16` Rust unit/integration tests and `cargo clippy`; most use cases still need FFI + UI wiring step by step |
+| **Core Rust Libraries (`lokara_domain`, `lokara_engine`, `lokara_app`, `lokara_adapters`)** | `BACKEND_ONLY` (Core Specs + Lifecycle `DONE`) | Verified by Rust unit/integration tests and `cargo clippy`; Phase 2+ project storage explorer, model manager, world generators, agent runner & video renderer still need phase-by-phase wiring |
 | **Flutter UI & 20-Theme Adaptive Design System** | `CONNECTED` (`0.1` FFI) + `UI_STAGED` (Workflow) | FFI bootstrap (`lokara_init`, `lokara_ping`, `lokara_get_product_spec`, `lokara_run_diagnostics`, `lokara_list_world_rules`, `lokara_create_project`) connected; 3D viewport rendering, model downloader, agent runner & MP4 frame encoding still need phase-by-phase wiring |
 | **GitHub Actions CI & Android APK Build** | `PASSING` | Compiles `liblokara_bridge.so` (`arm64-v8a`, `x86_64`) via `cargo-ndk` and packages debug-signed release APKs |

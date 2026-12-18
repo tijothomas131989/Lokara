@@ -367,6 +367,76 @@ pub extern "C" fn lokara_get_logging_policy() -> *mut c_char {
     }
 }
 
+/// Atomically persists the last safe UI session state & active project ID (`1.4.4`/`1.4.5`).
+///
+/// # Safety
+/// `state_json` must be a valid, null-terminated UTF-8 JSON C string matching `UiSessionState`.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_save_ui_state(state_json: *const c_char) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let raw = read_c_str(state_json)?;
+        let parsed: lokara_domain::lifecycle::UiSessionState =
+            serde_json::from_str(&raw).map_err(|e| format!("invalid UiSessionState JSON: {e}"))?;
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.save_ui_state(&parsed))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_save_ui_state"),
+    }
+}
+
+/// Restores the last safe UI session state (recovering from `.bak` snapshot if corrupt) (`1.4.2`/`1.4.5`).
+#[no_mangle]
+pub extern "C" fn lokara_load_ui_state() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.load_ui_state())
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_load_ui_state"),
+    }
+}
+
+/// Notifies native runtime of host pause/resume/detached/low-memory transitions (`1.4.1`/`1.4.3`).
+///
+/// # Safety
+/// `event` must be a valid, null-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_notify_lifecycle_event(
+    event: *const c_char,
+    memory_pressure: bool,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let ev = read_c_str(event)?;
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.notify_lifecycle_event(&ev, memory_pressure))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_notify_lifecycle_event"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety

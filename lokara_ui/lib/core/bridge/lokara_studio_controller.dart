@@ -105,6 +105,14 @@ class LokaraStudioController extends ChangeNotifier {
   LokaraBridgeError? _structuredError;
   LokaraProgressEvent? _activeNativeTask;
   LokaraLoggingPolicy? _loggingPolicy;
+  LokaraUiSessionState? _lastSavedUiSession;
+  int? _restoredTabIndex;
+  String? _restoredThemeFamily;
+  bool? _restoredThemeDarkMode;
+  bool _sessionRestoredPendingApply = false;
+  bool _lowMemoryWarningActive = false;
+  int _memoryPressureLevel = 0;
+  String _lastLifecycleEvent = 'created';
   String? _probeEncodeSummary;
   bool _phase02ProbesRunning = false;
   Locale _locale = const Locale('en');
@@ -133,6 +141,14 @@ class LokaraStudioController extends ChangeNotifier {
   LokaraBridgeError? get structuredError => _structuredError;
   LokaraProgressEvent? get activeNativeTask => _activeNativeTask;
   LokaraLoggingPolicy? get loggingPolicy => _loggingPolicy;
+  LokaraUiSessionState? get lastSavedUiSession => _lastSavedUiSession;
+  int? get restoredTabIndex => _restoredTabIndex;
+  String? get restoredThemeFamily => _restoredThemeFamily;
+  bool? get restoredThemeDarkMode => _restoredThemeDarkMode;
+  bool get sessionRestoredPendingApply => _sessionRestoredPendingApply;
+  bool get lowMemoryWarningActive => _lowMemoryWarningActive;
+  int get memoryPressureLevel => _memoryPressureLevel;
+  String get lastLifecycleEvent => _lastLifecycleEvent;
   String? get probeEncodeSummary => _probeEncodeSummary;
   bool get phase02ProbesRunning => _phase02ProbesRunning;
   LokaraDiagnosticsReport? get diagnosticsReport => _diagnosticsReport;
@@ -293,6 +309,30 @@ class LokaraStudioController extends ChangeNotifier {
       }
     }
 
+    // Restore Phase 1.4 safe UI session state (project identity, last safe tab, theme, locale).
+    final uiRaw = bridge.tryLoadUiState();
+    final uiDecoded = _decodeBridgeResponse(uiRaw);
+    if (uiDecoded != null &&
+        uiDecoded['ok'] == true &&
+        uiDecoded['data'] is Map<String, dynamic>) {
+      final restored = LokaraUiSessionState.fromJson(
+        uiDecoded['data'] as Map<String, dynamic>,
+      );
+      _lastSavedUiSession = restored;
+      if (_projects.any((p) => p.projectId == restored.activeProjectId)) {
+        _activeProjectId = restored.activeProjectId;
+      } else if (_projects.isNotEmpty) {
+        _activeProjectId = _projects.first.projectId;
+      }
+      _restoredTabIndex = restored.selectedTabIndex.clamp(0, 5);
+      _restoredThemeFamily = restored.themeFamily;
+      _restoredThemeDarkMode = restored.themeDarkMode;
+      if (restored.localeCode == 'es' || restored.localeCode == 'en') {
+        _locale = Locale(restored.localeCode);
+      }
+      _sessionRestoredPendingApply = true;
+    }
+
     notifyListeners();
   }
 
@@ -356,6 +396,88 @@ class LokaraStudioController extends ChangeNotifier {
       );
       notifyListeners();
     }
+  }
+
+  void markSessionRestoreApplied() {
+    _sessionRestoredPendingApply = false;
+  }
+
+  /// Persists current safe UI session state via Rust FileUiSessionStore (`1.4.4`, `1.4.5`).
+  void persistUiSession({
+    required int selectedTabIndex,
+    required String themeFamily,
+    required bool themeDarkMode,
+    bool cleanShutdown = false,
+  }) {
+    final snapshot = LokaraUiSessionState(
+      schemaVersion: 1,
+      activeProjectId: _activeProjectId,
+      selectedTabIndex: selectedTabIndex.clamp(0, 5),
+      themeFamily: themeFamily,
+      themeDarkMode: themeDarkMode,
+      localeCode: _locale.languageCode,
+      updatedUtc: DateTime.now().toUtc().toIso8601String(),
+      cleanShutdown: cleanShutdown,
+    );
+    _lastSavedUiSession = snapshot;
+    LokaraNativeBridge.instance.trySaveUiState(jsonEncode(snapshot.toJson()));
+  }
+
+  /// Coordinates Flutter + Android GL + Rust lifecycle transitions (`1.4.1`–`1.4.6`).
+  Future<void> handleLifecycleTransition({
+    required String eventName,
+    required int selectedTabIndex,
+    required String themeFamily,
+    required bool themeDarkMode,
+  }) async {
+    _lastLifecycleEvent = eventName;
+    if (eventName == 'paused' ||
+        eventName == 'inactive' ||
+        eventName == 'hidden' ||
+        eventName == 'detached') {
+      persistUiSession(
+        selectedTabIndex: selectedTabIndex,
+        themeFamily: themeFamily,
+        themeDarkMode: themeDarkMode,
+        cleanShutdown: eventName == 'paused' || eventName == 'detached',
+      );
+      if (eventName == 'paused' || eventName == 'detached') {
+        cancelActiveNativeTask();
+      }
+      LokaraNativeBridge.instance.tryNotifyLifecycleEvent(
+        eventName,
+        _lowMemoryWarningActive,
+      );
+      await LokaraPlatformChannels.pauseFilamentSurface();
+    } else if (eventName == 'resumed') {
+      LokaraNativeBridge.instance.tryNotifyLifecycleEvent(
+        eventName,
+        _lowMemoryWarningActive,
+      );
+      await LokaraPlatformChannels.resumeFilamentSurface();
+    }
+    notifyListeners();
+  }
+
+  /// Handles Android `onTrimMemory`/`onLowMemory` or Flutter `didHaveMemoryPressure` (`1.4.3`).
+  void handleMemoryPressure({int level = 15, int? availRamMb}) {
+    _lowMemoryWarningActive = true;
+    _memoryPressureLevel = level;
+    if (availRamMb != null && availRamMb > 0) {
+      _deviceAvailRamMb = availRamMb;
+    }
+    cancelActiveNativeTask();
+    LokaraNativeBridge.instance.tryNotifyLifecycleEvent(
+      'memory_pressure',
+      true,
+    );
+    notifyListeners();
+  }
+
+  void clearMemoryPressureWarning() {
+    if (!_lowMemoryWarningActive) return;
+    _lowMemoryWarningActive = false;
+    notifyListeners();
   }
 
   void createProject({
