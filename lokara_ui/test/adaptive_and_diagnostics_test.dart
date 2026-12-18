@@ -636,15 +636,27 @@ void main() {
 
       // Verify storage & recovery banner render cleanly
       expect(find.text('Size: 4.2 KB'), findsOneWidget);
-      expect(find.text('Recover Project'), findsOneWidget);
+      final recoverBtn = find.text('Recover Project');
+      await tester.scrollUntilVisible(
+        recoverBtn,
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.ensureVisible(recoverBtn);
+      await tester.pumpAndSettle();
 
-      await tester.tap(find.text('Recover Project'));
+      await tester.tap(recoverBtn);
       await tester.pumpAndSettle();
       expect(find.text('Recover Project'), findsNothing);
 
       // Rename via card popup menu
       final menuFinder = find.byTooltip(
         'Actions for Mountain Valley Waterfall',
+      );
+      await tester.scrollUntilVisible(
+        menuFinder,
+        200,
+        scrollable: find.byType(Scrollable).last,
       );
       await tester.ensureVisible(menuFinder);
       await tester.pumpAndSettle();
