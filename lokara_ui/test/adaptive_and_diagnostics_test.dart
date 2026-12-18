@@ -1820,4 +1820,17 @@ void main() {
     expect(mp.easingCurves, contains('ease_out_back'));
     expect(mp.splineTypes.length, 2);
   });
+
+  test('Phase 4.3 SpatialQueriesSpec parses Rust FFI payload accurately', () {
+    final sq = LokaraSpatialQueriesSpec.fromRustJson({
+      'bounding_volumes': <String>['Aabb', 'Obb', 'BoundingSphere'],
+      'intersection_tests': <String>['ray_intersect_plane'],
+      'frustum_model': 'ViewFrustum (6-plane)',
+      'spatial_index': 'SpatialHashGrid',
+      'determinism_guarantee': 'Sorted keys.',
+    });
+    expect(sq.loadedFromRustFfi, isTrue);
+    expect(sq.boundingVolumes.length, 3);
+    expect(sq.spatialIndex, contains('SpatialHashGrid'));
+  });
 }

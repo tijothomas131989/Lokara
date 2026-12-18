@@ -288,6 +288,10 @@ class LokaraNativeBridge {
           .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
             'lokara_get_math_primitives_spec',
           );
+      _getSpatialQueriesSpec = _lib!
+          .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+            'lokara_get_spatial_queries_spec',
+          );
       _diag = _lib!.lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
         'lokara_run_diagnostics',
       );
@@ -399,6 +403,7 @@ class LokaraNativeBridge {
   _LokaraNoArgDart? _recoverLogic;
   _LokaraNoArgDart? _getSpatialSpec;
   _LokaraNoArgDart? _getMathPrimitivesSpec;
+  _LokaraNoArgDart? _getSpatialQueriesSpec;
   _LokaraOneStrDart? _diag;
   _LokaraOneStrDart? _saveUiState;
   _LokaraNoArgDart? _loadUiState;
@@ -764,6 +769,12 @@ class LokaraNativeBridge {
 
   String? tryGetMathPrimitivesSpec() {
     final fn = _getMathPrimitivesSpec;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryGetSpatialQueriesSpec() {
+    final fn = _getSpatialQueriesSpec;
     if (fn == null) return null;
     return _consumeUtf8(fn());
   }

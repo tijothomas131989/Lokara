@@ -1244,3 +1244,144 @@ fn phase_4_2_math_primitives_cover_vectors_quats_splines_easing_and_safe_zeros()
     let spec = MathPrimitivesSpec::v1();
     assert_eq!(spec.easing_curves.len(), 9);
 }
+
+#[test]
+fn phase_4_3_spatial_queries_cover_aabb_obb_sphere_rays_frustum_and_grid_index() {
+    use lokara_domain::math::{
+        aabb_contains_point, aabb_expand_point, aabb_from_center_half_extents, aabb_merge,
+        aabb_surface_area, approx_eq_f32, find_overlapping_aabb_pairs, mat4_look_at_rh,
+        mat4_perspective_rh, query_ground_height_triangles, ray_intersect_aabb,
+        ray_intersect_plane, ray_intersect_triangle, BoundingSphere, Obb, SpatialHashGrid,
+        SpatialQueriesSpec, ViewFrustum,
+    };
+
+    // 1. Extended AABB operations & ray-AABB slab test
+    let a = aabb_from_center_half_extents(Vec3::ZERO, Vec3::ONE);
+    let b = aabb_from_center_half_extents(Vec3::new(1.5, 0.0, 0.0), Vec3::ONE);
+    assert!(aabb_contains_point(&a, Vec3::new(0.5, -0.5, 0.0)));
+    assert!(!aabb_contains_point(&a, Vec3::new(5.0, 0.0, 0.0)));
+    assert!(approx_eq_f32(aabb_surface_area(&a), 24.0, 1e-4));
+    let merged = aabb_merge(&a, &b);
+    assert!(aabb_contains_point(&merged, Vec3::new(2.2, 0.0, 0.0)));
+    let expanded = aabb_expand_point(&a, Vec3::new(0.0, 4.0, 0.0));
+    assert!(aabb_contains_point(&expanded, Vec3::new(0.0, 3.9, 0.0)));
+    let ray_hit_box = Ray {
+        origin: Vec3::new(0.0, 0.0, 5.0),
+        direction: Vec3::NEG_Z,
+    };
+    assert!(approx_eq_f32(
+        ray_intersect_aabb(&ray_hit_box, &a).unwrap(),
+        4.0,
+        1e-4
+    ));
+
+    // 2. OBB containment & 15-axis SAT overlap (rotated 45 deg around Y)
+    let obb_a = Obb::new(
+        Vec3::ZERO,
+        Vec3::new(1.0, 1.0, 1.0),
+        glam::Quat::from_rotation_y(std::f32::consts::FRAC_PI_4),
+    );
+    let obb_b = Obb::new(
+        Vec3::new(2.2, 0.0, 0.0),
+        Vec3::splat(1.0),
+        glam::Quat::IDENTITY,
+    );
+    let obb_far = Obb::new(
+        Vec3::new(8.0, 0.0, 0.0),
+        Vec3::splat(1.0),
+        glam::Quat::IDENTITY,
+    );
+    assert!(obb_a.contains_point(Vec3::new(0.5, 0.0, 0.5)));
+    assert!(obb_a.intersects_obb(&obb_b));
+    assert!(!obb_a.intersects_obb(&obb_far));
+    assert!(obb_a.to_aabb().max[0] > 1.3);
+
+    // 3. Bounding sphere containment & ray/AABB/sphere overlap
+    let sp = BoundingSphere::from_points(&[[-1.0, 0.0, 0.0], [1.0, 0.0, 0.0]]).unwrap();
+    assert!(approx_eq_f32(sp.radius, 1.0, 1e-5));
+    assert!(sp.contains_point(Vec3::new(0.5, 0.0, 0.0)));
+    assert!(sp.intersects_aabb(&a));
+    assert!(sp.intersects_sphere(&BoundingSphere::new(Vec3::new(1.8, 0.0, 0.0), 1.0)));
+    assert!(approx_eq_f32(
+        sp.intersects_ray(&ray_hit_box).unwrap(),
+        4.0,
+        1e-4
+    ));
+
+    // 4. Ray-plane & ray-triangle intersections
+    let p_hit = ray_intersect_plane(
+        &Ray {
+            origin: Vec3::new(0.0, 5.0, 0.0),
+            direction: Vec3::NEG_Y,
+        },
+        Vec3::ZERO,
+        Vec3::Y,
+    )
+    .unwrap();
+    assert!(approx_eq_f32(p_hit.t, 5.0, 1e-4));
+    let tri_hit = ray_intersect_triangle(
+        &Ray {
+            origin: Vec3::new(0.25, 4.0, 0.25),
+            direction: Vec3::NEG_Y,
+        },
+        Vec3::new(0.0, 1.0, 0.0),
+        Vec3::new(2.0, 1.0, 0.0),
+        Vec3::new(0.0, 1.0, 2.0),
+    )
+    .unwrap();
+    assert!(approx_eq_f32(tri_hit.point.y, 1.0, 1e-4));
+
+    // 5. Ground-height query against sloped triangle floor
+    let ground_verts = [[0.0, 2.0, 0.0], [4.0, 2.0, 0.0], [0.0, 2.0, 4.0]];
+    let ground_idx = [0, 2, 1];
+    let g_hit = query_ground_height_triangles(1.0, 1.0, &ground_verts, &ground_idx, 10.0);
+    assert!(g_hit.hit);
+    assert!(approx_eq_f32(g_hit.height_y, 2.0, 1e-4));
+    let g_miss = query_ground_height_triangles(9.0, 9.0, &ground_verts, &ground_idx, 10.0);
+    assert!(!g_miss.hit);
+
+    // 6. View frustum culling
+    let view = mat4_look_at_rh(Vec3::new(0.0, 2.0, 10.0), Vec3::ZERO, Vec3::Y);
+    let proj = mat4_perspective_rh(60.0_f32.to_radians(), 16.0 / 9.0, 0.1, 100.0);
+    let frustum = ViewFrustum::from_view_proj(proj * view);
+    assert!(frustum.contains_point(Vec3::ZERO));
+    assert!(!frustum.contains_point(Vec3::new(0.0, 0.0, 50.0)));
+    assert!(frustum.intersects_sphere(&BoundingSphere::new(Vec3::ZERO, 1.0)));
+    assert!(frustum.intersects_aabb(&a));
+    assert!(!frustum.intersects_aabb(&aabb_from_center_half_extents(
+        Vec3::new(0.0, 0.0, 50.0),
+        Vec3::ONE
+    )));
+
+    // 7. Overlap pairs & deterministic SpatialHashGrid index
+    let pairs = find_overlapping_aabb_pairs(&[
+        ("tree_b".into(), b),
+        ("tree_a".into(), a),
+        (
+            "cliff".into(),
+            aabb_from_center_half_extents(Vec3::new(30.0, 0.0, 0.0), Vec3::ONE),
+        ),
+    ]);
+    assert_eq!(pairs, vec![("tree_a".to_string(), "tree_b".to_string())]);
+
+    let mut grid = SpatialHashGrid::new(4.0);
+    grid.insert("rock_2", b);
+    grid.insert("rock_1", a);
+    grid.insert(
+        "peak",
+        aabb_from_center_half_extents(Vec3::new(30.0, 0.0, 0.0), Vec3::ONE),
+    );
+    assert_eq!(grid.len(), 3);
+    assert_eq!(grid.query_aabb(&a), vec!["rock_1", "rock_2"]);
+    assert_eq!(
+        grid.query_sphere(&BoundingSphere::new(Vec3::new(30.0, 0.0, 0.0), 2.0)),
+        vec!["peak"]
+    );
+    let ray_hits = grid.query_ray(&ray_hit_box);
+    assert_eq!(ray_hits[0].0, "rock_1");
+    assert!(grid.remove("rock_2"));
+    assert_eq!(grid.len(), 2);
+
+    let spec = SpatialQueriesSpec::v1();
+    assert_eq!(spec.bounding_volumes.len(), 3);
+}

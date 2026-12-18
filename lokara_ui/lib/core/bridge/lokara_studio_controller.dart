@@ -417,6 +417,23 @@ class LokaraStudioController extends ChangeNotifier {
     return LokaraMathPrimitivesSpec.fallbackV1;
   }
 
+  /// Phase 4.3 spatial queries contract (AABB, OBB SAT, sphere, frustum, grid index).
+  LokaraSpatialQueriesSpec get spatialQueriesSpec {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryGetSpatialQueriesSpec(),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        return LokaraSpatialQueriesSpec.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+      }
+    }
+    return LokaraSpatialQueriesSpec.fallbackV1;
+  }
+
   LokaraBuildInfo get buildInfo => _buildInfo;
   LokaraLogicMasterSpec get masterLogicSpec => _masterLogicSpec;
   LokaraLogicStorageStatus get logicStorageStatus => _logicStorageStatus;

@@ -7,9 +7,11 @@
 //! - Coordinates: Right-Handed, `+Y` Up, `-Z` Forward, `+X` Right
 
 pub mod primitives;
+pub mod queries;
 pub mod units;
 pub use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 pub use primitives::*;
+pub use queries::*;
 use serde::{Deserialize, Serialize};
 pub use units::*;
 

@@ -3153,3 +3153,53 @@ class LokaraMathPrimitivesSpec {
     loadedFromRustFfi: false,
   );
 }
+
+@immutable
+class LokaraSpatialQueriesSpec {
+  const LokaraSpatialQueriesSpec({
+    required this.boundingVolumes,
+    required this.intersectionTests,
+    required this.frustumModel,
+    required this.spatialIndex,
+    required this.determinismGuarantee,
+    required this.loadedFromRustFfi,
+  });
+
+  final List<String> boundingVolumes;
+  final List<String> intersectionTests;
+  final String frustumModel;
+  final String spatialIndex;
+  final String determinismGuarantee;
+  final bool loadedFromRustFfi;
+
+  factory LokaraSpatialQueriesSpec.fromRustJson(Map<String, dynamic> json) {
+    List<String> list(Object? raw) =>
+        ((raw as List<dynamic>?) ?? const []).map((e) => e.toString()).toList();
+    return LokaraSpatialQueriesSpec(
+      boundingVolumes: list(json['bounding_volumes']),
+      intersectionTests: list(json['intersection_tests']),
+      frustumModel: (json['frustum_model'] as String?) ?? '',
+      spatialIndex: (json['spatial_index'] as String?) ?? '',
+      determinismGuarantee: (json['determinism_guarantee'] as String?) ?? '',
+      loadedFromRustFfi: true,
+    );
+  }
+
+  static const LokaraSpatialQueriesSpec fallbackV1 = LokaraSpatialQueriesSpec(
+    boundingVolumes: <String>[
+      'Aabb (merge, expand, contains, surface_area, slab ray test)',
+      'Obb (15-axis Separating Axis Theorem overlap & containment)',
+      'BoundingSphere (from points/AABB, sphere/AABB/ray overlap)',
+    ],
+    intersectionTests: <String>[
+      'ray_intersect_plane',
+      'ray_intersect_triangle (Moller-Trumbore)',
+      'query_ground_height_triangles',
+      'find_overlapping_aabb_pairs',
+    ],
+    frustumModel: 'ViewFrustum (6-plane Gribb-Hartmann extraction, point/sphere/AABB tests)',
+    spatialIndex: 'SpatialHashGrid (deterministic BTreeMap/BTreeSet uniform 3D cell grid)',
+    determinismGuarantee: 'Sorted BTreeMap/BTreeSet keys & total_cmp ray hit ordering ensure identical results across platforms.',
+    loadedFromRustFfi: false,
+  );
+}

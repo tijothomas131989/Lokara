@@ -290,13 +290,13 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         lokara_get_logic_storage_status, lokara_get_master_logic_spec,
         lokara_get_math_primitives_spec, lokara_get_probe_mesh, lokara_get_product_spec,
         lokara_get_safe_execution_spec, lokara_get_spatial_coordinate_spec,
-        lokara_get_tech_investigations, lokara_init, lokara_inspect_project_structure,
-        lokara_list_logic_revisions, lokara_list_projects, lokara_list_world_rules,
-        lokara_load_ui_state, lokara_lookup_rule_dependencies, lokara_notify_lifecycle_event,
-        lokara_open_project, lokara_ping, lokara_plan_story, lokara_poll_task_progress,
-        lokara_query_world_logic_registry, lokara_read_active_world_logic_markdown,
-        lokara_rebuild_world_logic_index, lokara_recover_project,
-        lokara_recover_world_logic_if_malformed, lokara_rename_project,
+        lokara_get_spatial_queries_spec, lokara_get_tech_investigations, lokara_init,
+        lokara_inspect_project_structure, lokara_list_logic_revisions, lokara_list_projects,
+        lokara_list_world_rules, lokara_load_ui_state, lokara_lookup_rule_dependencies,
+        lokara_notify_lifecycle_event, lokara_open_project, lokara_ping, lokara_plan_story,
+        lokara_poll_task_progress, lokara_query_world_logic_registry,
+        lokara_read_active_world_logic_markdown, lokara_rebuild_world_logic_index,
+        lokara_recover_project, lokara_recover_world_logic_if_malformed, lokara_rename_project,
         lokara_restore_default_world_logic, lokara_rollback_world_logic_recovery,
         lokara_run_diagnostics, lokara_run_logic_scenario_suite, lokara_save_ui_state,
         lokara_set_project_archived, lokara_validate_world_logic_markdown,
@@ -532,6 +532,12 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         lokara_free_string(mp_ptr);
         assert!(mp_json.contains("Unit Quaternion"));
         assert!(mp_json.contains("ease_out_back"));
+
+        let sq_ptr = lokara_get_spatial_queries_spec();
+        let sq_json = CStr::from_ptr(sq_ptr).to_string_lossy().into_owned();
+        lokara_free_string(sq_ptr);
+        assert!(sq_json.contains("SpatialHashGrid"));
+        assert!(sq_json.contains("ViewFrustum"));
 
         let plan_ptr = lokara_plan_story(c_pid.as_ptr(), c_brief.as_ptr(), 4242);
         let plan_json = CStr::from_ptr(plan_ptr).to_string_lossy().into_owned();

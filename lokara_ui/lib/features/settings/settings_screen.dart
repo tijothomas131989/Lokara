@@ -267,6 +267,24 @@ class SettingsScreen extends StatelessWidget {
                 );
               },
             ),
+            const SizedBox(height: 10),
+            Builder(
+              builder: (_) {
+                final sq = studioController.spatialQueriesSpec;
+                return LokaraCard(
+                  child: Text(
+                    'Phase 4.3 Spatial Queries:\n'
+                    'Volumes: ${sq.boundingVolumes.join(" • ")}\n'
+                    'Tests: ${sq.intersectionTests.join(", ")}\n'
+                    'Frustum: ${sq.frustumModel}\n'
+                    'Index: ${sq.spatialIndex}\n\n'
+                    '${sq.determinismGuarantee}',
+                    style: Theme.of(ctx).textTheme.bodySmall
+                        ?.copyWith(color: c.textSecondary),
+                  ),
+                );
+              },
+            ),
           ],
         ),
       ),
