@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import 'lokara_color_tokens.dart';
 import 'lokara_theme_family.dart';
 import 'lokara_theme_palettes.dart';
 
