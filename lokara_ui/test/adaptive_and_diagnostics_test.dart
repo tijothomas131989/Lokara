@@ -930,11 +930,20 @@ void main() {
         find.text('Schema v1.0.0 • 11 curated rules • 10 categories'),
         findsOneWidget,
       );
+      final mainList = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(
+        find.text('PHYS-001'),
+        150,
+        scrollable: mainList,
+      );
       expect(find.text('PHYS-001'), findsOneWidget);
       expect(find.text('PERF-001'), findsNothing); // offscreen until scrolled
 
+      final addRuleBtn = find.text('Add & Validate Rule');
+      await tester.scrollUntilVisible(addRuleBtn, -150, scrollable: mainList);
       final lightingChip = find.widgetWithText(ChoiceChip, 'lighting');
       await tester.ensureVisible(lightingChip);
+      await tester.pumpAndSettle();
       await tester.tap(lightingChip);
       await tester.pumpAndSettle();
 
