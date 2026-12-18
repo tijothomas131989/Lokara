@@ -468,6 +468,23 @@ class LokaraStudioController extends ChangeNotifier {
     return LokaraMeshRepresentationSpec.fallbackV1;
   }
 
+  /// Phase 5.2 procedural mesh operations contract (primitives, terrain, subdivide, simplify, merge, split, validate).
+  LokaraMeshOperationsSpec get meshOperationsSpec {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryGetMeshOperationsSpec(),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        return LokaraMeshOperationsSpec.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+      }
+    }
+    return LokaraMeshOperationsSpec.fallbackV1;
+  }
+
   LokaraBuildInfo get buildInfo => _buildInfo;
   LokaraLogicMasterSpec get masterLogicSpec => _masterLogicSpec;
   LokaraLogicStorageStatus get logicStorageStatus => _logicStorageStatus;

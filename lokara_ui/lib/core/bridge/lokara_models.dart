@@ -3389,3 +3389,72 @@ class LokaraMeshRepresentationSpec {
         loadedFromRustFfi: false,
       );
 }
+
+@immutable
+class LokaraMeshOperationsSpec {
+  const LokaraMeshOperationsSpec({
+    required this.primitives,
+    required this.operations,
+    required this.subdivisionMethod,
+    required this.simplificationMethod,
+    required this.splitModes,
+    required this.validationChecks,
+    required this.loadedFromRustFfi,
+  });
+
+  final List<String> primitives;
+  final List<String> operations;
+  final String subdivisionMethod;
+  final String simplificationMethod;
+  final List<String> splitModes;
+  final List<String> validationChecks;
+  final bool loadedFromRustFfi;
+
+  factory LokaraMeshOperationsSpec.fromRustJson(Map<String, dynamic> json) {
+    List<String> list(Object? raw) =>
+        ((raw as List<dynamic>?) ?? const []).map((e) => e.toString()).toList();
+    return LokaraMeshOperationsSpec(
+      primitives: list(json['primitives']),
+      operations: list(json['operations']),
+      subdivisionMethod: (json['subdivision_method'] as String?) ?? '',
+      simplificationMethod: (json['simplification_method'] as String?) ?? '',
+      splitModes: list(json['split_modes']),
+      validationChecks: list(json['validation_checks']),
+      loadedFromRustFfi: true,
+    );
+  }
+
+  static const LokaraMeshOperationsSpec fallbackV1 = LokaraMeshOperationsSpec(
+    primitives: <String>[
+      'generate_cube',
+      'generate_uv_sphere',
+      'generate_plane',
+      'generate_cylinder',
+      'generate_cone',
+      'generate_terrain_grid',
+    ],
+    operations: <String>[
+      'recalculate_normals',
+      'subdivide_mesh',
+      'simplify_mesh_cluster',
+      'merge_compatible_meshes',
+      'split_mesh_by_material',
+      'split_mesh_by_region',
+      'validate_indices_and_degenerates',
+    ],
+    subdivisionMethod: 'Deterministic 1-to-4 midpoint edge-cached subdivision (BTreeMap edge keys).',
+    simplificationMethod: 'Deterministic uniform 3D spatial vertex clustering with degenerate triangle culling.',
+    splitModes: <String>[
+      'by_material (compacted MeshBuffer per MaterialSlot)',
+      'by_region (triangle-centroid Aabb inside/outside partition)',
+    ],
+    validationChecks: <String>[
+      'out_of_bounds_indices',
+      'degenerate_index_triangles',
+      'zero_area_triangles',
+      'duplicate_triangles',
+      'unused_vertices',
+    ],
+    loadedFromRustFfi: false,
+  );
+}

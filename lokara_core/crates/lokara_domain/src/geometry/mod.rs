@@ -1,6 +1,8 @@
 //! Procedural Geometry Core & 3D-Print Mesh Validation (Phases 5 & 17).
 
+pub mod operations;
 pub mod representation;
+pub use operations::*;
 pub use representation::*;
 
 use crate::math::{Aabb, CoordinateSpace, Transform};

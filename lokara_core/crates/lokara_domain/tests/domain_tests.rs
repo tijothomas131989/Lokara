@@ -1503,3 +1503,97 @@ fn phase_5_1_mesh_representation_covers_topology_tangents_slots_bounds_and_valid
     assert_eq!(spec.vertex_stride_bytes, 32);
     assert_eq!(spec.supported_topologies.len(), 2);
 }
+
+#[test]
+fn phase_5_2_mesh_operations_cover_terrain_subdivide_simplify_merge_split_and_validation() {
+    use lokara_domain::geometry::{
+        generate_cone, generate_cube, generate_cylinder, generate_plane, generate_terrain_grid,
+        generate_uv_sphere, merge_compatible_meshes, simplify_mesh_cluster, split_mesh_by_material,
+        split_mesh_by_region, subdivide_mesh, validate_indices_and_degenerates, MeshOperationError,
+        MeshOperationsSpec, TriangleTopology,
+    };
+
+    // 1. All 5 built-in primitives + terrain grid validate cleanly with zero degenerates
+    let cube = generate_cube(2.0);
+    let sphere = generate_uv_sphere(1.0, 8, 12);
+    let plane = generate_plane(4.0, 4.0, 4, 4);
+    let cyl = generate_cylinder(1.0, 2.0, 12);
+    let cone = generate_cone(1.0, 2.0, 12);
+    let terrain = generate_terrain_grid(20.0, 20.0, 8, 8, 3.0, 777).unwrap();
+    for m in [&cube, &sphere, &plane, &cyl, &cone, &terrain] {
+        let rep = validate_indices_and_degenerates(m);
+        assert!(rep.valid, "failed for {}: {}", m.generator_id, rep.summary);
+    }
+    assert!(matches!(
+        generate_terrain_grid(10.0, 10.0, 0, 4, 1.0, 1),
+        Err(MeshOperationError::InvalidGridResolution)
+    ));
+
+    // 2. Deterministic 1-to-4 midpoint subdivision multiplies triangle count by 4
+    let sub = subdivide_mesh(&plane);
+    assert_eq!(sub.indices.len(), plane.indices.len() * 4);
+    assert!(validate_indices_and_degenerates(&sub).valid);
+
+    // 3. Spatial vertex-clustering simplification reduces vertex/triangle count
+    let high_res = generate_terrain_grid(16.0, 16.0, 16, 16, 2.0, 99).unwrap();
+    let simp = simplify_mesh_cluster(&high_res, 3.0).unwrap();
+    assert!(simp.indices.len() < high_res.indices.len());
+    assert!(simp.vertices.len() < high_res.vertices.len());
+    assert!(validate_indices_and_degenerates(&simp).valid);
+    assert!(matches!(
+        simplify_mesh_cluster(&high_res, 0.0),
+        Err(MeshOperationError::InvalidCellSize)
+    ));
+
+    // 4. Compatible merge preserves distinct material slots & submeshes; rejects mismatch
+    let mut part_a = cube.clone();
+    part_a.material_slot = "stone".into();
+    part_a.material_slots[0].slot_id = "stone".into();
+    let mut part_b = sphere.clone();
+    part_b.material_slot = "moss".into();
+    part_b.material_slots[0].slot_id = "moss".into();
+    let merged = merge_compatible_meshes("merged.prop", &[part_a.clone(), part_b.clone()]).unwrap();
+    assert_eq!(merged.material_slots.len(), 2);
+    assert_eq!(merged.submeshes.len(), 2);
+
+    let mut bad_topo = sphere.clone();
+    bad_topo.topology = TriangleTopology::TriangleStrip;
+    assert!(matches!(
+        merge_compatible_meshes("bad", &[part_a, bad_topo]),
+        Err(MeshOperationError::IncompatibleTopology { .. })
+    ));
+
+    // 5. Split by material recovers exact stone & moss meshes
+    let by_mat = split_mesh_by_material(&merged);
+    assert_eq!(by_mat.len(), 2);
+    assert_eq!(by_mat["stone"].indices.len(), cube.indices.len());
+    assert_eq!(by_mat["moss"].indices.len(), sphere.indices.len());
+
+    // 6. Split by spatial region partitions terrain centroids cleanly
+    let half_box = lokara_domain::math::Aabb {
+        min: [-100.0, -100.0, -100.0],
+        max: [0.0, 100.0, 100.0],
+    };
+    let (left, right) = split_mesh_by_region(&terrain, &half_box);
+    assert!(!left.indices.is_empty());
+    assert!(!right.indices.is_empty());
+    assert_eq!(
+        left.indices.len() + right.indices.len(),
+        terrain.indices.len()
+    );
+
+    // 7. Index validator detects degenerate, duplicate & out-of-bounds triangles
+    let mut corrupt = generate_plane(2.0, 2.0, 1, 1);
+    corrupt.indices.extend_from_slice(&[0, 0, 1]); // degenerate
+    corrupt.indices.extend_from_slice(&[0, 2, 1]); // duplicate
+    corrupt.indices.extend_from_slice(&[0, 1, 99]); // OOB
+    let bad_rep = validate_indices_and_degenerates(&corrupt);
+    assert!(!bad_rep.valid);
+    assert_eq!(bad_rep.degenerate_index_triangles, 1);
+    assert_eq!(bad_rep.duplicate_triangles, 1);
+    assert_eq!(bad_rep.out_of_bounds_indices, 1);
+
+    let spec = MeshOperationsSpec::v1();
+    assert_eq!(spec.primitives.len(), 6);
+    assert_eq!(spec.operations.len(), 7);
+}

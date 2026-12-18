@@ -1989,4 +1989,23 @@ void main() {
       expect(find.textContaining('Vertex Stride: 32 bytes'), findsOneWidget);
     },
   );
+
+  test('Phase 5.2 MeshOperationsSpec parses Rust FFI payload accurately', () {
+    final ops = LokaraMeshOperationsSpec.fromRustJson({
+      'primitives': <String>['generate_cube', 'generate_terrain_grid'],
+      'operations': <String>['subdivide_mesh', 'simplify_mesh_cluster'],
+      'subdivision_method': '1-to-4 midpoint',
+      'simplification_method': 'spatial cluster',
+      'split_modes': <String>['by_material', 'by_region'],
+      'validation_checks': <String>['out_of_bounds_indices'],
+    });
+    expect(ops.loadedFromRustFfi, isTrue);
+    expect(ops.primitives, contains('generate_terrain_grid'));
+    expect(ops.operations, contains('simplify_mesh_cluster'));
+
+    final ctrl = LokaraStudioController();
+    addTearDown(ctrl.dispose);
+    expect(ctrl.meshOperationsSpec.primitives.length, 6);
+    expect(ctrl.meshOperationsSpec.loadedFromRustFfi, isFalse);
+  });
 }

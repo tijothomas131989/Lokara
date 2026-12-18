@@ -347,6 +347,25 @@ class SettingsScreen extends StatelessWidget {
                     ?.copyWith(color: c.textSecondary),
               ),
             ),
+            const SizedBox(height: 10),
+            Builder(
+              builder: (_) {
+                final ops = studioController.meshOperationsSpec;
+                return LokaraCard(
+                  child: Text(
+                    'Phase 5.2 Mesh Operations:\n'
+                    'Primitives (${ops.primitives.length}): ${ops.primitives.join(", ")}\n'
+                    'Operations (${ops.operations.length}): ${ops.operations.join(", ")}\n\n'
+                    'Subdivision: ${ops.subdivisionMethod}\n'
+                    'Simplification: ${ops.simplificationMethod}\n'
+                    'Splits: ${ops.splitModes.join(" • ")}\n'
+                    'Checks: ${ops.validationChecks.join(", ")}',
+                    style: Theme.of(ctx).textTheme.bodySmall
+                        ?.copyWith(color: c.textSecondary),
+                  ),
+                );
+              },
+            ),
           ],
         ),
       ),
