@@ -1,6 +1,9 @@
 //! Deterministic Procedural World, Physics, Animation, Scene Editing & Camera Engine
 //! (Phases 5, 7, 8, 12, 13 & 14).
 
+pub mod animation;
+
+use animation::ArticulatedCharacter;
 use lokara_domain::geometry::{
     generate_cone, generate_cube, generate_cylinder, generate_uv_sphere, MeshBuffer, Vertex,
 };
@@ -411,23 +414,44 @@ pub fn generate_vertical_slice_scene(project_id: &str, seed: u64) -> SceneGraph 
         });
     }
 
-    // Traveller placeholder grounded on terrain
+    // Articulated Traveller grounded on terrain
     let tx = -3.0;
     let tz = 6.0;
     let ty = sample_terrain_height(seed, 80.0, tx, tz);
+    let traveller = ArticulatedCharacter::traveller("traveller_01");
     nodes.push(SceneNode {
         object_id: "traveller_01".into(),
         name: "Traveller".into(),
-        generator_id: "character.placeholder.v1".into(),
+        generator_id: "character.traveller.v1".into(),
         parent_id: None,
         transform: Transform {
-            position: [tx, ty + 0.9, tz],
+            position: [tx, ty + 0.875, tz],
             rotation_xyzw: [0.0, 0.0, 0.0, 1.0],
-            scale: [0.6, 1.8, 0.4],
+            scale: [1.0, 1.0, 1.0],
         },
         visible: true,
         locked: false,
-        mesh: generate_cube(1.0),
+        mesh: traveller.build_proxy_mesh(),
+    });
+
+    // Articulated Deer near the river
+    let dx = 3.8;
+    let dz = 2.0;
+    let dy = sample_terrain_height(seed, 80.0, dx, dz);
+    let deer = ArticulatedCharacter::deer("deer_01");
+    nodes.push(SceneNode {
+        object_id: "deer_01".into(),
+        name: "River Deer".into(),
+        generator_id: "character.deer.v1".into(),
+        parent_id: None,
+        transform: Transform {
+            position: [dx, dy + 0.55, dz],
+            rotation_xyzw: [0.0, 0.0, 0.0, 1.0],
+            scale: [1.0, 1.0, 1.0],
+        },
+        visible: true,
+        locked: false,
+        mesh: deer.build_proxy_mesh(),
     });
 
     SceneGraph {
@@ -542,6 +566,8 @@ pub fn registered_generators() -> HashMap<&'static str, &'static str> {
         ("vegetation.pine_tree.v1", "Slope-aware procedural pine tree"),
         ("props.rock.v1", "Deterministic displaced granite rock"),
         ("character.placeholder.v1", "Grounded parametric character placeholder"),
+        ("character.traveller.v1", "Articulated Traveller humanoid rig"),
+        ("character.deer.v1", "Articulated Deer quadruped rig"),
     ])
 }
 

@@ -291,3 +291,76 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn character_animation_gltf_3mf_and_still_export_pipeline() {
+    use lokara_adapters::export_interchange::{
+        export_3mf_model_xml, export_scene_gltf, export_still_preview_and_metadata,
+    };
+    use lokara_engine::animation::{ArticulatedCharacter, MotionAction};
+    use lokara_engine::{evaluate_timeline_camera, generate_vertical_slice_scene, CameraShot};
+
+    let dir = temp_test_dir("phase13_15_17");
+
+    // 1. Traveller walk & Deer head-look across terrain
+    let traveller = ArticulatedCharacter::traveller("traveller_01");
+    let deer = ArticulatedCharacter::deer("deer_01");
+    let ground_y = sample_terrain_height(42, 80.0, -3.0, 6.0);
+    let (pos_t0, joints_t0) = traveller.evaluate_pose(MotionAction::Walk, 0.25, ground_y);
+    let (_pos_t1, joints_t1) = traveller.evaluate_pose(MotionAction::Walk, 0.75, ground_y);
+    assert!(pos_t0.y >= ground_y);
+    assert_ne!(joints_t0[3].rotation_euler_rad[0], joints_t1[3].rotation_euler_rad[0]);
+
+    let (_deer_pos, deer_joints) = deer.evaluate_pose(MotionAction::HeadLook, 0.5, ground_y);
+    assert_ne!(deer_joints[1].rotation_euler_rad[1], 0.0);
+
+    // 2. Vertical slice scene contains both Traveller and Deer and exports valid glTF 2.0
+    let scene = generate_vertical_slice_scene("vertical_slice", 42);
+    assert!(scene.nodes.iter().any(|n| n.object_id == "traveller_01"));
+    assert!(scene.nodes.iter().any(|n| n.object_id == "deer_01"));
+
+    let gltf_path = dir.join("scene.gltf");
+    export_scene_gltf(&scene, &gltf_path).unwrap();
+    let gltf_raw = fs::read_to_string(&gltf_path).unwrap();
+    let gltf_json: serde_json::Value = serde_json::from_str(&gltf_raw).unwrap();
+    assert_eq!(gltf_json["asset"]["version"], "2.0");
+    assert!(!gltf_json["nodes"].as_array().unwrap().is_empty());
+
+    // 3. 3MF export enforces watertight/manifold print gate
+    let bad_3mf = dir.join("plane.model");
+    assert!(export_3mf_model_xml(&generate_plane(2.0, 2.0, 2, 2), &bad_3mf, 1000.0).is_err());
+
+    let cube_3mf = dir.join("cube.model");
+    let rep = export_3mf_model_xml(&generate_cube(0.05), &cube_3mf, 1000.0).unwrap();
+    assert!(rep.printable);
+    let xml = fs::read_to_string(&cube_3mf).unwrap();
+    assert!(xml.contains("unit=\"millimeter\""));
+
+    // 4. Still preview PPM + reproducibility metadata
+    let shots = vec![CameraShot {
+        shot_id: "shot_1".into(),
+        start_s: 0.0,
+        duration_s: 4.0,
+        start_pos: [0.0, 8.0, 20.0],
+        end_pos: [0.0, 6.0, 12.0],
+        target: [0.0, 2.0, -10.0],
+        fov_deg: 50.0,
+    }];
+    let cam = evaluate_timeline_camera(&shots, 1.5, 42, 80.0, 0.35).unwrap();
+    let ppm_path = dir.join("preview.ppm");
+    let meta_path = dir.join("preview.json");
+    let meta = export_still_preview_and_metadata(
+        &scene,
+        cam,
+        160,
+        90,
+        1.5,
+        &ppm_path,
+        &meta_path,
+    )
+    .unwrap();
+    assert_eq!(meta.width, 160);
+    assert!(fs::read(&ppm_path).unwrap().starts_with(b"P6\n160 90\n255\n"));
+
+    let _ = fs::remove_dir_all(&dir);
+}

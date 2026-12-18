@@ -4,6 +4,8 @@
 //! - `ScopedDiagnosticsExporter` writing sanitized human-readable `.txt` reports
 //! - `NoopOfflineModelRuntime` allowing deterministic offline use with zero LLMs
 
+pub mod export_interchange;
+
 use lokara_app::{
     AppError, DiagnosticsProbePort, LogicRepository, ModelRuntimePort, ProjectRepository,
 };
