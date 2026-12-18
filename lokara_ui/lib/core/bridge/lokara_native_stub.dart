@@ -55,6 +55,7 @@ class LokaraNativeBridge {
   String? tryGetSpatialCoordinateSpec() => null;
   String? tryGetMathPrimitivesSpec() => null;
   String? tryGetSpatialQueriesSpec() => null;
+  String? tryRunSpatialValidationSuite() => null;
   String? tryRunDiagnostics(String auditedAtUtc) => null;
   String? trySaveUiState(String stateJson) => null;
   String? tryLoadUiState() => null;

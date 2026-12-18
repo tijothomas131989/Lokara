@@ -1833,4 +1833,89 @@ void main() {
     expect(sq.boundingVolumes.length, 3);
     expect(sq.spatialIndex, contains('SpatialHashGrid'));
   });
+
+  test('Phase 4.4 SpatialValidationReport parses Rust FFI payload and controller fallback works', () {
+    final report = LokaraSpatialValidationReport.fromRustJson({
+      'total_checks': 6,
+      'passed_count': 6,
+      'failed_count': 0,
+      'all_passed': true,
+      'checks': <Map<String, dynamic>>[
+        {
+          'check_id': '4.4.1_vector_and_matrix_ops',
+          'passed': true,
+          'detail': 'Vec/Mat ok',
+        },
+        {
+          'check_id': '4.4.6_deterministic_spatial_queries',
+          'passed': true,
+          'detail': 'Deterministic grid ok',
+        },
+      ],
+      'summary': 'Spatial validation complete: 6/6 checks passed.',
+    });
+    expect(report.loadedFromRustFfi, isTrue);
+    expect(report.allPassed, isTrue);
+    expect(report.totalChecks, 6);
+    expect(report.checks.last.checkId, '4.4.6_deterministic_spatial_queries');
+
+    final ctrl = LokaraStudioController();
+    addTearDown(ctrl.dispose);
+    final stubReport = ctrl.runSpatialValidationSuite();
+    expect(stubReport.allPassed, isTrue);
+    expect(stubReport.totalChecks, 6);
+    expect(stubReport.loadedFromRustFfi, isFalse);
+  });
+
+  testWidgets(
+    'Phase 4.4 Settings Spatial sheet runs deterministic self-test live',
+    (tester) async {
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      final themeCtrl = LokaraThemeController();
+      addTearDown(themeCtrl.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LokaraThemeFactory.buildThemeData(
+            family: themeCtrl.family,
+            mode: themeCtrl.mode,
+          ),
+          home: Scaffold(
+            body: SettingsScreen(
+              themeController: themeCtrl,
+              studioController: ctrl,
+              onOpenDiagnostics: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final openBtn = find.text('Inspect Spatial & Units Spec (4.1)');
+      await tester.scrollUntilVisible(
+        openBtn,
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(openBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(openBtn);
+      await tester.pumpAndSettle();
+
+      final runBtn = find.text('Run Phase 4.4 Spatial Self-Test');
+      final sheetScrollable = find.byType(Scrollable).last;
+      await tester.scrollUntilVisible(runBtn, 200, scrollable: sheetScrollable);
+      await tester.ensureVisible(runBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(runBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('6/6'), findsOneWidget);
+      expect(
+        find.textContaining('4.4.6_deterministic_spatial_queries'),
+        findsOneWidget,
+      );
+    },
+  );
 }

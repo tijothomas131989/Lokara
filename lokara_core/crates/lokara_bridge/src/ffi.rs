@@ -1278,6 +1278,21 @@ pub extern "C" fn lokara_get_spatial_queries_spec() -> *mut c_char {
     }
 }
 
+/// Phase 4.4 executes the 6 deterministic spatial & mathematics validation suites.
+#[no_mangle]
+pub extern "C" fn lokara_run_spatial_validation_suite() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        Ok::<_, String>(crate::BridgeResponse::success(
+            lokara_domain::math::run_spatial_validation_suite(),
+        ))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_run_spatial_validation_suite"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety

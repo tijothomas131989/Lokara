@@ -9,11 +9,13 @@
 pub mod primitives;
 pub mod queries;
 pub mod units;
+pub mod validation;
 pub use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 pub use primitives::*;
 pub use queries::*;
 use serde::{Deserialize, Serialize};
 pub use units::*;
+pub use validation::*;
 
 /// Frozen ADR-0001 / Phase 0.3 coordinate & unit constants.
 pub const WORLD_DISTANCE_UNIT: &str = "metres";

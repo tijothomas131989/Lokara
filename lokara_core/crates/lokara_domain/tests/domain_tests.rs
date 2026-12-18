@@ -1385,3 +1385,30 @@ fn phase_4_3_spatial_queries_cover_aabb_obb_sphere_rays_frustum_and_grid_index()
     let spec = SpatialQueriesSpec::v1();
     assert_eq!(spec.bounding_volumes.len(), 3);
 }
+
+#[test]
+fn phase_4_4_spatial_validation_suite_passes_all_six_checks() {
+    use lokara_domain::math::run_spatial_validation_suite;
+
+    let report = run_spatial_validation_suite();
+    assert_eq!(report.total_checks, 6);
+    assert_eq!(report.passed_count, 6);
+    assert_eq!(report.failed_count, 0);
+    assert!(report.all_passed, "report={report:?}");
+    for check in &report.checks {
+        assert!(check.passed, "failed check: {}", check.check_id);
+    }
+    let ids: Vec<&str> = report.checks.iter().map(|c| c.check_id.as_str()).collect();
+    assert_eq!(
+        ids,
+        vec![
+            "4.4.1_vector_and_matrix_ops",
+            "4.4.2_coordinate_conversions",
+            "4.4.3_quaternion_edge_cases",
+            "4.4.4_large_and_small_world_values",
+            "4.4.5_invalid_float_guards",
+            "4.4.6_deterministic_spatial_queries",
+        ]
+    );
+    assert!(report.summary.contains("6/6 checks passed"));
+}

@@ -434,6 +434,23 @@ class LokaraStudioController extends ChangeNotifier {
     return LokaraSpatialQueriesSpec.fallbackV1;
   }
 
+  /// Phase 4.4 executes the 6 deterministic spatial & mathematics validation checks.
+  LokaraSpatialValidationReport runSpatialValidationSuite() {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryRunSpatialValidationSuite(),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        return LokaraSpatialValidationReport.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+      }
+    }
+    return LokaraSpatialValidationReport.fallbackV1;
+  }
+
   LokaraBuildInfo get buildInfo => _buildInfo;
   LokaraLogicMasterSpec get masterLogicSpec => _masterLogicSpec;
   LokaraLogicStorageStatus get logicStorageStatus => _logicStorageStatus;

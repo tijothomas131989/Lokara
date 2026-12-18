@@ -298,8 +298,9 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         lokara_read_active_world_logic_markdown, lokara_rebuild_world_logic_index,
         lokara_recover_project, lokara_recover_world_logic_if_malformed, lokara_rename_project,
         lokara_restore_default_world_logic, lokara_rollback_world_logic_recovery,
-        lokara_run_diagnostics, lokara_run_logic_scenario_suite, lokara_save_ui_state,
-        lokara_set_project_archived, lokara_validate_world_logic_markdown,
+        lokara_run_diagnostics, lokara_run_logic_scenario_suite,
+        lokara_run_spatial_validation_suite, lokara_save_ui_state, lokara_set_project_archived,
+        lokara_validate_world_logic_markdown,
     };
     use std::ffi::{CStr, CString};
 
@@ -538,6 +539,13 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         lokara_free_string(sq_ptr);
         assert!(sq_json.contains("SpatialHashGrid"));
         assert!(sq_json.contains("ViewFrustum"));
+
+        let sv_ptr = lokara_run_spatial_validation_suite();
+        let sv_json = CStr::from_ptr(sv_ptr).to_string_lossy().into_owned();
+        lokara_free_string(sv_ptr);
+        assert!(sv_json.contains("\"all_passed\":true"), "sv_json={sv_json}");
+        assert!(sv_json.contains("\"total_checks\":6"));
+        assert!(sv_json.contains("4.4.6_deterministic_spatial_queries"));
 
         let plan_ptr = lokara_plan_story(c_pid.as_ptr(), c_brief.as_ptr(), 4242);
         let plan_json = CStr::from_ptr(plan_ptr).to_string_lossy().into_owned();

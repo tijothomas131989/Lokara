@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/bridge/lokara_models.dart';
 import '../../core/bridge/lokara_studio_controller.dart';
 import '../../core/design_system/layout/window_size_class.dart';
 import '../../core/design_system/theme/lokara_color_tokens.dart';
@@ -285,6 +286,8 @@ class SettingsScreen extends StatelessWidget {
                 );
               },
             ),
+            const SizedBox(height: 10),
+            _SpatialSelfTestCard(studioController: studioController),
           ],
         ),
       ),
@@ -758,6 +761,90 @@ class SettingsScreen extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _SpatialSelfTestCard extends StatefulWidget {
+  const _SpatialSelfTestCard({required this.studioController});
+
+  final LokaraStudioController studioController;
+
+  @override
+  State<_SpatialSelfTestCard> createState() => _SpatialSelfTestCardState();
+}
+
+class _SpatialSelfTestCardState extends State<_SpatialSelfTestCard> {
+  LokaraSpatialValidationReport? _report;
+
+  void _runSuite() {
+    setState(() {
+      _report = widget.studioController.runSpatialValidationSuite();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = LokaraColors.of(context);
+    final report = _report;
+    return LokaraCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Phase 4.4 — Spatial Validation Self-Test',
+            style: Theme.of(context).textTheme.titleSmall
+                ?.copyWith(color: c.heading, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Runs vector/matrix ops, coordinate conversions, quaternion edge cases, large/small world scales, NaN/Inf guards, and deterministic spatial query checks.',
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: c.textSecondary),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: _runSuite,
+            icon: const Icon(Icons.verified_outlined),
+            label: const Text('Run Phase 4.4 Spatial Self-Test'),
+          ),
+          if (report != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              report.summary,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: report.allPassed ? c.success : c.error,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 6),
+            for (final check in report.checks)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Icon(
+                      check.passed
+                          ? Icons.check_circle_outline
+                          : Icons.error_outline,
+                      size: 16,
+                      color: check.passed ? c.success : c.error,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        '${check.checkId}: ${check.detail}',
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: c.textSecondary),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        ],
       ),
     );
   }
