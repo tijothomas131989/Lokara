@@ -1918,4 +1918,75 @@ void main() {
       );
     },
   );
+
+  test(
+    'Phase 5.1 MeshRepresentationSpec parses Rust FFI payload accurately',
+    () {
+      final spec = LokaraMeshRepresentationSpec.fromRustJson({
+        'vertex_attributes': <String>['position', 'normal', 'uv', 'tangent'],
+        'vertex_stride_bytes': 32,
+        'index_formats': <String>['u16', 'u32'],
+        'supported_topologies': <String>['triangle_list', 'triangle_strip'],
+        'tangent_policy': 'Gram-Schmidt',
+        'uv_policy': 'Finite UV0',
+        'material_slot_model': 'MaterialSlot + SubmeshRange',
+        'transform_space': 'Local RH Y-up',
+        'bounding_volumes': <String>['Aabb', 'BoundingSphere'],
+        'metadata_fields': <String>['mesh_id', 'generator_id'],
+      });
+      expect(spec.loadedFromRustFfi, isTrue);
+      expect(spec.vertexStrideBytes, 32);
+      expect(spec.supportedTopologies, contains('triangle_strip'));
+      expect(spec.boundingVolumes.length, 2);
+
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      expect(ctrl.meshRepresentationSpec.vertexStrideBytes, 32);
+      expect(ctrl.meshRepresentationSpec.loadedFromRustFfi, isFalse);
+    },
+  );
+
+  testWidgets(
+    'Phase 5.1 Settings displays Mesh Representation Contract modal cleanly',
+    (tester) async {
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      final themeCtrl = LokaraThemeController();
+      addTearDown(themeCtrl.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LokaraThemeFactory.buildThemeData(
+            family: themeCtrl.family,
+            mode: themeCtrl.mode,
+          ),
+          home: Scaffold(
+            body: SettingsScreen(
+              themeController: themeCtrl,
+              studioController: ctrl,
+              onOpenDiagnostics: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final btn = find.text('Inspect Mesh Representation (5.1)');
+      await tester.scrollUntilVisible(
+        btn,
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(btn);
+      await tester.pumpAndSettle();
+      await tester.tap(btn);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Phase 5.1 — Mesh Representation Contract'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Vertex Stride: 32 bytes'), findsOneWidget);
+    },
+  );
 }

@@ -20,7 +20,7 @@ use lokara_app::{
 use lokara_domain::architecture_spec::ArchitectureSpec;
 use lokara_domain::diagnostics_model::{DiagnosticsSnapshot, SubsystemGroup};
 use lokara_domain::director_contract::ProductionPlan;
-use lokara_domain::geometry::generate_cube;
+use lokara_domain::geometry::{generate_cube, MeshRepresentationSpec};
 use lokara_domain::lifecycle::UiSessionState;
 use lokara_domain::logic::safe_exec::{
     SafeExecutionRequest, SafeExecutionResult, SafeExecutionSpec,
@@ -743,6 +743,10 @@ impl LokaraRuntimeFacade {
 
     pub fn run_spatial_validation_suite(&self) -> BridgeResponse<SpatialValidationReport> {
         BridgeResponse::success(run_spatial_validation_suite())
+    }
+
+    pub fn get_mesh_representation_spec(&self) -> BridgeResponse<MeshRepresentationSpec> {
+        BridgeResponse::success(MeshRepresentationSpec::v1())
     }
 
     pub fn execute_safe_rule_op(

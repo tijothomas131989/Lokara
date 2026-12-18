@@ -50,10 +50,17 @@
 | **4.3** | Spatial Queries (9 sub-items: extended `Aabb`, 15-axis SAT `Obb`, `BoundingSphere`, ray-plane, ray-triangle, ground-height probe, 6-plane `ViewFrustum`, overlap pairs & deterministic `SpatialHashGrid` index) | **`DONE`** | [43_spatial_queries.md](phase_4/43_spatial_queries.md), `lokara_domain::math::queries`, `lokara_get_spatial_queries_spec` FFI & `SettingsScreen` sheet |
 | **4.4** | Validation (vector/matrix tests, coordinate conversions, quaternion edge cases, large/small world values, invalid NaN/Inf floats & deterministic spatial queries) | **`DONE`** | [44_validation.md](phase_4/44_validation.md), `lokara_domain::math::validation`, `lokara_run_spatial_validation_suite` FFI & Settings live self-test UI |
 
+## Phase 5 — Procedural Geometry Core
+
+| Sub-Phase | Scope | Status | Verification Evidence |
+| :--- | :--- | :--- | :--- |
+| **5.1** | Mesh Representation (10 sub-items: `Vertex`, `IndexBuffer` U16/U32, `TriangleTopology` list/strip, normals, optional Gram-Schmidt tangents, UV bounds, `MaterialSlot`/`SubmeshRange`, local `Transform`, `MeshBounds` AABB+sphere, `MeshMetadata` & generator ID) | **`DONE`** | [51_mesh_representation.md](phase_5/51_mesh_representation.md), `lokara_domain::geometry::representation`, `lokara_get_mesh_representation_spec` FFI & `SettingsScreen` modal |
+| **5.2** | Mesh Operations (primitives, terrain grid, recalculate normals, subdivide, simplify, merge, split by material/region, index/degenerate validation) | `NEXT` | Next incremental step after user reviews `5.1` |
+
 ## Honest Status of Later Master Plan Phases
 
 | Gate / Scope | Honest Current State | Notes |
 | :--- | :--- | :--- |
-| **Core Rust Libraries (`lokara_domain`, `lokara_engine`, `lokara_app`, `lokara_adapters`)** | `BACKEND_ONLY` (Specs, Lifecycle, Phase 2, Phase 3 `3.1`–`3.8` & Phase 4 `4.1`–`4.4` `DONE`) | Verified by Rust tests and `cargo clippy`; Phase 5 procedural geometry core is next |
-| **Flutter UI & 20-Theme Adaptive Design System** | `CONNECTED` (`0.1`–`4.4` FFI) + `UI_STAGED` (Workflow) | Project lifecycle + structure/integrity audit + complete Phase 3 Master World Logic System (`3.1`–`3.8`) + complete Phase 4 Math & Spatial Foundation (`4.1`–`4.4`) connected end-to-end |
+| **Core Rust Libraries (`lokara_domain`, `lokara_engine`, `lokara_app`, `lokara_adapters`)** | `BACKEND_ONLY` (Specs, Lifecycle, Phase 2, Phase 3 `3.1`–`3.8`, Phase 4 `4.1`–`4.4` & `5.1` `DONE`) | Verified by Rust tests and `cargo clippy`; Phase `5.2` mesh operations are next |
+| **Flutter UI & 20-Theme Adaptive Design System** | `CONNECTED` (`0.1`–`5.1` FFI) + `UI_STAGED` (Workflow) | Project lifecycle + structure/integrity audit + Phase 3 Master World Logic (`3.1`–`3.8`) + Phase 4 Math & Spatial (`4.1`–`4.4`) + Phase `5.1` Mesh Representation connected end-to-end |
 | **GitHub Actions CI & Android APK Build** | `PASSING` | Compiles `liblokara_bridge.so` (`arm64-v8a`, `x86_64`) via `cargo-ndk` and packages debug-signed release APKs |

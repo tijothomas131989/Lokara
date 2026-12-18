@@ -294,6 +294,65 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
+  void _openMeshRepSpecSheet(BuildContext context) {
+    final spec = studioController.meshRepresentationSpec;
+    final c = LokaraColors.of(context);
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: c.elevatedSurfaceStart,
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.72,
+        minChildSize: 0.45,
+        maxChildSize: 0.92,
+        builder: (_, scrollCtrl) => ListView(
+          controller: scrollCtrl,
+          padding: const EdgeInsets.all(20),
+          children: [
+            Text(
+              'Phase 5.1 — Mesh Representation Contract',
+              textAlign: TextAlign.center,
+              style: Theme.of(ctx).textTheme.titleLarge
+                  ?.copyWith(color: c.heading),
+            ),
+            const SizedBox(height: 10),
+            LokaraCard(
+              child: Text(
+                'Vertex Stride: ${spec.vertexStrideBytes} bytes\n'
+                'Index Formats: ${spec.indexFormats.join(" • ")}\n'
+                'Topologies: ${spec.supportedTopologies.join(" • ")}\n\n'
+                'Vertex Attributes:\n${spec.vertexAttributes.map((a) => '• $a').join('\n')}',
+                style: Theme.of(ctx).textTheme.bodySmall
+                    ?.copyWith(color: c.textPrimary, fontFamily: 'monospace'),
+              ),
+            ),
+            const SizedBox(height: 10),
+            LokaraCard(
+              child: Text(
+                'Tangents:\n${spec.tangentPolicy}\n\n'
+                'UV Policy:\n${spec.uvPolicy}\n\n'
+                'Material Slots:\n${spec.materialSlotModel}\n\n'
+                'Local Transform Space:\n${spec.transformSpace}',
+                style: Theme.of(ctx).textTheme.bodySmall
+                    ?.copyWith(color: c.textSecondary),
+              ),
+            ),
+            const SizedBox(height: 10),
+            LokaraCard(
+              child: Text(
+                'Bounding Volumes:\n${spec.boundingVolumes.map((b) => '• $b').join('\n')}\n\n'
+                'Metadata Fields:\n${spec.metadataFields.join(", ")}',
+                style: Theme.of(ctx).textTheme.bodySmall
+                    ?.copyWith(color: c.textSecondary),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _openArchitectureSpecSheet(BuildContext context) {
     final arch = studioController.archSpec;
     final c = LokaraColors.of(context);
@@ -621,6 +680,44 @@ class SettingsScreen extends StatelessWidget {
                     onPressed: () => _openSpatialSpecSheet(context),
                     icon: const Icon(Icons.explore_outlined),
                     label: const Text('Inspect Spatial & Units Spec (4.1)'),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            LokaraCard(
+              type: LokaraCardType.blueprint,
+              child: Column(
+                children: [
+                  const LokaraSectionHeader(
+                    title: 'Phase 5.1 — Procedural Mesh Representation',
+                    subtitle: 'Canonical vertex stride, u16/u32 index buffers, CCW triangle topology, tangents, material slots & bounds',
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      Chip(
+                        label: Text(
+                          '${studioController.meshRepresentationSpec.vertexStrideBytes}B Vertex Stride',
+                        ),
+                        backgroundColor: c.chipSelected,
+                      ),
+                      Chip(
+                        label: Text(
+                          '${studioController.meshRepresentationSpec.supportedTopologies.length} Topologies',
+                        ),
+                        backgroundColor: c.chipBackground,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: () => _openMeshRepSpecSheet(context),
+                    icon: const Icon(Icons.view_in_ar_outlined),
+                    label: const Text('Inspect Mesh Representation (5.1)'),
                   ),
                 ],
               ),

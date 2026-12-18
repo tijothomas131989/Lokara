@@ -3304,3 +3304,88 @@ class LokaraSpatialValidationReport {
         loadedFromRustFfi: false,
       );
 }
+
+@immutable
+class LokaraMeshRepresentationSpec {
+  const LokaraMeshRepresentationSpec({
+    required this.vertexAttributes,
+    required this.vertexStrideBytes,
+    required this.indexFormats,
+    required this.supportedTopologies,
+    required this.tangentPolicy,
+    required this.uvPolicy,
+    required this.materialSlotModel,
+    required this.transformSpace,
+    required this.boundingVolumes,
+    required this.metadataFields,
+    required this.loadedFromRustFfi,
+  });
+
+  final List<String> vertexAttributes;
+  final int vertexStrideBytes;
+  final List<String> indexFormats;
+  final List<String> supportedTopologies;
+  final String tangentPolicy;
+  final String uvPolicy;
+  final String materialSlotModel;
+  final String transformSpace;
+  final List<String> boundingVolumes;
+  final List<String> metadataFields;
+  final bool loadedFromRustFfi;
+
+  factory LokaraMeshRepresentationSpec.fromRustJson(Map<String, dynamic> json) {
+    List<String> list(Object? raw) =>
+        ((raw as List<dynamic>?) ?? const []).map((e) => e.toString()).toList();
+    return LokaraMeshRepresentationSpec(
+      vertexAttributes: list(json['vertex_attributes']),
+      vertexStrideBytes: (json['vertex_stride_bytes'] as num?)?.toInt() ?? 32,
+      indexFormats: list(json['index_formats']),
+      supportedTopologies: list(json['supported_topologies']),
+      tangentPolicy: (json['tangent_policy'] as String?) ?? '',
+      uvPolicy: (json['uv_policy'] as String?) ?? '',
+      materialSlotModel: (json['material_slot_model'] as String?) ?? '',
+      transformSpace: (json['transform_space'] as String?) ?? '',
+      boundingVolumes: list(json['bounding_volumes']),
+      metadataFields: list(json['metadata_fields']),
+      loadedFromRustFfi: true,
+    );
+  }
+
+  static const LokaraMeshRepresentationSpec fallbackV1 =
+      LokaraMeshRepresentationSpec(
+        vertexAttributes: <String>[
+          'position: [f32; 3] (metres, local space)',
+          'normal: [f32; 3] (unit vector, area-weighted)',
+          'uv: [f32; 2] (primary texture channel)',
+          'tangent: optional [f32; 4] stream (xyz unit tangent, w handedness)',
+        ],
+        vertexStrideBytes: 32,
+        indexFormats: <String>[
+          'u16 (<= 65,535 vertices)',
+          'u32 (large meshes)',
+        ],
+        supportedTopologies: <String>[
+          'triangle_list (CCW outward)',
+          'triangle_strip',
+        ],
+        tangentPolicy: 'Optional attribute stream computed via Lengyel Gram-Schmidt orthogonalization when PBR normal maps require tangents.',
+        uvPolicy: 'Finite primary UV0 channel with unit-range inspection via compute_uv_bounds().',
+        materialSlotModel: 'Named MaterialSlot table + contiguous SubmeshRange index slices (defaults to 1 slot covering full mesh).',
+        transformSpace: 'Local-space Transform (right-handed +Y up, -Z forward, metres, unit quaternion).',
+        boundingVolumes: <String>[
+          'Aabb (axis-aligned)',
+          'BoundingSphere (exact centroid radius)',
+        ],
+        metadataFields: <String>[
+          'mesh_id',
+          'label',
+          'generator_id',
+          'generator_version',
+          'seed',
+          'topology',
+          'index_format',
+          'estimated_gpu_bytes',
+        ],
+        loadedFromRustFfi: false,
+      );
+}

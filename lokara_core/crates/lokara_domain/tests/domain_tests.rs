@@ -1412,3 +1412,94 @@ fn phase_4_4_spatial_validation_suite_passes_all_six_checks() {
     );
     assert!(report.summary.contains("6/6 checks passed"));
 }
+
+#[test]
+fn phase_5_1_mesh_representation_covers_topology_tangents_slots_bounds_and_validation() {
+    use lokara_domain::geometry::{
+        generate_cube, generate_plane, IndexFormat, MaterialSlot, MeshBuffer,
+        MeshRepresentationError, MeshRepresentationSpec, SubmeshRange, TriangleTopology, Vertex,
+    };
+
+    // 1. Cube satisfies full representation contract & prefers compact U16 indices
+    let mut cube = generate_cube(2.0);
+    cube.seed = 4242;
+    cube.label = "Test Cube".into();
+    assert!(cube.validate_representation().is_ok());
+    let idx_buf = cube.index_buffer();
+    assert_eq!(idx_buf.preferred_format(), IndexFormat::U16);
+    assert_eq!(idx_buf.triangle_count(), 12);
+    assert_eq!(idx_buf.as_u16_if_fits().unwrap().len(), 36);
+
+    // 2. Tangents computed cleanly with unit XYZ and ±1 handedness
+    cube.recalculate_tangents();
+    assert_eq!(cube.tangents.len(), cube.vertices.len());
+    for t in &cube.tangents {
+        let len = (t[0] * t[0] + t[1] * t[1] + t[2] * t[2]).sqrt();
+        assert!((len - 1.0).abs() < 1e-4, "non-unit tangent len={len}");
+        assert!(t[3] == 1.0 || t[3] == -1.0);
+    }
+
+    // 3. UV bounds, bounding volumes & metadata
+    let uvs = cube.uv_bounds().unwrap();
+    assert!(uvs.is_unit_range);
+    let meta = cube.metadata("mesh_cube_01");
+    assert_eq!(meta.mesh_id, "mesh_cube_01");
+    assert_eq!(meta.label, "Test Cube");
+    assert_eq!(meta.seed, 4242);
+    assert!(meta.has_normals && meta.has_tangents && meta.has_uvs);
+    assert!(meta.bounds.is_some());
+    assert!(meta.estimated_gpu_bytes > 0);
+
+    // 4. TriangleStrip decoding alternates winding cleanly
+    let strip_tris = TriangleTopology::TriangleStrip.decode_triangles(&[0, 1, 2, 3]);
+    assert_eq!(strip_tris, vec![[0, 1, 2], [2, 1, 3]]);
+
+    // 5. Validation catches bad tangent count, out-of-bounds index, bad submesh & NaN UV
+    let mut bad_tan = generate_plane(2.0, 2.0, 1, 1);
+    bad_tan.tangents.push([1.0, 0.0, 0.0, 1.0]);
+    assert!(matches!(
+        bad_tan.validate_representation(),
+        Err(MeshRepresentationError::TangentCountMismatch { .. })
+    ));
+
+    let mut bad_idx = generate_plane(2.0, 2.0, 1, 1);
+    bad_idx.indices[0] = 999;
+    assert!(matches!(
+        bad_idx.validate_representation(),
+        Err(MeshRepresentationError::IndexOutOfBounds { .. })
+    ));
+
+    let mut bad_sub = generate_plane(2.0, 2.0, 1, 1);
+    bad_sub.material_slots = vec![MaterialSlot::simple("ground")];
+    bad_sub.submeshes = vec![SubmeshRange {
+        material_slot_index: 2,
+        index_offset: 0,
+        index_count: 3,
+    }];
+    assert!(matches!(
+        bad_sub.validate_representation(),
+        Err(MeshRepresentationError::InvalidMaterialSlot { .. })
+    ));
+
+    let bad_uv = MeshBuffer::new(
+        "test.nan_uv",
+        "mat",
+        vec![Vertex {
+            position: [0.0, 0.0, 0.0],
+            normal: [0.0, 1.0, 0.0],
+            uv: [f32::NAN, 0.0],
+        }],
+        vec![],
+    );
+    assert!(matches!(
+        bad_uv.validate_representation(),
+        Err(MeshRepresentationError::NonFiniteVertexAttribute {
+            attribute: "uv",
+            ..
+        })
+    ));
+
+    let spec = MeshRepresentationSpec::v1();
+    assert_eq!(spec.vertex_stride_bytes, 32);
+    assert_eq!(spec.supported_topologies.len(), 2);
+}

@@ -115,12 +115,13 @@ pub fn generate_mountain_valley_terrain(
         }
     }
 
-    let mut mesh = MeshBuffer {
-        generator_id: "terrain.mountain_valley.v1".into(),
+    let mut mesh = MeshBuffer::new(
+        "terrain.mountain_valley.v1",
+        "terrain_mountain_forest",
         vertices,
         indices,
-        material_slot: "terrain_mountain_forest".into(),
-    };
+    );
+    mesh.seed = seed;
     mesh.recalculate_normals();
     mesh
 }
@@ -271,12 +272,7 @@ pub fn generate_river_ribbon_mesh(length_m: f32, width_m: f32, drop_m: f32) -> M
         indices.extend_from_slice(&[a, c, b, b, c, d]);
     }
 
-    let mut mesh = MeshBuffer {
-        generator_id: "water.river.v1".into(),
-        vertices,
-        indices,
-        material_slot: "water_clear_river".into(),
-    };
+    let mut mesh = MeshBuffer::new("water.river.v1", "water_clear_river", vertices, indices);
     mesh.recalculate_normals();
     mesh
 }
@@ -312,12 +308,12 @@ pub fn generate_waterfall_mesh(width_m: f32, height_m: f32) -> MeshBuffer {
         indices.extend_from_slice(&[a, c, b, b, c, d]);
     }
 
-    let mut mesh = MeshBuffer {
-        generator_id: "water.waterfall.v1".into(),
+    let mut mesh = MeshBuffer::new(
+        "water.waterfall.v1",
+        "water_waterfall_foam",
         vertices,
         indices,
-        material_slot: "water_waterfall_foam".into(),
-    };
+    );
     mesh.recalculate_normals();
     mesh
 }
@@ -330,12 +326,7 @@ fn merge_meshes(generator_id: &str, material_slot: &str, parts: &[MeshBuffer]) -
         vertices.extend_from_slice(&part.vertices);
         indices.extend(part.indices.iter().map(|idx| idx + offset));
     }
-    MeshBuffer {
-        generator_id: generator_id.into(),
-        vertices,
-        indices,
-        material_slot: material_slot.into(),
-    }
+    MeshBuffer::new(generator_id, material_slot, vertices, indices)
 }
 
 /// Builds the Phase 22 vertical-slice persistent world deterministically from a seed.

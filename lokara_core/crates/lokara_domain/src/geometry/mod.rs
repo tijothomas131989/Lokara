@@ -1,6 +1,9 @@
 //! Procedural Geometry Core & 3D-Print Mesh Validation (Phases 5 & 17).
 
-use crate::math::Aabb;
+pub mod representation;
+pub use representation::*;
+
+use crate::math::{Aabb, CoordinateSpace, Transform};
 use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -18,6 +21,45 @@ pub struct MeshBuffer {
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
     pub material_slot: String,
+    #[serde(default)]
+    pub tangents: Vec<[f32; 4]>,
+    #[serde(default)]
+    pub topology: TriangleTopology,
+    #[serde(default)]
+    pub material_slots: Vec<MaterialSlot>,
+    #[serde(default)]
+    pub submeshes: Vec<SubmeshRange>,
+    #[serde(default)]
+    pub local_transform: Transform,
+    #[serde(default = "default_generator_version")]
+    pub generator_version: String,
+    #[serde(default)]
+    pub seed: u64,
+    #[serde(default)]
+    pub label: String,
+}
+
+fn default_generator_version() -> String {
+    "1.0.0".to_string()
+}
+
+impl Default for MeshBuffer {
+    fn default() -> Self {
+        Self {
+            generator_id: "mesh.empty.v1".to_string(),
+            vertices: Vec::new(),
+            indices: Vec::new(),
+            material_slot: "default_matte".to_string(),
+            tangents: Vec::new(),
+            topology: TriangleTopology::TriangleList,
+            material_slots: Vec::new(),
+            submeshes: Vec::new(),
+            local_transform: Transform::default(),
+            generator_version: default_generator_version(),
+            seed: 0,
+            label: String::new(),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -34,9 +76,175 @@ pub struct PrintValidationReport {
 }
 
 impl MeshBuffer {
+    /// Constructs a canonical Phase 5.1 mesh buffer with initialized material slot,
+    /// submesh slice, identity local transform, and triangle-list topology.
+    pub fn new(
+        generator_id: impl Into<String>,
+        material_slot: impl Into<String>,
+        vertices: Vec<Vertex>,
+        indices: Vec<u32>,
+    ) -> Self {
+        let gen_id = generator_id.into();
+        let mat_slot = material_slot.into();
+        let idx_len = indices.len() as u32;
+        Self {
+            label: gen_id.clone(),
+            generator_id: gen_id,
+            material_slots: vec![MaterialSlot::simple(&mat_slot)],
+            submeshes: if idx_len > 0 {
+                vec![SubmeshRange {
+                    material_slot_index: 0,
+                    index_offset: 0,
+                    index_count: idx_len,
+                }]
+            } else {
+                Vec::new()
+            },
+            material_slot: mat_slot,
+            vertices,
+            indices,
+            ..Self::default()
+        }
+    }
+
+    pub fn index_buffer(&self) -> IndexBuffer {
+        IndexBuffer::new(self.topology, self.indices.clone())
+    }
+
     pub fn bounding_box(&self) -> Option<Aabb> {
         let pts: Vec<[f32; 3]> = self.vertices.iter().map(|v| v.position).collect();
         Aabb::from_points(&pts)
+    }
+
+    pub fn bounding_volumes(&self) -> Option<MeshBounds> {
+        MeshBounds::from_vertices(&self.vertices)
+    }
+
+    pub fn uv_bounds(&self) -> Option<UvBounds> {
+        compute_uv_bounds(&self.vertices)
+    }
+
+    /// Ensures at least one material slot and full-range submesh exist when indices are present.
+    pub fn ensure_default_slots_and_submeshes(&mut self) {
+        if self.material_slots.is_empty() && !self.material_slot.is_empty() {
+            self.material_slots
+                .push(MaterialSlot::simple(&self.material_slot));
+        }
+        if self.submeshes.is_empty() && !self.indices.is_empty() && !self.material_slots.is_empty()
+        {
+            self.submeshes.push(SubmeshRange {
+                material_slot_index: 0,
+                index_offset: 0,
+                index_count: self.indices.len() as u32,
+            });
+        }
+    }
+
+    /// Computes orthogonalized vertex tangents with handedness sign (`w = ±1.0`).
+    pub fn recalculate_tangents(&mut self) {
+        self.tangents = compute_mesh_tangents(&self.vertices, &self.indices, self.topology);
+    }
+
+    /// Validates vertex finiteness, index bounds, topology alignment, tangents & submesh slices.
+    pub fn validate_representation(&self) -> Result<(), MeshRepresentationError> {
+        if self.vertices.is_empty() {
+            return Err(MeshRepresentationError::EmptyVertices);
+        }
+        for (i, v) in self.vertices.iter().enumerate() {
+            if !v.position.iter().all(|x| x.is_finite()) {
+                return Err(MeshRepresentationError::NonFiniteVertexAttribute {
+                    vertex_index: i,
+                    attribute: "position",
+                });
+            }
+            if !v.normal.iter().all(|x| x.is_finite()) {
+                return Err(MeshRepresentationError::NonFiniteVertexAttribute {
+                    vertex_index: i,
+                    attribute: "normal",
+                });
+            }
+            if !v.uv.iter().all(|x| x.is_finite()) {
+                return Err(MeshRepresentationError::NonFiniteVertexAttribute {
+                    vertex_index: i,
+                    attribute: "uv",
+                });
+            }
+        }
+        if !self.tangents.is_empty() && self.tangents.len() != self.vertices.len() {
+            return Err(MeshRepresentationError::TangentCountMismatch {
+                tangents: self.tangents.len(),
+                vertices: self.vertices.len(),
+            });
+        }
+        if self.topology == TriangleTopology::TriangleList && !self.indices.len().is_multiple_of(3)
+        {
+            return Err(MeshRepresentationError::InvalidTriangleListCount {
+                count: self.indices.len(),
+            });
+        }
+        for (pos, &idx) in self.indices.iter().enumerate() {
+            if idx as usize >= self.vertices.len() {
+                return Err(MeshRepresentationError::IndexOutOfBounds {
+                    position: pos,
+                    index: idx,
+                    vertex_count: self.vertices.len(),
+                });
+            }
+        }
+        for sm in &self.submeshes {
+            if sm.material_slot_index >= self.material_slots.len() {
+                return Err(MeshRepresentationError::InvalidMaterialSlot {
+                    slot_index: sm.material_slot_index,
+                    slot_count: self.material_slots.len(),
+                });
+            }
+            let end = sm.index_offset.saturating_add(sm.index_count);
+            if end as usize > self.indices.len() {
+                return Err(MeshRepresentationError::InvalidSubmeshRange {
+                    offset: sm.index_offset,
+                    end,
+                    index_count: self.indices.len(),
+                });
+            }
+        }
+        Ok(())
+    }
+
+    pub fn metadata(&self, mesh_id: impl Into<String>) -> MeshMetadata {
+        let idx_buf = self.index_buffer();
+        let has_normals = !self.vertices.is_empty()
+            && self
+                .vertices
+                .iter()
+                .all(|v| Vec3::from_array(v.normal).length_squared() > 1e-6);
+        let has_uvs = self.uv_bounds().is_some();
+        MeshMetadata {
+            mesh_id: mesh_id.into(),
+            label: if self.label.is_empty() {
+                self.generator_id.clone()
+            } else {
+                self.label.clone()
+            },
+            generator_id: self.generator_id.clone(),
+            generator_version: self.generator_version.clone(),
+            seed: self.seed,
+            topology: self.topology,
+            index_format: idx_buf.preferred_format(),
+            vertex_count: self.vertices.len(),
+            index_count: self.indices.len(),
+            triangle_count: idx_buf.triangle_count(),
+            has_normals,
+            has_tangents: self.tangents.len() == self.vertices.len() && !self.tangents.is_empty(),
+            has_uvs,
+            material_slot_count: self
+                .material_slots
+                .len()
+                .max(usize::from(!self.material_slot.is_empty())),
+            submesh_count: self.submeshes.len(),
+            estimated_gpu_bytes: estimate_mesh_gpu_bytes(self),
+            coordinate_space: CoordinateSpace::Local,
+            bounds: self.bounding_volumes(),
+        }
     }
 
     pub fn recalculate_normals(&mut self) {
@@ -215,12 +423,7 @@ pub fn generate_cube(size_m: f32) -> MeshBuffer {
         indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
     }
 
-    MeshBuffer {
-        generator_id: "primitive.cube.v1".to_string(),
-        vertices,
-        indices,
-        material_slot: "default_matte".to_string(),
-    }
+    MeshBuffer::new("primitive.cube.v1", "default_matte", vertices, indices)
 }
 
 /// Generates a subdivided horizontal plane in XZ (`+Y` up).
@@ -260,12 +463,7 @@ pub fn generate_plane(
         }
     }
 
-    MeshBuffer {
-        generator_id: "primitive.plane.v1".to_string(),
-        vertices,
-        indices,
-        material_slot: "default_ground".to_string(),
-    }
+    MeshBuffer::new("primitive.plane.v1", "default_ground", vertices, indices)
 }
 
 /// Generates a closed, watertight cylinder centred at origin along `+Y`.
@@ -321,12 +519,7 @@ pub fn generate_cylinder(radius_m: f32, height_m: f32, segments: u32) -> MeshBuf
         indices.extend_from_slice(&[1, t1, t0]);
     }
 
-    MeshBuffer {
-        generator_id: "primitive.cylinder.v1".to_string(),
-        vertices,
-        indices,
-        material_slot: "default_matte".to_string(),
-    }
+    MeshBuffer::new("primitive.cylinder.v1", "default_matte", vertices, indices)
 }
 
 /// Generates a closed, watertight cone centred at origin with apex at `+Y`.
@@ -367,12 +560,7 @@ pub fn generate_cone(radius_m: f32, height_m: f32, segments: u32) -> MeshBuffer 
         indices.extend_from_slice(&[0, b0, b1]);
     }
 
-    let mut mesh = MeshBuffer {
-        generator_id: "primitive.cone.v1".to_string(),
-        vertices,
-        indices,
-        material_slot: "default_matte".to_string(),
-    };
+    let mut mesh = MeshBuffer::new("primitive.cone.v1", "default_matte", vertices, indices);
     mesh.recalculate_normals();
     mesh
 }
@@ -446,10 +634,5 @@ pub fn generate_uv_sphere(radius_m: f32, rings: u32, sectors: u32) -> MeshBuffer
         indices.extend_from_slice(&[1, v0, v1]);
     }
 
-    MeshBuffer {
-        generator_id: "primitive.sphere.v1".to_string(),
-        vertices,
-        indices,
-        material_slot: "default_matte".to_string(),
-    }
+    MeshBuffer::new("primitive.sphere.v1", "default_matte", vertices, indices)
 }

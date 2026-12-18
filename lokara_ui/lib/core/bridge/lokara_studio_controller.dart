@@ -451,6 +451,23 @@ class LokaraStudioController extends ChangeNotifier {
     return LokaraSpatialValidationReport.fallbackV1;
   }
 
+  /// Phase 5.1 canonical mesh representation contract (vertex layout, tangents, slots, metadata).
+  LokaraMeshRepresentationSpec get meshRepresentationSpec {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryGetMeshRepresentationSpec(),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        return LokaraMeshRepresentationSpec.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+      }
+    }
+    return LokaraMeshRepresentationSpec.fallbackV1;
+  }
+
   LokaraBuildInfo get buildInfo => _buildInfo;
   LokaraLogicMasterSpec get masterLogicSpec => _masterLogicSpec;
   LokaraLogicStorageStatus get logicStorageStatus => _logicStorageStatus;
