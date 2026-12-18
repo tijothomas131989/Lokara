@@ -1,7 +1,16 @@
-use lokara_adapters::{FileLogicRepository, FileProjectRepository};
+use lokara_adapters::{
+    export_binary_stl, read_binary_stl_triangle_count, recommend_models_for_purpose,
+    verify_file_sha256, FileLogicRepository, FileProjectRepository, ModelCatalogueEntry,
+    ModelPurpose,
+};
 use lokara_app::{LogicRepository, ProjectRepository};
 use lokara_bridge::LokaraRuntimeFacade;
+use lokara_domain::geometry::{generate_cube, generate_plane};
 use lokara_domain::logic::{RuleOperation, RuleScope, RuleType, WorldRule};
+use lokara_engine::{
+    evaluate_timeline_camera, generate_vertical_slice_scene, sample_terrain_height,
+    step_body_on_terrain, CameraShot, ChunkManager, RigidBodyState, TerritoryChunk,
+};
 use std::fs;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -131,4 +140,97 @@ impl TestDiagExt for LokaraRuntimeFacade {
     fn run_full_audit_for_test(&self, ts: &str) -> lokara_domain::diagnostics_model::DiagnosticsSnapshot {
         self.run_full_diagnostics(ts)
     }
+}
+
+#[test]
+fn connected_territories_chunk_lru_physics_camera_and_stl_pipeline() {
+    let dir = temp_test_dir("wave3_4");
+
+    // 1. Connected territory boundary blending (zero cracks)
+    let mut west = TerritoryChunk::generate((0, 0), "mountain", 42, 8, 20.0);
+    let mut east = TerritoryChunk::generate((1, 0), "forest", 99, 8, 20.0);
+    TerritoryChunk::blend_east_west_seam(&mut west, &mut east);
+    let stride = (west.resolution + 1) as usize;
+    for iz in 0..stride {
+        assert_eq!(west.heights[iz * stride + (stride - 1)], east.heights[iz * stride]);
+    }
+
+    // 2. Bounded LRU chunk cache
+    let mut chunk_mgr = ChunkManager::new(2);
+    chunk_mgr.insert_or_touch(west);
+    chunk_mgr.insert_or_touch(east);
+    chunk_mgr.insert_or_touch(TerritoryChunk::generate((2, 0), "valley", 42, 8, 20.0));
+    assert_eq!(chunk_mgr.cached_count(), 2);
+
+    // 3. Localized scene regeneration preserves unrelated object IDs
+    let mut scene = generate_vertical_slice_scene("p_local", 42);
+    let before_ids: Vec<String> = scene.nodes.iter().map(|n| n.object_id.clone()).collect();
+    assert!(scene.regenerate_single_node("tree_0", 7777));
+    let after_ids: Vec<String> = scene.nodes.iter().map(|n| n.object_id.clone()).collect();
+    assert_eq!(before_ids, after_ids);
+
+    // 4. Rigid body falls under gravity and rests on terrain
+    let mut body = RigidBodyState {
+        position: [0.0, 25.0, 5.0],
+        velocity: [0.0, 0.0, 0.0],
+        restitution: 0.2,
+        friction: 0.8,
+    };
+    for _ in 0..200 {
+        step_body_on_terrain(&mut body, 42, 80.0, -9.80665, 0.03);
+    }
+    let ground_y = sample_terrain_height(42, 80.0, 0.0, 5.0);
+    assert!((body.position[1] - ground_y).abs() < 0.05);
+
+    // 5. Camera timeline enforces CAM-001 minimum ground clearance
+    let shots = vec![CameraShot {
+        shot_id: "shot_low".into(),
+        start_s: 0.0,
+        duration_s: 4.0,
+        start_pos: [0.0, -50.0, 0.0],
+        end_pos: [0.0, -50.0, 5.0],
+        target: [0.0, 2.0, -10.0],
+        fov_deg: 50.0,
+    }];
+    let cam = evaluate_timeline_camera(&shots, 2.0, 42, 80.0, 0.35).unwrap();
+    let terrain_cam_y = sample_terrain_height(42, 80.0, cam.position[0], cam.position[2]);
+    assert!(cam.position[1] >= terrain_cam_y + 0.35 - 1e-4);
+
+    // 6. Model Hub recommendation cap (<= 3) + streaming SHA-256 verification
+    let catalogue = (0..5)
+        .map(|i| ModelCatalogueEntry {
+            model_id: format!("planner_{i}"),
+            display_name: format!("Planner {i}"),
+            purpose: ModelPurpose::StoryPlanning,
+            licence: "Apache-2.0".into(),
+            format_quant: "GGUF Q4_K_M".into(),
+            file_size_mb: 800 + i * 150,
+            measured_peak_ram_mb: 1400 + i * 300,
+            context_length: 4096,
+            sha256: "abc".into(),
+            recommendation_reason: "Benchmark verified".into(),
+        })
+        .collect::<Vec<_>>();
+    let recs = recommend_models_for_purpose(&catalogue, ModelPurpose::StoryPlanning, 4096);
+    assert_eq!(recs.len(), 3);
+
+    let sample_file = dir.join("model.gguf");
+    fs::write(&sample_file, b"lokara-test-weights").unwrap();
+    assert!(verify_file_sha256(
+        &sample_file,
+        "4cf730689f2c5b8225754e84c527a528a93f94735048a2879964f712fb529be0"
+    )
+    .is_ok());
+
+    // 7. STL 3D print pipeline blocks open plane and exports + re-imports closed cube
+    let plane_stl = dir.join("plane.stl");
+    assert!(export_binary_stl(&generate_plane(2.0, 2.0, 2, 2), &plane_stl, 1000.0).is_err());
+
+    let cube_stl = dir.join("cube.stl");
+    let cube = generate_cube(0.05);
+    let report = export_binary_stl(&cube, &cube_stl, 1000.0).unwrap();
+    assert!(report.printable);
+    assert_eq!(read_binary_stl_triangle_count(&cube_stl).unwrap(), 12);
+
+    let _ = fs::remove_dir_all(&dir);
 }

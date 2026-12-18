@@ -1,0 +1,37 @@
+name: LOKARA CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  rust_and_constitution_checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - name: Hardcoded Color Lint
+        run: bash tools/lint_hardcoded_colors.sh
+      - name: Rust Workspace Clippy & Tests
+        working-directory: lokara_core
+        run: |
+          cargo clippy --all-targets -- -D warnings
+          cargo test --workspace
+
+  flutter_ui_checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+      - name: Flutter Analyze & Tests
+        working-directory: lokara_ui
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test

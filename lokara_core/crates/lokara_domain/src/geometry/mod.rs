@@ -239,3 +239,186 @@ pub fn generate_plane(width_m: f32, depth_m: f32, subdivisions_x: u32, subdivisi
         material_slot: "default_ground".to_string(),
     }
 }
+
+/// Generates a closed, watertight cylinder centred at origin along `+Y`.
+pub fn generate_cylinder(radius_m: f32, height_m: f32, segments: u32) -> MeshBuffer {
+    let seg = segments.max(6);
+    let r = radius_m.max(0.01);
+    let half_h = height_m.max(0.01) * 0.5;
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
+
+    // Bottom center (0) and top center (1)
+    vertices.push(Vertex {
+        position: [0.0, -half_h, 0.0],
+        normal: [0.0, -1.0, 0.0],
+        uv: [0.5, 0.5],
+    });
+    vertices.push(Vertex {
+        position: [0.0, half_h, 0.0],
+        normal: [0.0, 1.0, 0.0],
+        uv: [0.5, 0.5],
+    });
+
+    // Ring vertices: 2 + i*2 (bottom), 2 + i*2 + 1 (top)
+    for i in 0..seg {
+        let angle = (i as f32 / seg as f32) * std::f32::consts::TAU;
+        let (sin_a, cos_a) = angle.sin_cos();
+        let x = r * cos_a;
+        let z = r * sin_a;
+        let u = i as f32 / seg as f32;
+        vertices.push(Vertex {
+            position: [x, -half_h, z],
+            normal: [cos_a, 0.0, sin_a],
+            uv: [u, 0.0],
+        });
+        vertices.push(Vertex {
+            position: [x, half_h, z],
+            normal: [cos_a, 0.0, sin_a],
+            uv: [u, 1.0],
+        });
+    }
+
+    for i in 0..seg {
+        let next = (i + 1) % seg;
+        let b0 = 2 + i * 2;
+        let t0 = b0 + 1;
+        let b1 = 2 + next * 2;
+        let t1 = b1 + 1;
+        // Side quad (CCW outward when looking from +X/+Z with angle increasing +X -> +Z)
+        indices.extend_from_slice(&[b0, t0, b1, b1, t0, t1]);
+        // Bottom cap (-Y outward)
+        indices.extend_from_slice(&[0, b0, b1]);
+        // Top cap (+Y outward)
+        indices.extend_from_slice(&[1, t1, t0]);
+    }
+
+    MeshBuffer {
+        generator_id: "primitive.cylinder.v1".to_string(),
+        vertices,
+        indices,
+        material_slot: "default_matte".to_string(),
+    }
+}
+
+/// Generates a closed, watertight cone centred at origin with apex at `+Y`.
+pub fn generate_cone(radius_m: f32, height_m: f32, segments: u32) -> MeshBuffer {
+    let seg = segments.max(6);
+    let r = radius_m.max(0.01);
+    let half_h = height_m.max(0.01) * 0.5;
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
+
+    // 0: bottom center, 1: apex
+    vertices.push(Vertex {
+        position: [0.0, -half_h, 0.0],
+        normal: [0.0, -1.0, 0.0],
+        uv: [0.5, 0.5],
+    });
+    vertices.push(Vertex {
+        position: [0.0, half_h, 0.0],
+        normal: [0.0, 1.0, 0.0],
+        uv: [0.5, 1.0],
+    });
+
+    for i in 0..seg {
+        let angle = (i as f32 / seg as f32) * std::f32::consts::TAU;
+        let (sin_a, cos_a) = angle.sin_cos();
+        vertices.push(Vertex {
+            position: [r * cos_a, -half_h, r * sin_a],
+            normal: [cos_a, 0.35, sin_a],
+            uv: [i as f32 / seg as f32, 0.0],
+        });
+    }
+
+    for i in 0..seg {
+        let next = (i + 1) % seg;
+        let b0 = 2 + i;
+        let b1 = 2 + next;
+        indices.extend_from_slice(&[b0, 1, b1]);
+        indices.extend_from_slice(&[0, b0, b1]);
+    }
+
+    let mut mesh = MeshBuffer {
+        generator_id: "primitive.cone.v1".to_string(),
+        vertices,
+        indices,
+        material_slot: "default_matte".to_string(),
+    };
+    mesh.recalculate_normals();
+    mesh
+}
+
+/// Generates a closed, watertight UV sphere centred at origin.
+pub fn generate_uv_sphere(radius_m: f32, rings: u32, sectors: u32) -> MeshBuffer {
+    let r_count = rings.max(4);
+    let s_count = sectors.max(6);
+    let radius = radius_m.max(0.01);
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
+
+    // 0: north pole (+Y), 1: south pole (-Y)
+    vertices.push(Vertex {
+        position: [0.0, radius, 0.0],
+        normal: [0.0, 1.0, 0.0],
+        uv: [0.5, 1.0],
+    });
+    vertices.push(Vertex {
+        position: [0.0, -radius, 0.0],
+        normal: [0.0, -1.0, 0.0],
+        uv: [0.5, 0.0],
+    });
+
+    for ring in 1..r_count {
+        let phi = (ring as f32 / r_count as f32) * std::f32::consts::PI;
+        let (sin_p, cos_p) = phi.sin_cos();
+        for sec in 0..s_count {
+            let theta = (sec as f32 / s_count as f32) * std::f32::consts::TAU;
+            let (sin_t, cos_t) = theta.sin_cos();
+            let nx = sin_p * cos_t;
+            let ny = cos_p;
+            let nz = sin_p * sin_t;
+            vertices.push(Vertex {
+                position: [radius * nx, radius * ny, radius * nz],
+                normal: [nx, ny, nz],
+                uv: [sec as f32 / s_count as f32, 1.0 - (ring as f32 / r_count as f32)],
+            });
+        }
+    }
+
+    // North pole fan
+    for sec in 0..s_count {
+        let next = (sec + 1) % s_count;
+        let v0 = 2 + sec;
+        let v1 = 2 + next;
+        indices.extend_from_slice(&[0, v1, v0]);
+    }
+    // Middle quads
+    for ring in 0..(r_count - 2) {
+        let row0 = 2 + ring * s_count;
+        let row1 = row0 + s_count;
+        for sec in 0..s_count {
+            let next = (sec + 1) % s_count;
+            let a = row0 + sec;
+            let b = row0 + next;
+            let c = row1 + sec;
+            let d = row1 + next;
+            indices.extend_from_slice(&[a, b, c, b, d, c]);
+        }
+    }
+    // South pole fan
+    let last_row = 2 + (r_count - 2) * s_count;
+    for sec in 0..s_count {
+        let next = (sec + 1) % s_count;
+        let v0 = last_row + sec;
+        let v1 = last_row + next;
+        indices.extend_from_slice(&[1, v0, v1]);
+    }
+
+    MeshBuffer {
+        generator_id: "primitive.sphere.v1".to_string(),
+        vertices,
+        indices,
+        material_slot: "default_matte".to_string(),
+    }
+}

@@ -6,7 +6,9 @@ use lokara_domain::director_contract::{
     PlannedCameraShot, PlannedPropOrSubject, ProductionPlan, SemanticAnchor,
     CURRENT_DIRECTOR_SCHEMA_VERSION,
 };
-use lokara_domain::geometry::{generate_cube, generate_plane};
+use lokara_domain::geometry::{
+    generate_cone, generate_cube, generate_cylinder, generate_plane, generate_uv_sphere,
+};
 use lokara_domain::logic::{
     parse_world_logic_markdown, ConflictKind, EvalValue, ExprNode, RuleRegistry, RuleScope,
     RuleType, WorldRule, RuleOperation,
@@ -76,6 +78,17 @@ fn cube_is_watertight_and_plane_is_not_watertight() {
     let plane_report = plane.validate_for_print();
     assert!(!plane_report.is_watertight);
     assert!(!plane_report.printable);
+
+    for solid in [
+        generate_cylinder(1.0, 2.5, 12),
+        generate_cone(1.0, 2.0, 12),
+        generate_uv_sphere(1.2, 8, 12),
+    ] {
+        let rep = solid.validate_for_print();
+        assert!(rep.is_watertight, "{} should be watertight", solid.generator_id);
+        assert!(rep.is_manifold, "{} should be manifold", solid.generator_id);
+        assert!(rep.printable, "{} should be printable", solid.generator_id);
+    }
 }
 
 #[test]

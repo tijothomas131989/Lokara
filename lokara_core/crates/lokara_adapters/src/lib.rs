@@ -10,12 +10,14 @@ use lokara_app::{
 use lokara_domain::diagnostics_model::{
     DiagnosticSeverity, SubsystemCheckResult, SubsystemGroup, SubsystemStatus,
 };
+use lokara_domain::geometry::{MeshBuffer, PrintValidationReport};
 use lokara_domain::logic::parse_world_logic_markdown;
 use lokara_domain::project::{validate_safe_relative_path, ProjectManifest};
 use lokara_engine::SceneGraph;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -275,4 +277,151 @@ impl DiagnosticsProbePort for BasicSubsystemProbe {
             root_cause: None,
         }
     }
+}
+
+/// Specialist AI model purpose classification (Spec §9, Phase 9).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ModelPurpose {
+    StoryPlanning,
+    WorldPlanning,
+    CharacterAnimation,
+    CameraDirection,
+    ImageUnderstanding,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ModelCatalogueEntry {
+    pub model_id: String,
+    pub display_name: String,
+    pub purpose: ModelPurpose,
+    pub licence: String,
+    pub format_quant: String,
+    pub file_size_mb: u64,
+    pub measured_peak_ram_mb: u64,
+    pub context_length: u32,
+    pub sha256: String,
+    pub recommendation_reason: String,
+}
+
+/// Recommends up to 3 evidence-backed specialist models fitting measured free RAM + headroom.
+pub fn recommend_models_for_purpose(
+    catalogue: &[ModelCatalogueEntry],
+    purpose: ModelPurpose,
+    available_ram_mb: u64,
+) -> Vec<ModelCatalogueEntry> {
+    let mut matches: Vec<ModelCatalogueEntry> = catalogue
+        .iter()
+        .filter(|m| m.purpose == purpose && m.measured_peak_ram_mb.saturating_add(512) <= available_ram_mb)
+        .cloned()
+        .collect();
+    matches.sort_by_key(|m| m.measured_peak_ram_mb);
+    matches.truncate(3);
+    matches
+}
+
+/// Streaming SHA-256 checksum verifier for downloaded model weights (Phase 9 & Security §6.3).
+pub fn verify_file_sha256(path: &Path, expected_hex: &str) -> Result<bool, AppError> {
+    let mut file = fs::File::open(path).map_err(|e| AppError::Project(e.to_string()))?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let read = file
+            .read(&mut buf)
+            .map_err(|e| AppError::Project(e.to_string()))?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buf[..read]);
+    }
+    let actual = format!("{:x}", hasher.finalize());
+    Ok(actual.eq_ignore_ascii_case(expected_hex.trim()))
+}
+
+/// Exports a mesh to binary STL strictly after passing watertight/manifold validation (`EXPT-001`).
+/// Applies ADR-0001 export boundary conversion: metres -> millimetres and `+Y`-up -> `+Z`-up.
+pub fn export_binary_stl(
+    mesh: &MeshBuffer,
+    target_path: &Path,
+    scale_m_to_mm: f32,
+) -> Result<PrintValidationReport, AppError> {
+    let report = mesh.validate_for_print();
+    if !report.printable {
+        return Err(AppError::Project(format!(
+            "3D print export blocked: {}",
+            report.warnings.join(" ")
+        )));
+    }
+
+    let scale = scale_m_to_mm.max(0.01);
+    let tris = mesh.indices.as_chunks::<3>().0;
+    let mut bytes = Vec::with_capacity(84 + tris.len() * 50);
+
+    // 80-byte binary STL header
+    let mut header = [0u8; 80];
+    let tag = b"LOKARA Binary STL (mm, +Z up)";
+    header[..tag.len()].copy_from_slice(tag);
+    bytes.extend_from_slice(&header);
+    bytes.extend_from_slice(&(tris.len() as u32).to_le_bytes());
+
+    let to_print_space = |p: [f32; 3]| -> [f32; 3] {
+        // +Y up -> +Z up: (x, -z, y) * scale
+        [p[0] * scale, -p[2] * scale, p[1] * scale]
+    };
+
+    for &[i0, i1, i2] in tris {
+        let p0 = to_print_space(mesh.vertices[i0 as usize].position);
+        let p1 = to_print_space(mesh.vertices[i1 as usize].position);
+        let p2 = to_print_space(mesh.vertices[i2 as usize].position);
+
+        let ux = p1[0] - p0[0];
+        let uy = p1[1] - p0[1];
+        let uz = p1[2] - p0[2];
+        let vx = p2[0] - p0[0];
+        let vy = p2[1] - p0[1];
+        let vz = p2[2] - p0[2];
+        let mut nx = uy * vz - uz * vy;
+        let mut ny = uz * vx - ux * vz;
+        let mut nz = ux * vy - uy * vx;
+        let len = (nx * nx + ny * ny + nz * nz).sqrt();
+        if len > 1e-12 {
+            nx /= len;
+            ny /= len;
+            nz /= len;
+        } else {
+            nx = 0.0;
+            ny = 0.0;
+            nz = 1.0;
+        }
+
+        for f in [nx, ny, nz] {
+            bytes.extend_from_slice(&f.to_le_bytes());
+        }
+        for corner in [p0, p1, p2] {
+            for f in corner {
+                bytes.extend_from_slice(&f.to_le_bytes());
+            }
+        }
+        bytes.extend_from_slice(&0u16.to_le_bytes());
+    }
+
+    atomic_write_with_snapshot(target_path, None, &bytes)?;
+    Ok(report)
+}
+
+/// Reads triangle count from a binary STL file for re-import verification (Phase 17.3).
+pub fn read_binary_stl_triangle_count(path: &Path) -> Result<u32, AppError> {
+    let bytes = fs::read(path).map_err(|e| AppError::Project(e.to_string()))?;
+    if bytes.len() < 84 {
+        return Err(AppError::Project("invalid binary STL: shorter than 84 bytes".into()));
+    }
+    let count = u32::from_le_bytes([bytes[80], bytes[81], bytes[82], bytes[83]]);
+    let expected_len = 84usize + (count as usize) * 50;
+    if bytes.len() != expected_len {
+        return Err(AppError::Project(format!(
+            "binary STL byte length mismatch: expected {expected_len}, got {}",
+            bytes.len()
+        )));
+    }
+    Ok(count)
 }
