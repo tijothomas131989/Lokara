@@ -14,7 +14,9 @@ use lokara_domain::director_contract::{
     PlannedCameraShot, PlannedPropOrSubject, ProductionPlan, SemanticAnchor,
     CURRENT_DIRECTOR_SCHEMA_VERSION,
 };
-use lokara_domain::logic::{parse_world_logic_markdown, RuleConflict, RuleRegistry, WorldRule};
+use lokara_domain::logic::{
+    parse_world_logic_markdown, LogicStorageStatus, RuleConflict, RuleRegistry, WorldRule,
+};
 use lokara_domain::project::{
     validate_project_id, ProjectHealthStatus, ProjectIntegrityReport, ProjectInventoryItem,
     ProjectManifest, ProjectStructureSnapshot, QualityTier,
@@ -138,8 +140,20 @@ pub trait ProjectRepository: Send + Sync {
 
 pub trait LogicRepository: Send + Sync {
     fn ensure_seed_initialized(&self, seed_markdown: &str) -> Result<(), AppError>;
+    fn active_copy_exists(&self) -> bool;
+    fn recovery_copy_exists(&self) -> bool;
     fn read_active_markdown(&self) -> Result<String, AppError>;
     fn commit_validated_markdown(&self, next_markdown: &str) -> Result<(), AppError>;
+    fn status(
+        &self,
+        seed_markdown: &str,
+        last_operation: &str,
+    ) -> Result<LogicStorageStatus, AppError>;
+    fn restore_default_seed(&self, seed_markdown: &str) -> Result<LogicStorageStatus, AppError>;
+    fn rollback_to_recovery_copy(
+        &self,
+        seed_markdown: &str,
+    ) -> Result<LogicStorageStatus, AppError>;
 }
 
 pub trait RendererPort: Send + Sync {
@@ -416,6 +430,37 @@ impl<L: LogicRepository> LogicUseCases<L> {
     pub fn check_incoming_rule(&self, incoming: &WorldRule) -> Result<Vec<RuleConflict>, AppError> {
         let reg = self.load_registry()?;
         Ok(reg.detect_conflicts(incoming))
+    }
+
+    pub fn read_active_markdown(&self) -> Result<String, AppError> {
+        self.repo.read_active_markdown()
+    }
+
+    pub fn storage_status(&self, seed_markdown: &str) -> Result<LogicStorageStatus, AppError> {
+        self.repo.status(seed_markdown, "inspect")
+    }
+
+    pub fn commit_markdown(
+        &self,
+        next_markdown: &str,
+        seed_markdown: &str,
+    ) -> Result<LogicStorageStatus, AppError> {
+        self.repo.commit_validated_markdown(next_markdown)?;
+        self.repo.status(seed_markdown, "commit_validated_markdown")
+    }
+
+    pub fn restore_default_seed(
+        &self,
+        seed_markdown: &str,
+    ) -> Result<LogicStorageStatus, AppError> {
+        self.repo.restore_default_seed(seed_markdown)
+    }
+
+    pub fn rollback_to_recovery_copy(
+        &self,
+        seed_markdown: &str,
+    ) -> Result<LogicStorageStatus, AppError> {
+        self.repo.rollback_to_recovery_copy(seed_markdown)
     }
 }
 

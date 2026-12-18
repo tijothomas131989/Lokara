@@ -6,6 +6,7 @@ import '../../core/design_system/layout/window_size_class.dart';
 import '../../core/design_system/theme/lokara_color_tokens.dart';
 import '../../core/design_system/widgets/center_aligned_sections.dart';
 import '../../core/design_system/widgets/lokara_cards.dart';
+import '../../core/design_system/widgets/lokara_feedback.dart';
 
 class WorldLogicScreen extends StatefulWidget {
   const WorldLogicScreen({super.key, required this.controller});
@@ -24,6 +25,53 @@ class _WorldLogicScreenState extends State<WorldLogicScreen> {
     await showDialog<void>(
       context: context,
       builder: (_) => _AddWorldRuleDialog(controller: widget.controller),
+    );
+  }
+
+  Future<void> _confirmRestoreDefault() async {
+    final confirmed = await LokaraConfirmDialog.show(
+      context,
+      title: 'Restore Default Seed Rules?',
+      message:
+          'This replaces WORLD_LOGIC_ACTIVE.md with the read-only curated master seed. Your current customized rules are saved to ${widget.controller.logicStorageStatus.recoveryFileName} before resetting.',
+      confirmLabel: 'Restore Seed',
+      destructive: true,
+    );
+    if (!confirmed || !mounted) return;
+    final ok = widget.controller.restoreDefaultWorldLogic();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? widget.controller.logicStorageStatus.statusSummary
+              : (widget.controller.lastBridgeError ??
+                    'Restore default failed.'),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmRollbackRecovery() async {
+    final confirmed = await LokaraConfirmDialog.show(
+      context,
+      title: 'Restore Recovery Copy (.bak)?',
+      message:
+          'Replaces WORLD_LOGIC_ACTIVE.md with your validated pre-edit recovery copy from ${widget.controller.logicStorageStatus.recoveryFileName}.',
+      confirmLabel: 'Restore Recovery',
+    );
+    if (!confirmed || !mounted) return;
+    final ok = widget.controller.rollbackWorldLogicRecovery();
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? widget.controller.logicStorageStatus.statusSummary
+              : (widget.controller.lastBridgeError ??
+                    'No recovery snapshot available.'),
+        ),
+      ),
     );
   }
 
@@ -219,6 +267,12 @@ class _WorldLogicScreenState extends State<WorldLogicScreen> {
                   ),
                 ],
               ),
+            ),
+            const SizedBox(height: 12),
+            _ActiveCopyStatusCard(
+              status: widget.controller.logicStorageStatus,
+              onRestoreDefault: _confirmRestoreDefault,
+              onRollbackRecovery: _confirmRollbackRecovery,
             ),
             const SizedBox(height: 16),
             ...filtered.map(
@@ -528,6 +582,91 @@ class _AddWorldRuleDialogState extends State<_AddWorldRuleDialog> {
             child: const Text('Keep Both (Conditional)'),
           ),
       ],
+    );
+  }
+}
+
+class _ActiveCopyStatusCard extends StatelessWidget {
+  const _ActiveCopyStatusCard({
+    required this.status,
+    required this.onRestoreDefault,
+    required this.onRollbackRecovery,
+  });
+
+  final LokaraLogicStorageStatus status;
+  final VoidCallback onRestoreDefault;
+  final VoidCallback onRollbackRecovery;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = LokaraColors.of(context);
+    final shaPrefix = status.activeSha256.length >= 12
+        ? '${status.activeSha256.substring(0, 12)}...'
+        : 'host-seed';
+    return LokaraCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.description_outlined, color: c.accentLight, size: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'Writable Active Copy: ${status.activeFileName}',
+                  style: Theme.of(context).textTheme.titleSmall
+                      ?.copyWith(color: c.heading),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: status.customizedFromSeed
+                      ? c.warning.withValues(alpha: 0.16)
+                      : c.success.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  status.customizedFromSeed ? 'CUSTOMIZED' : 'CLEAN SEED',
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: status.customizedFromSeed ? c.warning : c.success,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            status.statusSummary,
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: c.textSecondary),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Recovery (.bak): ${status.recoveryCopyExists ? "Ready" : "None yet"}  •  Active SHA: $shaPrefix  •  Seed untouched',
+            style: Theme.of(context).textTheme.labelSmall
+                ?.copyWith(color: c.textMuted),
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              OutlinedButton.icon(
+                onPressed: onRestoreDefault,
+                icon: const Icon(Icons.restore_rounded, size: 18),
+                label: const Text('Restore Default Seed'),
+              ),
+              if (status.recoveryCopyExists)
+                OutlinedButton.icon(
+                  onPressed: onRollbackRecovery,
+                  icon: const Icon(Icons.history_rounded, size: 18),
+                  label: const Text('Restore Recovery (.bak)'),
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

@@ -125,14 +125,39 @@ fn corrupted_manifest_recovers_from_snapshot_and_active_logic_never_overwritten(
     let recovered = repo.load_manifest("proj_rec").unwrap();
     assert_eq!(recovered.project_id, "proj_rec");
 
-    // Verify existing WORLD_LOGIC_MASTER.md is never overwritten by seed init
+    // Verify existing active copy is never overwritten by seed init (Phase 3.2)
     let logic_repo = FileLogicRepository::new(dir.join("logic"));
     let custom_marker = "# CUSTOM USER EDIT\n";
     let seed = lokara_bridge::WORLD_LOGIC_SEED_MD;
     logic_repo.ensure_seed_initialized(seed).unwrap();
+    assert!(logic_repo.active_copy_exists());
+    assert!(!logic_repo.recovery_copy_exists());
+
+    // Invalid Markdown must be rejected BEFORE creating recovery copy or overwriting active file
+    let bad_md = "## INVALID-BAD: Broken\n```yaml\nid: bad\nop_id: shell.exec\n```\n";
+    assert!(logic_repo.commit_validated_markdown(bad_md).is_err());
+    assert!(!logic_repo.recovery_copy_exists());
+
     let edited = format!("{seed}\n{custom_marker}");
     logic_repo.commit_validated_markdown(&edited).unwrap();
+    assert!(logic_repo.recovery_copy_exists());
     logic_repo.ensure_seed_initialized(seed).unwrap();
+    assert!(logic_repo
+        .read_active_markdown()
+        .unwrap()
+        .contains(custom_marker));
+    let custom_status = logic_repo.status(seed, "inspect").unwrap();
+    assert!(custom_status.customized_from_seed);
+    assert!(custom_status.recovery_copy_exists);
+
+    // Explicit restore-to-default saves pre-reset custom file into .bak and restores clean seed
+    let restored = logic_repo.restore_default_seed(seed).unwrap();
+    assert!(!restored.customized_from_seed);
+    assert!(restored.recovery_copy_exists);
+
+    // Rollback from .bak brings back the custom edit safely
+    let rolled_back = logic_repo.rollback_to_recovery_copy(seed).unwrap();
+    assert!(rolled_back.customized_from_seed);
     assert!(logic_repo
         .read_active_markdown()
         .unwrap()
@@ -257,15 +282,17 @@ fn connected_territories_chunk_lru_physics_camera_and_stl_pipeline() {
 fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
     use lokara_bridge::ffi::{
         lokara_begin_task, lokara_benchmark_ffi, lokara_cancel_task, lokara_clear_project_cache,
-        lokara_create_project, lokara_create_project_with_tier, lokara_delete_project,
-        lokara_duplicate_project, lokara_free_string, lokara_get_architecture_decisions,
-        lokara_get_build_info, lokara_get_logging_policy, lokara_get_master_logic_spec,
-        lokara_get_probe_mesh, lokara_get_product_spec, lokara_get_tech_investigations,
-        lokara_init, lokara_inspect_project_structure, lokara_list_projects,
-        lokara_list_world_rules, lokara_load_ui_state, lokara_notify_lifecycle_event,
-        lokara_open_project, lokara_ping, lokara_plan_story, lokara_poll_task_progress,
-        lokara_recover_project, lokara_rename_project, lokara_run_diagnostics,
-        lokara_save_ui_state, lokara_set_project_archived,
+        lokara_commit_world_logic_markdown, lokara_create_project, lokara_create_project_with_tier,
+        lokara_delete_project, lokara_duplicate_project, lokara_free_string,
+        lokara_get_architecture_decisions, lokara_get_build_info, lokara_get_logging_policy,
+        lokara_get_logic_storage_status, lokara_get_master_logic_spec, lokara_get_probe_mesh,
+        lokara_get_product_spec, lokara_get_tech_investigations, lokara_init,
+        lokara_inspect_project_structure, lokara_list_projects, lokara_list_world_rules,
+        lokara_load_ui_state, lokara_notify_lifecycle_event, lokara_open_project, lokara_ping,
+        lokara_plan_story, lokara_poll_task_progress, lokara_read_active_world_logic_markdown,
+        lokara_recover_project, lokara_rename_project, lokara_restore_default_world_logic,
+        lokara_rollback_world_logic_recovery, lokara_run_diagnostics, lokara_save_ui_state,
+        lokara_set_project_archived,
     };
     use std::ffi::{CStr, CString};
 
@@ -313,6 +340,41 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         lokara_free_string(master_spec_ptr);
         assert!(master_spec_json.contains("\"schema_version\":\"1.0.0\""));
         assert!(master_spec_json.contains("UPPERCASE_PREFIX-NNN"));
+
+        // Phase 3.2 writable active copy + recovery + restore-to-default over FFI
+        let lstat_ptr = lokara_get_logic_storage_status();
+        let lstat_json = CStr::from_ptr(lstat_ptr).to_string_lossy().into_owned();
+        lokara_free_string(lstat_ptr);
+        assert!(lstat_json.contains("\"active_copy_exists\":true"));
+        assert!(lstat_json.contains("\"active_file_name\":\"WORLD_LOGIC_ACTIVE.md\""));
+        assert!(lstat_json.contains("\"customized_from_seed\":false"));
+
+        let active_md_ptr = lokara_read_active_world_logic_markdown();
+        let active_md_resp = CStr::from_ptr(active_md_ptr).to_string_lossy().into_owned();
+        lokara_free_string(active_md_ptr);
+        assert!(active_md_resp.contains("PHYS-001"));
+
+        let custom_md = format!(
+            "{}\n# Phase 3.2 FFI Edit\n",
+            lokara_bridge::WORLD_LOGIC_SEED_MD
+        );
+        let c_custom_md = CString::new(custom_md).unwrap();
+        let commit_ptr = lokara_commit_world_logic_markdown(c_custom_md.as_ptr());
+        let commit_json = CStr::from_ptr(commit_ptr).to_string_lossy().into_owned();
+        lokara_free_string(commit_ptr);
+        assert!(commit_json.contains("\"customized_from_seed\":true"));
+        assert!(commit_json.contains("\"recovery_copy_exists\":true"));
+
+        let restore_ptr = lokara_restore_default_world_logic();
+        let restore_json = CStr::from_ptr(restore_ptr).to_string_lossy().into_owned();
+        lokara_free_string(restore_ptr);
+        assert!(restore_json.contains("\"customized_from_seed\":false"));
+        assert!(restore_json.contains("\"recovery_copy_exists\":true"));
+
+        let rollback_ptr = lokara_rollback_world_logic_recovery();
+        let rollback_json = CStr::from_ptr(rollback_ptr).to_string_lossy().into_owned();
+        lokara_free_string(rollback_ptr);
+        assert!(rollback_json.contains("\"customized_from_seed\":true"));
 
         let plan_ptr = lokara_plan_story(c_pid.as_ptr(), c_brief.as_ptr(), 4242);
         let plan_json = CStr::from_ptr(plan_ptr).to_string_lossy().into_owned();

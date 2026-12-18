@@ -303,6 +303,10 @@ class LokaraStudioController extends ChangeNotifier {
   ];
 
   LokaraLogicMasterSpec _masterLogicSpec = LokaraLogicMasterSpec.fallbackV1();
+  LokaraLogicStorageStatus _logicStorageStatus =
+      LokaraLogicStorageStatus.fallbackV1(ruleCount: 11);
+  List<LokaraWorldRuleItem>? _hostRecoveryRulesBackup;
+  bool _hostRecoveryCustomized = false;
 
   String _activeProjectId = 'mountain_valley_01';
   bool _diagnosticsRunning = false;
@@ -371,6 +375,7 @@ class LokaraStudioController extends ChangeNotifier {
   LokaraArchitectureSpec get archSpec => _archSpec;
   LokaraBuildInfo get buildInfo => _buildInfo;
   LokaraLogicMasterSpec get masterLogicSpec => _masterLogicSpec;
+  LokaraLogicStorageStatus get logicStorageStatus => _logicStorageStatus;
   LokaraFfiBenchmarkResult? get ffiBenchmark => _ffiBenchmark;
   LokaraGpuProbeInfo? get gpuProbe => _gpuProbe;
   LokaraMediaCodecProbeInfo? get codecProbe => _codecProbe;
@@ -542,24 +547,8 @@ class LokaraStudioController extends ChangeNotifier {
       );
     }
 
-    // Sync active WORLD_LOGIC_MASTER.md rules from Rust repository when available.
-    final rulesRaw = bridge.tryListWorldRules();
-    final rulesDecoded = _decodeBridgeResponse(rulesRaw);
-    if (rulesDecoded != null &&
-        rulesDecoded['ok'] == true &&
-        rulesDecoded['data'] is List<dynamic>) {
-      final parsed = <LokaraWorldRuleItem>[];
-      for (final item in rulesDecoded['data'] as List<dynamic>) {
-        if (item is Map<String, dynamic>) {
-          parsed.add(LokaraWorldRuleItem.fromRustJson(item));
-        }
-      }
-      if (parsed.isNotEmpty) {
-        _rules
-          ..clear()
-          ..addAll(parsed);
-      }
-    }
+    // Sync active WORLD_LOGIC_ACTIVE.md rules from Rust repository when available.
+    _syncRulesAndStorageFromNative(notify: false);
 
     // Sync persisted projects & health status from Rust FileProjectRepository (Phase 2.1).
     refreshProjectsFromNative(notify: false);
@@ -1291,9 +1280,497 @@ class LokaraStudioController extends ChangeNotifier {
     return null;
   }
 
+  static final List<LokaraWorldRuleItem> _curatedSeedBaseline = [
+    const LokaraWorldRuleItem(
+      id: 'PHYS-001',
+      heading: 'Standard Terrestrial Gravity',
+      category: 'physics',
+      ruleType: 'physical_truth',
+      scope: 'core_physical',
+      opId: 'physics.set_gravity_y',
+      expression: '-9.80665',
+      explanation: 'Applies downward terrestrial gravity along the world -Y axis in metres per second squared.',
+      priority: 100,
+      overridePolicy: 'forbid',
+      variables: [
+        LokaraRuleVariableSpec(
+          name: 'gravity_y',
+          valueType: 'float',
+          unit: 'm/s^2',
+          defaultValue: -9.80665,
+          minValue: -20.0,
+          maxValue: -0.5,
+        ),
+      ],
+      tests: [
+        LokaraRuleTestCase(
+          name: 'earth_gravity_locked',
+          expected: {'gravity_y': -9.80665},
+        ),
+      ],
+    ),
+    const LokaraWorldRuleItem(
+      id: 'TERR-001',
+      heading: 'Tree Placement Slope Limit',
+      category: 'vegetation',
+      ruleType: 'simulation_approximation',
+      scope: 'project',
+      opId: 'scatter.allow_vegetation',
+      expression: 'terrain.slope_deg <= 38.0',
+      explanation: 'Prevents trees from spawning on sheer cliff faces by limiting scatter to slopes <= 38 degrees.',
+      priority: 75,
+      overridePolicy: 'allow_within_scope',
+      dependencies: ['TERR-002'],
+      variables: [
+        LokaraRuleVariableSpec(
+          name: 'slope_deg',
+          valueType: 'float',
+          unit: 'deg',
+          defaultValue: 38.0,
+          minValue: 0.0,
+          maxValue: 90.0,
+        ),
+      ],
+      tests: [
+        LokaraRuleTestCase(name: 'gentle_slope_allows_pine'),
+        LokaraRuleTestCase(name: 'cliff_face_blocks_pine'),
+      ],
+    ),
+    const LokaraWorldRuleItem(
+      id: 'TERR-002',
+      heading: 'Mountain Cliff Slope Clamp',
+      category: 'terrain',
+      ruleType: 'simulation_approximation',
+      scope: 'territory',
+      opId: 'terrain.clamp_slope',
+      expression: 'min(terrain.slope_deg, 72.0)',
+      explanation: 'Prevents vertical UV stretching and unstable footing along mountain valley ridges.',
+      priority: 70,
+      overridePolicy: 'allow_conditional',
+      variables: [
+        LokaraRuleVariableSpec(
+          name: 'max_slope_deg',
+          valueType: 'float',
+          unit: 'deg',
+          defaultValue: 72.0,
+          minValue: 25.0,
+          maxValue: 85.0,
+        ),
+      ],
+      tests: [LokaraRuleTestCase(name: 'steep_ridge_clamped')],
+    ),
+    const LokaraWorldRuleItem(
+      id: 'WATR-001',
+      heading: 'River Flow Downhill Gradient',
+      category: 'water',
+      ruleType: 'physical_truth',
+      scope: 'core_physical',
+      opId: 'water.validate_downhill',
+      expression: 'elevation_start - elevation_end >= 0.01',
+      explanation: 'Ensures river paths follow non-ascending terrain elevations toward waterfall drops.',
+      priority: 95,
+      overridePolicy: 'forbid',
+      dependencies: ['PHYS-001'],
+      variables: [
+        LokaraRuleVariableSpec(
+          name: 'min_drop_m',
+          valueType: 'float',
+          unit: 'm',
+          defaultValue: 0.01,
+          minValue: 0.01,
+          maxValue: 500.0,
+        ),
+      ],
+      tests: [LokaraRuleTestCase(name: 'mountain_river_drops_valid')],
+    ),
+    const LokaraWorldRuleItem(
+      id: 'CAM-001',
+      heading: 'Camera Ground & Geometry Clearance',
+      category: 'cinematography',
+      ruleType: 'engine_constraint',
+      scope: 'engine',
+      opId: 'camera.enforce_clearance',
+      expression: 'max(camera_y, terrain_y + 0.35)',
+      explanation: 'Prevents cameras from clipping beneath terrain surfaces during orbit or spline shots.',
+      priority: 90,
+      overridePolicy: 'forbid',
+      variables: [
+        LokaraRuleVariableSpec(
+          name: 'clearance_m',
+          valueType: 'float',
+          unit: 'm',
+          defaultValue: 0.35,
+          minValue: 0.25,
+          maxValue: 5.0,
+        ),
+      ],
+      tests: [LokaraRuleTestCase(name: 'lifts_subsurface_camera')],
+    ),
+    const LokaraWorldRuleItem(
+      id: 'CAM-002',
+      heading: 'Cinematic Field-of-View Guard',
+      category: 'cinematography',
+      ruleType: 'creative_override',
+      scope: 'scene',
+      opId: 'camera.fov_bounds',
+      expression: 'max(24.0, min(75.0, camera.fov_deg))',
+      explanation: 'Keeps wide valley panoramas and close dialogue lenses free from extreme distortion.',
+      priority: 65,
+      overridePolicy: 'allow_within_scope',
+      dependencies: ['CAM-001'],
+      variables: [
+        LokaraRuleVariableSpec(
+          name: 'fov_deg',
+          valueType: 'float',
+          unit: 'deg',
+          defaultValue: 48.0,
+          minValue: 24.0,
+          maxValue: 75.0,
+        ),
+      ],
+      tests: [LokaraRuleTestCase(name: 'wide_lens_clamped_safe')],
+    ),
+    const LokaraWorldRuleItem(
+      id: 'CHAR-001',
+      heading: 'Character Ground Snap & Walk Speed',
+      category: 'character',
+      ruleType: 'simulation_approximation',
+      scope: 'scene',
+      opId: 'character.ground_snap',
+      expression: 'max(0.0, min(4.2, character.speed_mps))',
+      explanation: 'Keeps the traveller planted on trails and caps locomotion speed so feet avoid sliding.',
+      priority: 72,
+      overridePolicy: 'allow_conditional',
+      dependencies: ['PHYS-001'],
+      variables: [
+        LokaraRuleVariableSpec(
+          name: 'speed_mps',
+          valueType: 'float',
+          unit: 'm/s',
+          defaultValue: 1.45,
+          minValue: 0.0,
+          maxValue: 4.2,
+        ),
+      ],
+      tests: [LokaraRuleTestCase(name: 'normal_walk_preserved')],
+    ),
+    const LokaraWorldRuleItem(
+      id: 'LIGHT-001',
+      heading: 'Golden Hour Solar Elevation Floor',
+      category: 'lighting',
+      ruleType: 'creative_override',
+      scope: 'scene',
+      opId: 'lighting.sun_elevation',
+      expression: 'max(8.0, sun_elevation_deg)',
+      explanation: 'Maintains readable terrain relief and warm specular highlights without pitch-black cliffs.',
+      priority: 60,
+      overridePolicy: 'allow_within_scope',
+      variables: [
+        LokaraRuleVariableSpec(
+          name: 'sun_elevation_deg',
+          valueType: 'float',
+          unit: 'deg',
+          defaultValue: 22.0,
+          minValue: 8.0,
+          maxValue: 85.0,
+        ),
+      ],
+      tests: [LokaraRuleTestCase(name: 'raises_horizon_sun')],
+    ),
+    const LokaraWorldRuleItem(
+      id: 'WEAT-001',
+      heading: 'Waterfall Valley Mist & Haze Ratio',
+      category: 'weather',
+      ruleType: 'simulation_approximation',
+      scope: 'sequence',
+      opId: 'weather.mist_density',
+      expression: 'max(0.05, min(0.55, mist_density))',
+      explanation: 'Adds atmospheric depth near cascades while keeping hero characters legible in fog.',
+      priority: 55,
+      overridePolicy: 'allow_within_scope',
+      dependencies: ['WATR-001', 'LIGHT-001'],
+      variables: [
+        LokaraRuleVariableSpec(
+          name: 'mist_density',
+          valueType: 'float',
+          unit: 'ratio',
+          defaultValue: 0.18,
+          minValue: 0.05,
+          maxValue: 0.55,
+        ),
+      ],
+      tests: [LokaraRuleTestCase(name: 'caps_excessive_fog')],
+    ),
+    const LokaraWorldRuleItem(
+      id: 'PERF-001',
+      heading: 'Mobile Frame & LOD Memory Budget',
+      category: 'performance',
+      ruleType: 'engine_constraint',
+      scope: 'engine',
+      opId: 'perf.lod_budget',
+      expression: 'max(0.35, min(1.0, lod_scale))',
+      explanation: 'Prevents GPU memory exhaustion on mobile devices during thermal throttling or low RAM.',
+      priority: 92,
+      overridePolicy: 'forbid',
+      variables: [
+        LokaraRuleVariableSpec(
+          name: 'lod_scale',
+          valueType: 'float',
+          unit: 'ratio',
+          defaultValue: 1.0,
+          minValue: 0.35,
+          maxValue: 1.0,
+        ),
+      ],
+      tests: [LokaraRuleTestCase(name: 'clamps_excess_detail_scale')],
+    ),
+    const LokaraWorldRuleItem(
+      id: 'EXPT-001',
+      heading: '3D Print Watertight Manifold Gate',
+      category: 'export_print',
+      ruleType: 'engine_constraint',
+      scope: 'engine',
+      opId: 'mesh.validate_printable',
+      expression: 'is_watertight && is_manifold && wall_thickness_mm >= 1.2',
+      explanation: 'Blocks STL/3MF export when open boundaries, non-manifold edges, or thin walls are detected.',
+      priority: 98,
+      overridePolicy: 'forbid',
+      variables: [
+        LokaraRuleVariableSpec(
+          name: 'wall_thickness_mm',
+          valueType: 'float',
+          unit: 'mm',
+          defaultValue: 2.0,
+          minValue: 1.2,
+          maxValue: 50.0,
+        ),
+      ],
+      tests: [LokaraRuleTestCase(name: 'valid_print_shell_passes')],
+    ),
+  ];
+
+  void _syncRulesAndStorageFromNative({bool notify = true}) {
+    final bridge = LokaraNativeBridge.instance;
+    if (_nativeConnected) {
+      final rulesRaw = bridge.tryListWorldRules();
+      final rulesDecoded = _decodeBridgeResponse(rulesRaw);
+      if (rulesDecoded != null &&
+          rulesDecoded['ok'] == true &&
+          rulesDecoded['data'] is List<dynamic>) {
+        final parsed = <LokaraWorldRuleItem>[];
+        for (final item in rulesDecoded['data'] as List<dynamic>) {
+          if (item is Map<String, dynamic>) {
+            parsed.add(LokaraWorldRuleItem.fromRustJson(item));
+          }
+        }
+        if (parsed.isNotEmpty) {
+          _rules
+            ..clear()
+            ..addAll(parsed);
+        }
+      }
+      final statusRaw = bridge.tryGetLogicStorageStatus();
+      final statusDecoded = _decodeBridgeResponse(statusRaw);
+      if (statusDecoded != null &&
+          statusDecoded['ok'] == true &&
+          statusDecoded['data'] is Map<String, dynamic>) {
+        _logicStorageStatus = LokaraLogicStorageStatus.fromRustJson(
+          statusDecoded['data'] as Map<String, dynamic>,
+        );
+      }
+    }
+    if (notify) notifyListeners();
+  }
+
+  String _formatRuleMarkdownBlock(LokaraWorldRuleItem rule) {
+    final safeExpr = rule.expression.replaceAll('"', r'\"');
+    final safeExpl = rule.explanation.replaceAll('"', r'\"');
+    return '''
+## ${rule.id}: ${rule.heading}
+
+```yaml
+id: ${rule.id}
+category: ${rule.category}
+rule_type: ${rule.ruleType}
+scope: ${rule.scope}
+priority: ${rule.priority}
+override_policy: ${rule.overridePolicy}
+status: ${rule.status}
+version: ${rule.version}
+author: ${rule.author}
+tags: [${rule.tags.join(', ')}]
+dependencies: [${rule.dependencies.join(', ')}]
+operation:
+  op_id: ${rule.opId}
+  expr: "$safeExpr"
+explanation: "$safeExpl"
+```
+''';
+  }
+
   void addRuleConfirmed(LokaraWorldRuleItem rule) {
+    _hostRecoveryRulesBackup = List<LokaraWorldRuleItem>.from(_rules);
+    _hostRecoveryCustomized = _logicStorageStatus.customizedFromSeed;
     _rules.add(rule);
+
+    if (_nativeConnected) {
+      final bridge = LokaraNativeBridge.instance;
+      final activeResp = _decodeBridgeResponse(
+        bridge.tryReadActiveWorldLogicMarkdown(),
+      );
+      final currentMd = activeResp?['ok'] == true
+          ? (activeResp?['data'] as String?)
+          : null;
+      if (currentMd != null && currentMd.isNotEmpty) {
+        final nextMd = '$currentMd\n${_formatRuleMarkdownBlock(rule)}';
+        final commitResp = _decodeBridgeResponse(
+          bridge.tryCommitWorldLogicMarkdown(nextMd),
+        );
+        if (commitResp != null &&
+            commitResp['ok'] == true &&
+            commitResp['data'] is Map<String, dynamic>) {
+          _logicStorageStatus = LokaraLogicStorageStatus.fromRustJson(
+            commitResp['data'] as Map<String, dynamic>,
+          );
+          notifyListeners();
+          return;
+        }
+      }
+    }
+
+    _logicStorageStatus = LokaraLogicStorageStatus.fallbackV1(
+      ruleCount: _rules.length,
+      customized: true,
+      recoveryExists: true,
+      lastOperation: 'commit_validated_markdown',
+    );
     notifyListeners();
+  }
+
+  bool commitActiveWorldLogicMarkdown(String nextMarkdown) {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryCommitWorldLogicMarkdown(nextMarkdown),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        _logicStorageStatus = LokaraLogicStorageStatus.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+        _syncRulesAndStorageFromNative(notify: false);
+        _lastBridgeError = null;
+        notifyListeners();
+        return true;
+      }
+      _lastBridgeError =
+          (resp?['error'] as String?) ??
+          'World logic Markdown validation failed.';
+      notifyListeners();
+      return false;
+    }
+    if (nextMarkdown.trim().isEmpty || !nextMarkdown.contains('```yaml')) {
+      _lastBridgeError = 'Invalid world logic Markdown block.';
+      notifyListeners();
+      return false;
+    }
+    _hostRecoveryRulesBackup = List<LokaraWorldRuleItem>.from(_rules);
+    _hostRecoveryCustomized = _logicStorageStatus.customizedFromSeed;
+    _logicStorageStatus = LokaraLogicStorageStatus.fallbackV1(
+      ruleCount: _rules.length,
+      customized: true,
+      recoveryExists: true,
+      lastOperation: 'commit_validated_markdown',
+    );
+    notifyListeners();
+    return true;
+  }
+
+  bool restoreDefaultWorldLogic() {
+    _hostRecoveryRulesBackup = List<LokaraWorldRuleItem>.from(_rules);
+    _hostRecoveryCustomized = _logicStorageStatus.customizedFromSeed;
+
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryRestoreDefaultWorldLogic(),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        _logicStorageStatus = LokaraLogicStorageStatus.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+        _syncRulesAndStorageFromNative(notify: false);
+        _lastBridgeError = null;
+        notifyListeners();
+        return true;
+      }
+      _lastBridgeError =
+          (resp?['error'] as String?) ?? 'Failed to restore master logic seed.';
+      notifyListeners();
+      return false;
+    }
+
+    _rules
+      ..clear()
+      ..addAll(_curatedSeedBaseline);
+    _logicStorageStatus = LokaraLogicStorageStatus.fallbackV1(
+      ruleCount: _rules.length,
+      customized: false,
+      recoveryExists: true,
+      lastOperation: 'restore_default_seed',
+      customSummary:
+          'Restored WORLD_LOGIC_ACTIVE.md to clean master seed (${_rules.length} rules); recovery snapshot kept.',
+    );
+    notifyListeners();
+    return true;
+  }
+
+  bool rollbackWorldLogicRecovery() {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryRollbackWorldLogicRecovery(),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        _logicStorageStatus = LokaraLogicStorageStatus.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+        _syncRulesAndStorageFromNative(notify: false);
+        _lastBridgeError = null;
+        notifyListeners();
+        return true;
+      }
+      _lastBridgeError =
+          (resp?['error'] as String?) ?? 'No recovery snapshot available.';
+      notifyListeners();
+      return false;
+    }
+
+    final backup = _hostRecoveryRulesBackup;
+    if (backup == null) {
+      _lastBridgeError = 'No recovery copy available.';
+      notifyListeners();
+      return false;
+    }
+    final nextBackup = List<LokaraWorldRuleItem>.from(_rules);
+    final nextBakCustomized = _logicStorageStatus.customizedFromSeed;
+    _rules
+      ..clear()
+      ..addAll(backup);
+    _logicStorageStatus = LokaraLogicStorageStatus.fallbackV1(
+      ruleCount: _rules.length,
+      customized: _hostRecoveryCustomized,
+      recoveryExists: true,
+      lastOperation: 'rollback_to_recovery_copy',
+      customSummary:
+          'Rolled back WORLD_LOGIC_ACTIVE.md from recovery snapshot (${_rules.length} rules).',
+    );
+    _hostRecoveryRulesBackup = nextBackup;
+    _hostRecoveryCustomized = nextBakCustomized;
+    notifyListeners();
+    return true;
   }
 
   /// Runs all 14 live diagnostic subsystem probes asynchronously off the UI critical path.

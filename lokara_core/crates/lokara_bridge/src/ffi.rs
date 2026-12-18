@@ -771,6 +771,107 @@ pub unsafe extern "C" fn lokara_notify_lifecycle_event(
     }
 }
 
+/// Returns Phase 3.2 writable active world logic copy & recovery status.
+#[no_mangle]
+pub extern "C" fn lokara_get_logic_storage_status() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.get_logic_storage_status())
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_get_logic_storage_status"),
+    }
+}
+
+/// Reads the full active writable `WORLD_LOGIC_ACTIVE.md` Markdown content.
+#[no_mangle]
+pub extern "C" fn lokara_read_active_world_logic_markdown() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.read_active_world_logic_markdown())
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_read_active_world_logic_markdown"),
+    }
+}
+
+/// Strictly validates Markdown & rule registry before snapshotting `.bak` recovery and atomically replacing `WORLD_LOGIC_ACTIVE.md`.
+///
+/// # Safety
+/// `next_markdown` must be a valid, null-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_commit_world_logic_markdown(
+    next_markdown: *const c_char,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let md = read_c_str(next_markdown)?;
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.commit_world_logic_markdown(&md))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_commit_world_logic_markdown"),
+    }
+}
+
+/// Explicitly restores `WORLD_LOGIC_ACTIVE.md` back to the curated read-only master seed (saving `.bak` recovery first).
+#[no_mangle]
+pub extern "C" fn lokara_restore_default_world_logic() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.restore_default_world_logic())
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_restore_default_world_logic"),
+    }
+}
+
+/// Restores `WORLD_LOGIC_ACTIVE.md` from the pre-edit `.bak` recovery snapshot.
+#[no_mangle]
+pub extern "C" fn lokara_rollback_world_logic_recovery() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.rollback_world_logic_recovery())
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_rollback_world_logic_recovery"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety

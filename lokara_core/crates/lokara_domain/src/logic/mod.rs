@@ -311,6 +311,22 @@ impl LogicMasterSpec {
     }
 }
 
+/// Phase 3.2 writable active logic copy lifecycle & recovery status.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogicStorageStatus {
+    pub active_copy_exists: bool,
+    pub active_file_name: String,
+    pub recovery_copy_exists: bool,
+    pub recovery_file_name: String,
+    pub active_rule_count: usize,
+    pub seed_rule_count: usize,
+    pub customized_from_seed: bool,
+    pub active_sha256: String,
+    pub seed_sha256: String,
+    pub last_operation: String,
+    pub status_summary: String,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorldRule {
     pub id: String,

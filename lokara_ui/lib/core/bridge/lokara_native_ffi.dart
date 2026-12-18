@@ -196,6 +196,26 @@ class LokaraNativeBridge {
           .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
             'lokara_get_master_logic_spec',
           );
+      _logicStorageStatus = _lib!
+          .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+            'lokara_get_logic_storage_status',
+          );
+      _readActiveLogicMd = _lib!
+          .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+            'lokara_read_active_world_logic_markdown',
+          );
+      _commitLogicMd = _lib!
+          .lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
+            'lokara_commit_world_logic_markdown',
+          );
+      _restoreDefaultLogic = _lib!
+          .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+            'lokara_restore_default_world_logic',
+          );
+      _rollbackLogicRecovery = _lib!
+          .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+            'lokara_rollback_world_logic_recovery',
+          );
       _diag = _lib!.lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
         'lokara_run_diagnostics',
       );
@@ -284,6 +304,11 @@ class LokaraNativeBridge {
   _LokaraPlanStoryDart? _planStory;
   _LokaraNoArgDart? _listRules;
   _LokaraNoArgDart? _masterLogicSpec;
+  _LokaraNoArgDart? _logicStorageStatus;
+  _LokaraNoArgDart? _readActiveLogicMd;
+  _LokaraOneStrDart? _commitLogicMd;
+  _LokaraNoArgDart? _restoreDefaultLogic;
+  _LokaraNoArgDart? _rollbackLogicRecovery;
   _LokaraOneStrDart? _diag;
   _LokaraOneStrDart? _saveUiState;
   _LokaraNoArgDart? _loadUiState;
@@ -454,6 +479,41 @@ class LokaraNativeBridge {
 
   String? tryGetMasterLogicSpec() {
     final fn = _masterLogicSpec;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryGetLogicStorageStatus() {
+    final fn = _logicStorageStatus;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryReadActiveWorldLogicMarkdown() {
+    final fn = _readActiveLogicMd;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryCommitWorldLogicMarkdown(String nextMarkdown) {
+    final fn = _commitLogicMd;
+    if (fn == null) return null;
+    final ptr = _allocUtf8(nextMarkdown);
+    try {
+      return _consumeUtf8(fn(ptr));
+    } finally {
+      _freeAlloc(ptr);
+    }
+  }
+
+  String? tryRestoreDefaultWorldLogic() {
+    final fn = _restoreDefaultLogic;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryRollbackWorldLogicRecovery() {
+    final fn = _rollbackLogicRecovery;
     if (fn == null) return null;
     return _consumeUtf8(fn());
   }

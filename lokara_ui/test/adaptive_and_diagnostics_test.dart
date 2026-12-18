@@ -971,4 +971,101 @@ void main() {
       expect(scopeTitle, findsOneWidget);
     },
   );
+
+  test('Phase 3.2 LogicStorageStatus parses active copy, customization & recovery flags', () {
+    final st = LokaraLogicStorageStatus.fromRustJson({
+      'active_copy_exists': true,
+      'active_file_name': 'WORLD_LOGIC_ACTIVE.md',
+      'recovery_copy_exists': true,
+      'recovery_file_name': 'logic_history/WORLD_LOGIC_ACTIVE.md.bak',
+      'active_rule_count': 12,
+      'seed_rule_count': 11,
+      'customized_from_seed': true,
+      'active_sha256': 'abcdef1234567890',
+      'seed_sha256': '0987654321fedcba',
+      'last_operation': 'commit_validated_markdown',
+      'status_summary': 'Active copy customized (12 rules)',
+    });
+    expect(st.loadedFromRustFfi, isTrue);
+    expect(st.activeCopyExists, isTrue);
+    expect(st.recoveryCopyExists, isTrue);
+    expect(st.customizedFromSeed, isTrue);
+    expect(st.activeRuleCount, 12);
+    expect(st.activeFileName, 'WORLD_LOGIC_ACTIVE.md');
+  });
+
+  testWidgets(
+    'Phase 3.2 WorldLogicScreen tracks writable active copy, restore default & recovery rollback',
+    (tester) async {
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      final themeCtrl = LokaraThemeController();
+      addTearDown(themeCtrl.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LokaraThemeFactory.buildThemeData(
+            family: themeCtrl.family,
+            mode: themeCtrl.mode,
+          ),
+          home: Scaffold(
+            body: ListenableBuilder(
+              listenable: ctrl,
+              builder: (context, _) => WorldLogicScreen(controller: ctrl),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Writable Active Copy: WORLD_LOGIC_ACTIVE.md'),
+        findsOneWidget,
+      );
+      expect(find.text('CLEAN SEED'), findsOneWidget);
+
+      // Commit a customized rule -> marks CUSTOMIZED and creates .bak recovery
+      ctrl.addRuleConfirmed(
+        const LokaraWorldRuleItem(
+          id: 'USER-012',
+          heading: 'Soft Valley Wind',
+          category: 'weather',
+          ruleType: 'creative_override',
+          scope: 'scene',
+          opId: 'weather.mist_density',
+          expression: '0.25',
+          explanation: 'Gentle breeze fog tweak.',
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('CUSTOMIZED'), findsOneWidget);
+      expect(find.text('Restore Recovery (.bak)'), findsOneWidget);
+
+      // Explicit Restore Default Seed action via confirmation dialog
+      final restoreBtn = find.text('Restore Default Seed');
+      await tester.ensureVisible(restoreBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(restoreBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Restore Default Seed Rules?'), findsOneWidget);
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Restore Seed'));
+      await tester.pumpAndSettle();
+      expect(find.text('CLEAN SEED'), findsOneWidget);
+      expect(ctrl.rules.length, 11);
+
+      // Rollback from .bak recovery brings back USER-012
+      final rollbackBtn = find.text('Restore Recovery (.bak)');
+      await tester.ensureVisible(rollbackBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(rollbackBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Restore Recovery Copy (.bak)?'), findsOneWidget);
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Restore Recovery'));
+      await tester.pumpAndSettle();
+      expect(find.text('CUSTOMIZED'), findsOneWidget);
+      expect(ctrl.rules.length, 12);
+    },
+  );
 }

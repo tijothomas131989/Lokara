@@ -22,7 +22,7 @@ use lokara_domain::diagnostics_model::{DiagnosticsSnapshot, SubsystemGroup};
 use lokara_domain::director_contract::ProductionPlan;
 use lokara_domain::geometry::generate_cube;
 use lokara_domain::lifecycle::UiSessionState;
-use lokara_domain::logic::{LogicMasterSpec, RuleConflict, WorldRule};
+use lokara_domain::logic::{LogicMasterSpec, LogicStorageStatus, RuleConflict, WorldRule};
 use lokara_domain::product_spec::ProductScopeSpec;
 use lokara_domain::project::{
     ProjectHealthStatus, ProjectIntegrityReport, ProjectInventoryItem, ProjectManifest,
@@ -607,6 +607,71 @@ impl LokaraRuntimeFacade {
         BridgeResponse::success(LogicMasterSpec::v1())
     }
 
+    pub fn get_logic_storage_status(&self) -> BridgeResponse<LogicStorageStatus> {
+        match self.logic.storage_status(WORLD_LOGIC_SEED_MD) {
+            Ok(status) => BridgeResponse::success(status),
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    pub fn read_active_world_logic_markdown(&self) -> BridgeResponse<String> {
+        match self.logic.read_active_markdown() {
+            Ok(md) => BridgeResponse::success(md),
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    pub fn commit_world_logic_markdown(
+        &self,
+        next_markdown: &str,
+    ) -> BridgeResponse<LogicStorageStatus> {
+        match self
+            .logic
+            .commit_markdown(next_markdown, WORLD_LOGIC_SEED_MD)
+        {
+            Ok(status) => {
+                self.logs.record(
+                    "INFO",
+                    "world_logic",
+                    &format!(
+                        "Validated & committed WORLD_LOGIC_ACTIVE.md ({} rules, .bak snapshot saved)",
+                        status.active_rule_count
+                    ),
+                );
+                BridgeResponse::success(status)
+            }
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    pub fn restore_default_world_logic(&self) -> BridgeResponse<LogicStorageStatus> {
+        match self.logic.restore_default_seed(WORLD_LOGIC_SEED_MD) {
+            Ok(status) => {
+                self.logs.record(
+                    "INFO",
+                    "world_logic",
+                    "Restored WORLD_LOGIC_ACTIVE.md to read-only master seed (.bak recovery saved)",
+                );
+                BridgeResponse::success(status)
+            }
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    pub fn rollback_world_logic_recovery(&self) -> BridgeResponse<LogicStorageStatus> {
+        match self.logic.rollback_to_recovery_copy(WORLD_LOGIC_SEED_MD) {
+            Ok(status) => {
+                self.logs.record(
+                    "INFO",
+                    "world_logic",
+                    "Rolled back WORLD_LOGIC_ACTIVE.md from recovery snapshot (.bak)",
+                );
+                BridgeResponse::success(status)
+            }
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
     pub fn check_rule_conflicts(&self, rule: &WorldRule) -> BridgeResponse<Vec<RuleConflict>> {
         match self.logic.check_incoming_rule(rule) {
             Ok(c) => BridgeResponse::success(c),
@@ -688,9 +753,9 @@ impl LokaraRuntimeFacade {
                     SubsystemGroup::WorldLogicSystem => (
                         logic_ok,
                         if logic_ok {
-                            "WORLD_LOGIC_MASTER.md active and parsed cleanly.".into()
+                            "WORLD_LOGIC_ACTIVE.md active and parsed cleanly.".into()
                         } else {
-                            "Active WORLD_LOGIC_MASTER.md missing or unreadable.".into()
+                            "Active WORLD_LOGIC_ACTIVE.md missing or unreadable.".into()
                         },
                     ),
                     SubsystemGroup::RustCoreAndRenderer => (

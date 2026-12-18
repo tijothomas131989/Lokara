@@ -14,7 +14,7 @@ use lokara_domain::diagnostics_model::{
 };
 use lokara_domain::geometry::{MeshBuffer, PrintValidationReport};
 use lokara_domain::lifecycle::UiSessionState;
-use lokara_domain::logic::parse_world_logic_markdown;
+use lokara_domain::logic::{parse_world_logic_markdown, LogicStorageStatus, RuleRegistry};
 use lokara_domain::project::{
     validate_project_id, verify_unique_object_ids, CameraShotsFile, CameraTimelineFile,
     DataClassification, ProjectDomainError, ProjectHealthStatus, ProjectIntegrityReport,
@@ -43,6 +43,12 @@ fn map_write_io_err(e: std::io::Error) -> AppError {
     }
 }
 
+fn sha256_hex(bytes: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    format!("{:x}", hasher.finalize())
+}
+
 /// Atomic write helper: validates non-empty payload, writes `.tmp`, flushes, snapshots existing file, and renames.
 pub fn atomic_write_with_snapshot(
     target_path: &Path,
@@ -58,9 +64,7 @@ pub fn atomic_write_with_snapshot(
         fs::create_dir_all(parent).map_err(map_write_io_err)?;
     }
 
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    let checksum = format!("{:x}", hasher.finalize());
+    let checksum = sha256_hex(bytes);
 
     let tmp_name = target_path
         .file_name()
@@ -698,6 +702,7 @@ impl FileProjectRepository {
 
 pub struct FileLogicRepository {
     active_file: PathBuf,
+    legacy_file: PathBuf,
     history_dir: PathBuf,
 }
 
@@ -705,9 +710,20 @@ impl FileLogicRepository {
     pub fn new(storage_dir: impl Into<PathBuf>) -> Self {
         let dir: PathBuf = storage_dir.into();
         Self {
-            active_file: dir.join("WORLD_LOGIC_MASTER.md"),
+            active_file: dir.join("WORLD_LOGIC_ACTIVE.md"),
+            legacy_file: dir.join("WORLD_LOGIC_MASTER.md"),
             history_dir: dir.join("logic_history"),
         }
+    }
+
+    fn recovery_file(&self) -> PathBuf {
+        self.history_dir.join("WORLD_LOGIC_ACTIVE.md.bak")
+    }
+
+    fn validate_markdown_strict(markdown: &str) -> Result<RuleRegistry, AppError> {
+        let rules =
+            parse_world_logic_markdown(markdown).map_err(|e| AppError::Logic(e.to_string()))?;
+        RuleRegistry::from_rules(rules).map_err(|e| AppError::Logic(e.to_string()))
     }
 }
 
@@ -757,12 +773,29 @@ impl FileUiSessionStore {
 impl LogicRepository for FileLogicRepository {
     fn ensure_seed_initialized(&self, seed_markdown: &str) -> Result<(), AppError> {
         if self.active_file.exists() {
-            // Constitution & Spec §10.1: Never overwrite an existing active copy on normal startup.
+            // Constitution & Spec §10.1 (3.2.4): Never overwrite existing active copy on normal startup.
             return Ok(());
         }
-        parse_world_logic_markdown(seed_markdown).map_err(|e| AppError::Logic(e.to_string()))?;
+        // Preserve edits from pre-3.2 installations storing WORLD_LOGIC_MASTER.md in writable storage.
+        if self.legacy_file.exists() {
+            if let Ok(legacy_md) = fs::read_to_string(&self.legacy_file) {
+                if Self::validate_markdown_strict(&legacy_md).is_ok() {
+                    atomic_write_with_snapshot(&self.active_file, None, legacy_md.as_bytes())?;
+                    return Ok(());
+                }
+            }
+        }
+        Self::validate_markdown_strict(seed_markdown)?;
         atomic_write_with_snapshot(&self.active_file, None, seed_markdown.as_bytes())?;
         Ok(())
+    }
+
+    fn active_copy_exists(&self) -> bool {
+        self.active_file.exists()
+    }
+
+    fn recovery_copy_exists(&self) -> bool {
+        self.recovery_file().exists()
     }
 
     fn read_active_markdown(&self) -> Result<String, AppError> {
@@ -770,13 +803,101 @@ impl LogicRepository for FileLogicRepository {
     }
 
     fn commit_validated_markdown(&self, next_markdown: &str) -> Result<(), AppError> {
-        parse_world_logic_markdown(next_markdown).map_err(|e| AppError::Logic(e.to_string()))?;
+        // 3.2.7: Validate strictly BEFORE modifying recovery copy or replacing active file.
+        Self::validate_markdown_strict(next_markdown)?;
+        // 3.2.6: atomic_write_with_snapshot writes `.bak` recovery snapshot before atomic rename.
         atomic_write_with_snapshot(
             &self.active_file,
             Some(&self.history_dir),
             next_markdown.as_bytes(),
         )?;
         Ok(())
+    }
+
+    fn status(
+        &self,
+        seed_markdown: &str,
+        last_operation: &str,
+    ) -> Result<LogicStorageStatus, AppError> {
+        let seed_reg = Self::validate_markdown_strict(seed_markdown)?;
+        let seed_sha = sha256_hex(seed_markdown.as_bytes());
+        let active_exists = self.active_copy_exists();
+        let recovery_exists = self.recovery_copy_exists();
+
+        if !active_exists {
+            return Ok(LogicStorageStatus {
+                active_copy_exists: false,
+                active_file_name: "WORLD_LOGIC_ACTIVE.md".into(),
+                recovery_copy_exists: recovery_exists,
+                recovery_file_name: "logic_history/WORLD_LOGIC_ACTIVE.md.bak".into(),
+                active_rule_count: 0,
+                seed_rule_count: seed_reg.list_all().len(),
+                customized_from_seed: false,
+                active_sha256: String::new(),
+                seed_sha256: seed_sha,
+                last_operation: last_operation.into(),
+                status_summary: "Active copy missing; re-initialize from seed asset.".into(),
+            });
+        }
+
+        let active_md = self.read_active_markdown()?;
+        let active_reg = Self::validate_markdown_strict(&active_md)?;
+        let active_sha = sha256_hex(active_md.as_bytes());
+        let customized = active_sha != seed_sha;
+        let active_count = active_reg.list_all().len();
+
+        let status_summary = if customized {
+            format!(
+                "Active copy WORLD_LOGIC_ACTIVE.md customized ({active_count} rules); master seed asset untouched."
+            )
+        } else {
+            format!("Active copy WORLD_LOGIC_ACTIVE.md matches master seed ({active_count} rules).")
+        };
+
+        Ok(LogicStorageStatus {
+            active_copy_exists: true,
+            active_file_name: "WORLD_LOGIC_ACTIVE.md".into(),
+            recovery_copy_exists: recovery_exists,
+            recovery_file_name: "logic_history/WORLD_LOGIC_ACTIVE.md.bak".into(),
+            active_rule_count: active_count,
+            seed_rule_count: seed_reg.list_all().len(),
+            customized_from_seed: customized,
+            active_sha256: active_sha,
+            seed_sha256: seed_sha,
+            last_operation: last_operation.into(),
+            status_summary,
+        })
+    }
+
+    fn restore_default_seed(&self, seed_markdown: &str) -> Result<LogicStorageStatus, AppError> {
+        Self::validate_markdown_strict(seed_markdown)?;
+        // Creates recovery copy of existing customized file BEFORE restoring seed.
+        atomic_write_with_snapshot(
+            &self.active_file,
+            Some(&self.history_dir),
+            seed_markdown.as_bytes(),
+        )?;
+        self.status(seed_markdown, "restore_default_seed")
+    }
+
+    fn rollback_to_recovery_copy(
+        &self,
+        seed_markdown: &str,
+    ) -> Result<LogicStorageStatus, AppError> {
+        let bak_path = self.recovery_file();
+        if !bak_path.exists() {
+            return Err(AppError::Logic(
+                "No recovery copy (WORLD_LOGIC_ACTIVE.md.bak) available to restore.".into(),
+            ));
+        }
+        let bak_md = fs::read_to_string(&bak_path).map_err(|e| AppError::Logic(e.to_string()))?;
+        Self::validate_markdown_strict(&bak_md)?;
+        atomic_write_with_snapshot(
+            &self.active_file,
+            Some(&self.history_dir),
+            bak_md.as_bytes(),
+        )?;
+        self.status(seed_markdown, "rollback_to_recovery_copy")
     }
 }
 

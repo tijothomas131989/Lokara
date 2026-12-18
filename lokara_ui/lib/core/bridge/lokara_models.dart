@@ -1830,3 +1830,81 @@ class LokaraProjectIntegrityReport {
     );
   }
 }
+
+@immutable
+class LokaraLogicStorageStatus {
+  const LokaraLogicStorageStatus({
+    required this.activeCopyExists,
+    required this.activeFileName,
+    required this.recoveryCopyExists,
+    required this.recoveryFileName,
+    required this.activeRuleCount,
+    required this.seedRuleCount,
+    required this.customizedFromSeed,
+    required this.activeSha256,
+    required this.seedSha256,
+    required this.lastOperation,
+    required this.statusSummary,
+    required this.loadedFromRustFfi,
+  });
+
+  final bool activeCopyExists;
+  final String activeFileName;
+  final bool recoveryCopyExists;
+  final String recoveryFileName;
+  final int activeRuleCount;
+  final int seedRuleCount;
+  final bool customizedFromSeed;
+  final String activeSha256;
+  final String seedSha256;
+  final String lastOperation;
+  final String statusSummary;
+  final bool loadedFromRustFfi;
+
+  factory LokaraLogicStorageStatus.fromRustJson(Map<String, dynamic> json) {
+    return LokaraLogicStorageStatus(
+      activeCopyExists: (json['active_copy_exists'] as bool?) ?? true,
+      activeFileName:
+          (json['active_file_name'] as String?) ?? 'WORLD_LOGIC_ACTIVE.md',
+      recoveryCopyExists: (json['recovery_copy_exists'] as bool?) ?? false,
+      recoveryFileName:
+          (json['recovery_file_name'] as String?) ??
+          'logic_history/WORLD_LOGIC_ACTIVE.md.bak',
+      activeRuleCount: (json['active_rule_count'] as num?)?.toInt() ?? 0,
+      seedRuleCount: (json['seed_rule_count'] as num?)?.toInt() ?? 11,
+      customizedFromSeed: (json['customized_from_seed'] as bool?) ?? false,
+      activeSha256: (json['active_sha256'] as String?) ?? '',
+      seedSha256: (json['seed_sha256'] as String?) ?? '',
+      lastOperation: (json['last_operation'] as String?) ?? 'inspect',
+      statusSummary: (json['status_summary'] as String?) ?? '',
+      loadedFromRustFfi: true,
+    );
+  }
+
+  factory LokaraLogicStorageStatus.fallbackV1({
+    required int ruleCount,
+    bool customized = false,
+    bool recoveryExists = false,
+    String lastOperation = 'seed_copy',
+    String? customSummary,
+  }) {
+    return LokaraLogicStorageStatus(
+      activeCopyExists: true,
+      activeFileName: 'WORLD_LOGIC_ACTIVE.md',
+      recoveryCopyExists: recoveryExists,
+      recoveryFileName: 'logic_history/WORLD_LOGIC_ACTIVE.md.bak',
+      activeRuleCount: ruleCount,
+      seedRuleCount: 11,
+      customizedFromSeed: customized,
+      activeSha256: '',
+      seedSha256: '',
+      lastOperation: lastOperation,
+      statusSummary:
+          customSummary ??
+          (customized
+              ? 'Active copy WORLD_LOGIC_ACTIVE.md customized ($ruleCount rules); master seed asset untouched.'
+              : 'Active copy WORLD_LOGIC_ACTIVE.md matches master seed ($ruleCount rules).'),
+      loadedFromRustFfi: false,
+    );
+  }
+}

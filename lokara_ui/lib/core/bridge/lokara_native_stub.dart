@@ -31,6 +31,11 @@ class LokaraNativeBridge {
   }) => null;
   String? tryListWorldRules() => null;
   String? tryGetMasterLogicSpec() => null;
+  String? tryGetLogicStorageStatus() => null;
+  String? tryReadActiveWorldLogicMarkdown() => null;
+  String? tryCommitWorldLogicMarkdown(String nextMarkdown) => null;
+  String? tryRestoreDefaultWorldLogic() => null;
+  String? tryRollbackWorldLogicRecovery() => null;
   String? tryRunDiagnostics(String auditedAtUtc) => null;
   String? trySaveUiState(String stateJson) => null;
   String? tryLoadUiState() => null;
