@@ -1613,14 +1613,20 @@ void main() {
         findsOneWidget,
       );
 
-      await tester.tap(find.text('Test Shell Block'));
+      final shellBtn = find.text('Test Shell Block');
+      await tester.ensureVisible(shellBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(shellBtn);
       await tester.pumpAndSettle();
       expect(
         find.textContaining('BLOCKED • configuration_rule'),
         findsOneWidget,
       );
 
-      await tester.tap(find.text('Test Algorithm Request'));
+      final algoBtn = find.text('Test Algorithm Request');
+      await tester.ensureVisible(algoBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(algoBtn);
       await tester.pumpAndSettle();
       expect(
         find.textContaining('BLOCKED • new_algorithm_request'),
