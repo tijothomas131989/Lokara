@@ -252,6 +252,34 @@ class LokaraNativeBridge {
           .lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
             'lokara_execute_safe_rule_op',
           );
+      _runLogicScenarios = _lib!
+          .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+            'lokara_run_logic_scenario_suite',
+          );
+      _listLogicRevisions = _lib!
+          .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+            'lokara_list_logic_revisions',
+          );
+      _compareLogicRevisions = _lib!
+          .lookupFunction<_LokaraTwoStrNative, _LokaraTwoStrDart>(
+            'lokara_compare_logic_revisions',
+          );
+      _restoreLogicRevision = _lib!
+          .lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
+            'lokara_restore_logic_revision',
+          );
+      _exportLogicMd = _lib!
+          .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+            'lokara_export_world_logic_markdown',
+          );
+      _importLogicMd = _lib!
+          .lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
+            'lokara_import_world_logic_markdown',
+          );
+      _recoverLogic = _lib!
+          .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+            'lokara_recover_world_logic_if_malformed',
+          );
       _diag = _lib!.lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
         'lokara_run_diagnostics',
       );
@@ -354,6 +382,13 @@ class LokaraNativeBridge {
   _LokaraOneStrDart? _evaluateRuleTests;
   _LokaraNoArgDart? _getSafeExecSpec;
   _LokaraOneStrDart? _execSafeRuleOp;
+  _LokaraNoArgDart? _runLogicScenarios;
+  _LokaraNoArgDart? _listLogicRevisions;
+  _LokaraTwoStrDart? _compareLogicRevisions;
+  _LokaraOneStrDart? _restoreLogicRevision;
+  _LokaraNoArgDart? _exportLogicMd;
+  _LokaraOneStrDart? _importLogicMd;
+  _LokaraNoArgDart? _recoverLogic;
   _LokaraOneStrDart? _diag;
   _LokaraOneStrDart? _saveUiState;
   _LokaraNoArgDart? _loadUiState;
@@ -650,6 +685,65 @@ class LokaraNativeBridge {
     } finally {
       _freeAlloc(ptr);
     }
+  }
+
+  String? tryRunLogicScenarioSuite() {
+    final fn = _runLogicScenarios;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryListLogicRevisions() {
+    final fn = _listLogicRevisions;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryCompareLogicRevisions(String baseId, String targetId) {
+    final fn = _compareLogicRevisions;
+    if (fn == null) return null;
+    final bPtr = _allocUtf8(baseId);
+    final tPtr = _allocUtf8(targetId);
+    try {
+      return _consumeUtf8(fn(bPtr, tPtr));
+    } finally {
+      _freeAlloc(bPtr);
+      _freeAlloc(tPtr);
+    }
+  }
+
+  String? tryRestoreLogicRevision(String revisionId) {
+    final fn = _restoreLogicRevision;
+    if (fn == null) return null;
+    final ptr = _allocUtf8(revisionId);
+    try {
+      return _consumeUtf8(fn(ptr));
+    } finally {
+      _freeAlloc(ptr);
+    }
+  }
+
+  String? tryExportWorldLogicMarkdown() {
+    final fn = _exportLogicMd;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryImportWorldLogicMarkdown(String markdown) {
+    final fn = _importLogicMd;
+    if (fn == null) return null;
+    final ptr = _allocUtf8(markdown);
+    try {
+      return _consumeUtf8(fn(ptr));
+    } finally {
+      _freeAlloc(ptr);
+    }
+  }
+
+  String? tryRecoverWorldLogicIfMalformed() {
+    final fn = _recoverLogic;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
   }
 
   String? tryRunDiagnostics(String auditedAtUtc) {

@@ -18,6 +18,11 @@ use lokara_domain::logic::safe_exec::{
     execute_allowlisted_operation, safe_execution_spec, ExecutionLimits, SafeExecutionRequest,
     SafeExecutionResult, SafeExecutionSpec,
 };
+use lokara_domain::logic::testing_history::{
+    run_custom_scenario_suite, run_default_scenario_suite, LogicMarkdownExport,
+    LogicRecoveryReport, LogicRevisionDiff, LogicRevisionEntry, RuleScenarioInput,
+    RuleScenarioSuiteReport,
+};
 use lokara_domain::logic::{
     evaluate_rule_validation_and_tests, parse_world_logic_markdown, validate_world_logic_markdown,
     ConflictAnalysisReport, LogicStorageStatus, LogicValidationReport, RegistryIndexStatus,
@@ -161,6 +166,24 @@ pub trait LogicRepository: Send + Sync {
         &self,
         seed_markdown: &str,
     ) -> Result<LogicStorageStatus, AppError>;
+    fn list_revisions(&self) -> Result<Vec<LogicRevisionEntry>, AppError>;
+    fn compare_revisions(
+        &self,
+        base_revision_id: &str,
+        target_revision_id: &str,
+    ) -> Result<LogicRevisionDiff, AppError>;
+    fn restore_revision(
+        &self,
+        revision_id: &str,
+        seed_markdown: &str,
+    ) -> Result<LogicStorageStatus, AppError>;
+    fn export_active_markdown(&self) -> Result<LogicMarkdownExport, AppError>;
+    fn import_master_markdown(
+        &self,
+        raw_markdown: &str,
+        seed_markdown: &str,
+    ) -> Result<LogicStorageStatus, AppError>;
+    fn recover_if_malformed(&self, seed_markdown: &str) -> Result<LogicRecoveryReport, AppError>;
 }
 
 pub trait RendererPort: Send + Sync {
@@ -580,6 +603,69 @@ impl<L: LogicRepository> LogicUseCases<L> {
         let status = self.repo.rollback_to_recovery_copy(seed_markdown)?;
         let _ = self.rebuild_index("rollback_to_recovery_copy");
         Ok(status)
+    }
+
+    pub fn run_default_scenarios(&self) -> Result<RuleScenarioSuiteReport, AppError> {
+        let reg = self.load_registry()?;
+        Ok(run_default_scenario_suite(&reg))
+    }
+
+    pub fn run_custom_scenarios(
+        &self,
+        scenarios: &[RuleScenarioInput],
+    ) -> Result<RuleScenarioSuiteReport, AppError> {
+        let reg = self.load_registry()?;
+        Ok(run_custom_scenario_suite(&reg, scenarios))
+    }
+
+    pub fn list_revisions(&self) -> Result<Vec<LogicRevisionEntry>, AppError> {
+        self.repo.list_revisions()
+    }
+
+    pub fn compare_revisions(
+        &self,
+        base_revision_id: &str,
+        target_revision_id: &str,
+    ) -> Result<LogicRevisionDiff, AppError> {
+        self.repo
+            .compare_revisions(base_revision_id, target_revision_id)
+    }
+
+    pub fn restore_revision(
+        &self,
+        revision_id: &str,
+        seed_markdown: &str,
+    ) -> Result<LogicStorageStatus, AppError> {
+        let status = self.repo.restore_revision(revision_id, seed_markdown)?;
+        let _ = self.rebuild_index("restore_revision");
+        Ok(status)
+    }
+
+    pub fn export_active_markdown(&self) -> Result<LogicMarkdownExport, AppError> {
+        self.repo.export_active_markdown()
+    }
+
+    pub fn import_master_markdown(
+        &self,
+        raw_markdown: &str,
+        seed_markdown: &str,
+    ) -> Result<LogicStorageStatus, AppError> {
+        let status = self
+            .repo
+            .import_master_markdown(raw_markdown, seed_markdown)?;
+        let _ = self.rebuild_index("import_master_markdown");
+        Ok(status)
+    }
+
+    pub fn recover_if_malformed(
+        &self,
+        seed_markdown: &str,
+    ) -> Result<LogicRecoveryReport, AppError> {
+        let report = self.repo.recover_if_malformed(seed_markdown)?;
+        if report.was_corrupted {
+            let _ = self.rebuild_index("recover_if_malformed");
+        }
+        Ok(report)
     }
 }
 

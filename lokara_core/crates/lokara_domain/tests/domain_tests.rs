@@ -887,3 +887,64 @@ fn phase_3_7_safe_execution_model_enforces_limits_units_security_and_classificat
         Err(SafeExecError::StepBudgetExceeded { .. })
     ));
 }
+
+#[test]
+fn phase_3_8_scenario_runner_and_revision_diffing_work() {
+    use lokara_domain::logic::testing_history::{
+        compare_logic_revisions, run_custom_scenario_suite, run_default_scenario_suite,
+        RuleScenarioInput,
+    };
+
+    let md = include_str!("../../../assets/WORLD_LOGIC_MASTER.md");
+    let rules = parse_world_logic_markdown(md).unwrap();
+    let reg = RuleRegistry::from_rules(rules).unwrap();
+
+    // 1. Default scenario suite passes across all 11 seed rules
+    let suite = run_default_scenario_suite(&reg);
+    assert_eq!(suite.total_rules, 11);
+    assert!(
+        suite.all_passed,
+        "expected all scenarios passing: {suite:?}"
+    );
+    assert_eq!(suite.failed_count, 0);
+
+    // 2. Custom scenario suite validates unit conversion & expected output
+    let custom = run_custom_scenario_suite(
+        &reg,
+        &[
+            RuleScenarioInput {
+                rule_id: "TERR-002".into(),
+                scenario_name: "steep_90deg_rad_rejected".into(),
+                inputs: HashMap::from([
+                    (
+                        "terrain.slope_deg".into(),
+                        serde_json::json!(std::f64::consts::FRAC_PI_2),
+                    ),
+                    ("max_path_grade_deg".into(), serde_json::json!(26.0)),
+                ]),
+                input_units: HashMap::from([("terrain.slope_deg".into(), "rad".into())]),
+                expected_value: Some(serde_json::json!(false)),
+            },
+            RuleScenarioInput {
+                rule_id: "MISSING-999".into(),
+                scenario_name: "unknown_rule_fails".into(),
+                inputs: HashMap::new(),
+                input_units: HashMap::new(),
+                expected_value: None,
+            },
+        ],
+    );
+    assert_eq!(custom.passed_count, 1);
+    assert_eq!(custom.failed_count, 1);
+
+    // 3. Revision diff detects added rule cleanly
+    let extended_md = format!(
+        "{md}\n## PHYS-002: Custom Gravity Test\n\n```yaml\nid: PHYS-002\nheading: Custom Gravity Test\ncategory: physics\nrule_type: creative_override\nscope: scene\npriority: 40\noverride_policy: allow_within_scope\nstatus: active\nversion: 1.0.0\nauthor: test\ntags: [gravity]\nvariables: []\nconditions: []\noperation:\n  op_id: physics.set_gravity_y\n  expr: \"-5.0\"\ndependencies: []\ntests: []\nexplanation: \"Low gravity scene test.\"\n```\n"
+    );
+    let diff = compare_logic_revisions("rev_0001", md, "sha_a", "rev_0002", &extended_md, "sha_b")
+        .unwrap();
+    assert_eq!(diff.added_count, 1);
+    assert_eq!(diff.removed_count, 0);
+    assert_eq!(diff.changes[0].rule_id, "PHYS-002");
+    assert_eq!(diff.changes[0].change_kind, "added");
+}

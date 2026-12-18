@@ -14,7 +14,14 @@ use lokara_domain::diagnostics_model::{
 };
 use lokara_domain::geometry::{MeshBuffer, PrintValidationReport};
 use lokara_domain::lifecycle::UiSessionState;
-use lokara_domain::logic::{parse_world_logic_markdown, LogicStorageStatus, RuleRegistry};
+use lokara_domain::logic::testing_history::{
+    compare_logic_revisions, LogicMarkdownExport, LogicRecoveryReport, LogicRevisionDiff,
+    LogicRevisionEntry,
+};
+use lokara_domain::logic::{
+    evaluate_rule_validation_and_tests, parse_world_logic_markdown, LogicStorageStatus,
+    RuleRegistry,
+};
 use lokara_domain::project::{
     validate_project_id, verify_unique_object_ids, CameraShotsFile, CameraTimelineFile,
     DataClassification, ProjectDomainError, ProjectHealthStatus, ProjectIntegrityReport,
@@ -720,10 +727,104 @@ impl FileLogicRepository {
         self.history_dir.join("WORLD_LOGIC_ACTIVE.md.bak")
     }
 
+    fn revisions_dir(&self) -> PathBuf {
+        self.history_dir.join("revisions")
+    }
+
+    fn revisions_index_file(&self) -> PathBuf {
+        self.revisions_dir().join("index.json")
+    }
+
+    fn is_safe_revision_id(rev_id: &str) -> bool {
+        !rev_id.is_empty()
+            && rev_id
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+    }
+
+    fn load_revision_index(&self) -> Vec<LogicRevisionEntry> {
+        let path = self.revisions_index_file();
+        if let Ok(raw) = fs::read_to_string(path) {
+            if let Ok(entries) = serde_json::from_str::<Vec<LogicRevisionEntry>>(&raw) {
+                return entries;
+            }
+        }
+        Vec::new()
+    }
+
+    fn save_revision_index(&self, entries: &[LogicRevisionEntry]) -> Result<(), AppError> {
+        let bytes =
+            serde_json::to_vec_pretty(entries).map_err(|e| AppError::Logic(e.to_string()))?;
+        atomic_write_with_snapshot(&self.revisions_index_file(), None, &bytes)?;
+        Ok(())
+    }
+
+    fn record_revision(
+        &self,
+        markdown: &str,
+        reason: &str,
+    ) -> Result<LogicRevisionEntry, AppError> {
+        let reg = Self::validate_markdown_strict(markdown)?;
+        let sha256 = sha256_hex(markdown.as_bytes());
+        let mut entries = self.load_revision_index();
+        let next_num = entries.len() + 1;
+        let rev_id = format!("rev_{next_num:04}");
+        let rev_path = self.revisions_dir().join(format!("{rev_id}.md"));
+        atomic_write_with_snapshot(&rev_path, None, markdown.as_bytes())?;
+        let entry = LogicRevisionEntry {
+            revision_id: rev_id,
+            created_at_utc: format!("seq-{next_num:04}"),
+            reason: reason.to_string(),
+            rule_count: reg.list_all().len(),
+            sha256,
+            byte_size: markdown.len(),
+        };
+        entries.push(entry.clone());
+        self.save_revision_index(&entries)?;
+        Ok(entry)
+    }
+
+    fn read_revision_markdown(&self, rev_id: &str) -> Result<(String, String), AppError> {
+        if rev_id == "active" {
+            let md = self.read_active_markdown()?;
+            let sha = sha256_hex(md.as_bytes());
+            return Ok((md, sha));
+        }
+        if !Self::is_safe_revision_id(rev_id) {
+            return Err(AppError::Logic(format!("Invalid revision ID '{rev_id}'.")));
+        }
+        let entries = self.load_revision_index();
+        let Some(entry) = entries.into_iter().find(|e| e.revision_id == rev_id) else {
+            return Err(AppError::Logic(format!("Revision '{rev_id}' not found.")));
+        };
+        let rev_path = self.revisions_dir().join(format!("{rev_id}.md"));
+        let md = fs::read_to_string(&rev_path).map_err(|e| AppError::Logic(e.to_string()))?;
+        let actual_sha = sha256_hex(md.as_bytes());
+        if actual_sha != entry.sha256 {
+            return Err(AppError::Logic(format!(
+                "Revision '{rev_id}' SHA-256 checksum mismatch (expected {}, got {actual_sha}).",
+                entry.sha256
+            )));
+        }
+        Ok((md, actual_sha))
+    }
+
     fn validate_markdown_strict(markdown: &str) -> Result<RuleRegistry, AppError> {
         let rules =
             parse_world_logic_markdown(markdown).map_err(|e| AppError::Logic(e.to_string()))?;
-        RuleRegistry::from_rules(rules).map_err(|e| AppError::Logic(e.to_string()))
+        let reg = RuleRegistry::from_rules(rules).map_err(|e| AppError::Logic(e.to_string()))?;
+        let existing_ids: std::collections::HashSet<String> =
+            reg.list_all().into_iter().map(|r| r.id.clone()).collect();
+        for rule in reg.list_all() {
+            let eval = evaluate_rule_validation_and_tests(rule, &existing_ids);
+            if !eval.valid_schema || !eval.expression_parsed || eval.tests_failed > 0 {
+                return Err(AppError::Logic(format!(
+                    "Rule '{}' failed validation/tests; keeping previous active rules: {}",
+                    rule.id, eval.summary
+                )));
+            }
+        }
+        Ok(reg)
     }
 }
 
@@ -803,14 +904,20 @@ impl LogicRepository for FileLogicRepository {
     }
 
     fn commit_validated_markdown(&self, next_markdown: &str) -> Result<(), AppError> {
-        // 3.2.7: Validate strictly BEFORE modifying recovery copy or replacing active file.
+        // 3.2.7 & 3.8.3: Validate strictly (schema + AST + unit tests) BEFORE modifying history or active file.
         Self::validate_markdown_strict(next_markdown)?;
+        if let Ok(prev_md) = self.read_active_markdown() {
+            if Self::validate_markdown_strict(&prev_md).is_ok() {
+                let _ = self.record_revision(&prev_md, "pre_commit");
+            }
+        }
         // 3.2.6: atomic_write_with_snapshot writes `.bak` recovery snapshot before atomic rename.
         atomic_write_with_snapshot(
             &self.active_file,
             Some(&self.history_dir),
             next_markdown.as_bytes(),
         )?;
+        let _ = self.record_revision(next_markdown, "commit_validated_markdown");
         Ok(())
     }
 
@@ -892,12 +999,173 @@ impl LogicRepository for FileLogicRepository {
         }
         let bak_md = fs::read_to_string(&bak_path).map_err(|e| AppError::Logic(e.to_string()))?;
         Self::validate_markdown_strict(&bak_md)?;
+        if let Ok(prev_md) = self.read_active_markdown() {
+            if Self::validate_markdown_strict(&prev_md).is_ok() {
+                let _ = self.record_revision(&prev_md, "pre_rollback");
+            }
+        }
         atomic_write_with_snapshot(
             &self.active_file,
             Some(&self.history_dir),
             bak_md.as_bytes(),
         )?;
+        let _ = self.record_revision(&bak_md, "rollback_to_recovery_copy");
         self.status(seed_markdown, "rollback_to_recovery_copy")
+    }
+
+    fn list_revisions(&self) -> Result<Vec<LogicRevisionEntry>, AppError> {
+        let mut entries = self.load_revision_index();
+        entries.reverse();
+        Ok(entries)
+    }
+
+    fn compare_revisions(
+        &self,
+        base_revision_id: &str,
+        target_revision_id: &str,
+    ) -> Result<LogicRevisionDiff, AppError> {
+        let (base_md, base_sha) = self.read_revision_markdown(base_revision_id)?;
+        let (target_md, target_sha) = self.read_revision_markdown(target_revision_id)?;
+        compare_logic_revisions(
+            base_revision_id,
+            &base_md,
+            &base_sha,
+            target_revision_id,
+            &target_md,
+            &target_sha,
+        )
+        .map_err(|e| AppError::Logic(e.to_string()))
+    }
+
+    fn restore_revision(
+        &self,
+        revision_id: &str,
+        seed_markdown: &str,
+    ) -> Result<LogicStorageStatus, AppError> {
+        let (target_md, _) = self.read_revision_markdown(revision_id)?;
+        Self::validate_markdown_strict(&target_md)?;
+        if let Ok(prev_md) = self.read_active_markdown() {
+            if Self::validate_markdown_strict(&prev_md).is_ok() {
+                let _ = self.record_revision(&prev_md, "pre_restore_revision");
+            }
+        }
+        atomic_write_with_snapshot(
+            &self.active_file,
+            Some(&self.history_dir),
+            target_md.as_bytes(),
+        )?;
+        let _ = self.record_revision(&target_md, &format!("restore_{revision_id}"));
+        self.status(seed_markdown, "restore_revision")
+    }
+
+    fn export_active_markdown(&self) -> Result<LogicMarkdownExport, AppError> {
+        let md = self.read_active_markdown()?;
+        let reg = Self::validate_markdown_strict(&md)?;
+        let sha256 = sha256_hex(md.as_bytes());
+        Ok(LogicMarkdownExport {
+            file_name: "WORLD_LOGIC_ACTIVE.md".into(),
+            byte_size: md.len(),
+            rule_count: reg.list_all().len(),
+            sha256,
+            markdown: md,
+        })
+    }
+
+    fn import_master_markdown(
+        &self,
+        raw_markdown: &str,
+        seed_markdown: &str,
+    ) -> Result<LogicStorageStatus, AppError> {
+        Self::validate_markdown_strict(raw_markdown)?;
+        if let Ok(prev_md) = self.read_active_markdown() {
+            if Self::validate_markdown_strict(&prev_md).is_ok() {
+                let _ = self.record_revision(&prev_md, "pre_import_master_markdown");
+            }
+        }
+        atomic_write_with_snapshot(
+            &self.active_file,
+            Some(&self.history_dir),
+            raw_markdown.as_bytes(),
+        )?;
+        let _ = self.record_revision(raw_markdown, "import_master_markdown");
+        self.status(seed_markdown, "import_master_markdown")
+    }
+
+    fn recover_if_malformed(&self, seed_markdown: &str) -> Result<LogicRecoveryReport, AppError> {
+        if let Ok(active_md) = self.read_active_markdown() {
+            if let Ok(reg) = Self::validate_markdown_strict(&active_md) {
+                return Ok(LogicRecoveryReport {
+                    was_corrupted: false,
+                    recovered_from: "healthy".into(),
+                    quarantined_corrupt_file: None,
+                    active_rule_count: reg.list_all().len(),
+                    active_sha256: sha256_hex(active_md.as_bytes()),
+                    summary: "Active WORLD_LOGIC_ACTIVE.md is healthy and passed validation."
+                        .into(),
+                });
+            }
+        }
+
+        let quarantined = if self.active_file.exists() {
+            let corrupt_name = "WORLD_LOGIC_ACTIVE.corrupt.md".to_string();
+            let corrupt_path = self.history_dir.join(&corrupt_name);
+            if let Ok(bytes) = fs::read(&self.active_file) {
+                let _ = atomic_write_with_snapshot(&corrupt_path, None, &bytes);
+            }
+            Some(format!("logic_history/{corrupt_name}"))
+        } else {
+            None
+        };
+
+        // 1. Try .bak recovery copy
+        if let Ok(bak_md) = fs::read_to_string(self.recovery_file()) {
+            if let Ok(reg) = Self::validate_markdown_strict(&bak_md) {
+                atomic_write_with_snapshot(&self.active_file, None, bak_md.as_bytes())?;
+                let sha = sha256_hex(bak_md.as_bytes());
+                return Ok(LogicRecoveryReport {
+                    was_corrupted: true,
+                    recovered_from: "recovery_bak".into(),
+                    quarantined_corrupt_file: quarantined,
+                    active_rule_count: reg.list_all().len(),
+                    active_sha256: sha,
+                    summary: "Recovered active file from validated .bak snapshot.".into(),
+                });
+            }
+        }
+
+        // 2. Try newest checksum-valid revision snapshot
+        let mut entries = self.load_revision_index();
+        entries.reverse();
+        for entry in entries {
+            if let Ok((rev_md, rev_sha)) = self.read_revision_markdown(&entry.revision_id) {
+                if let Ok(reg) = Self::validate_markdown_strict(&rev_md) {
+                    atomic_write_with_snapshot(&self.active_file, None, rev_md.as_bytes())?;
+                    return Ok(LogicRecoveryReport {
+                        was_corrupted: true,
+                        recovered_from: "revision_history".into(),
+                        quarantined_corrupt_file: quarantined,
+                        active_rule_count: reg.list_all().len(),
+                        active_sha256: rev_sha,
+                        summary: format!(
+                            "Recovered active file from verified revision '{}'.",
+                            entry.revision_id
+                        ),
+                    });
+                }
+            }
+        }
+
+        // 3. Fallback to bundled read-only seed Markdown
+        let reg = Self::validate_markdown_strict(seed_markdown)?;
+        atomic_write_with_snapshot(&self.active_file, None, seed_markdown.as_bytes())?;
+        Ok(LogicRecoveryReport {
+            was_corrupted: true,
+            recovered_from: "seed_fallback".into(),
+            quarantined_corrupt_file: quarantined,
+            active_rule_count: reg.list_all().len(),
+            active_sha256: sha256_hex(seed_markdown.as_bytes()),
+            summary: "Recovered active file from bundled read-only master seed.".into(),
+        })
     }
 }
 

@@ -204,14 +204,11 @@ const FORBIDDEN_EXECUTION_PATTERNS: [&str; 25] = [
     "udpsocket",
 ];
 
-const NEW_ALGORITHM_TRIGGERS: [&str; 14] = [
-    "for ",
-    "while ",
-    "loop ",
-    "fn ",
-    "def ",
-    "class ",
-    "import ",
+const CODE_SYNTAX_TRIGGERS: [&str; 7] = [
+    "for ", "while ", "loop ", "fn ", "def ", "class ", "import ",
+];
+
+const ALGORITHM_DOMAIN_TRIGGERS: [&str; 7] = [
     "shader",
     "kernel",
     "raytrace",
@@ -253,9 +250,15 @@ pub fn classify_rule_request(
     explanation: &str,
 ) -> RuleRequestClassification {
     let is_allowlisted = lookup_allowlisted_operation(op_id).is_some();
+    let expr_lower = expr.to_ascii_lowercase();
     let combined = format!("{expr} {explanation}").to_ascii_lowercase();
     let mut matched = Vec::new();
-    for trig in NEW_ALGORITHM_TRIGGERS {
+    for trig in CODE_SYNTAX_TRIGGERS {
+        if expr_lower.contains(trig) {
+            matched.push(trig.trim().to_string());
+        }
+    }
+    for trig in ALGORITHM_DOMAIN_TRIGGERS {
         if combined.contains(trig) {
             matched.push(trig.trim().to_string());
         }
@@ -831,7 +834,12 @@ fn exec_allow_vegetation(val: EvalValue) -> Result<EvalValue, SafeExecError> {
 }
 
 fn exec_clamp_slope(val: EvalValue) -> Result<EvalValue, SafeExecError> {
-    Ok(EvalValue::Number(expect_finite_num(val)?.clamp(0.0, 90.0)))
+    match val {
+        EvalValue::Bool(b) => Ok(EvalValue::Bool(b)),
+        other => Ok(EvalValue::Number(
+            expect_finite_num(other)?.clamp(0.0, 90.0),
+        )),
+    }
 }
 
 fn exec_validate_downhill(val: EvalValue) -> Result<EvalValue, SafeExecError> {
@@ -845,25 +853,44 @@ fn exec_enforce_clearance(val: EvalValue) -> Result<EvalValue, SafeExecError> {
 }
 
 fn exec_fov_bounds(val: EvalValue) -> Result<EvalValue, SafeExecError> {
-    Ok(EvalValue::Number(
-        expect_finite_num(val)?.clamp(10.0, 120.0),
-    ))
+    match val {
+        EvalValue::Bool(b) => Ok(EvalValue::Bool(b)),
+        other => Ok(EvalValue::Number(
+            expect_finite_num(other)?.clamp(10.0, 120.0),
+        )),
+    }
 }
 
 fn exec_ground_snap(val: EvalValue) -> Result<EvalValue, SafeExecError> {
-    Ok(EvalValue::Number(expect_finite_num(val)?.clamp(0.0, 30.0)))
+    match val {
+        EvalValue::Bool(b) => Ok(EvalValue::Bool(b)),
+        other => Ok(EvalValue::Number(
+            expect_finite_num(other)?.clamp(0.0, 30.0),
+        )),
+    }
 }
 
 fn exec_sun_elevation(val: EvalValue) -> Result<EvalValue, SafeExecError> {
-    Ok(EvalValue::Number(expect_finite_num(val)?.clamp(0.0, 90.0)))
+    match val {
+        EvalValue::Bool(b) => Ok(EvalValue::Bool(b)),
+        other => Ok(EvalValue::Number(
+            expect_finite_num(other)?.clamp(0.0, 90.0),
+        )),
+    }
 }
 
 fn exec_mist_density(val: EvalValue) -> Result<EvalValue, SafeExecError> {
-    Ok(EvalValue::Number(expect_finite_num(val)?.clamp(0.0, 1.0)))
+    match val {
+        EvalValue::Bool(b) => Ok(EvalValue::Bool(b)),
+        other => Ok(EvalValue::Number(expect_finite_num(other)?.clamp(0.0, 1.0))),
+    }
 }
 
 fn exec_lod_budget(val: EvalValue) -> Result<EvalValue, SafeExecError> {
-    Ok(EvalValue::Number(expect_finite_num(val)?.clamp(0.1, 1.0)))
+    match val {
+        EvalValue::Bool(b) => Ok(EvalValue::Bool(b)),
+        other => Ok(EvalValue::Number(expect_finite_num(other)?.clamp(0.1, 1.0))),
+    }
 }
 
 fn exec_validate_printable(val: EvalValue) -> Result<EvalValue, SafeExecError> {
@@ -1081,7 +1108,17 @@ pub fn execute_allowlisted_operation(
     } else {
         "float"
     };
-    if out_type_actual != spec.output.value_type {
+    let bool_gate_allowed = out_type_actual == "bool"
+        && matches!(
+            spec.op_id.as_str(),
+            "terrain.clamp_slope"
+                | "camera.fov_bounds"
+                | "character.ground_snap"
+                | "lighting.sun_elevation"
+                | "weather.mist_density"
+                | "perf.lod_budget"
+        );
+    if out_type_actual != spec.output.value_type && !bool_gate_allowed {
         return blocked_result(
             &req.op_id,
             classification,

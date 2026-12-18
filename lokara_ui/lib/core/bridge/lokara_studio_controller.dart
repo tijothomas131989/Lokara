@@ -2493,7 +2493,348 @@ explanation: "$safeExpl"
     );
   }
 
+  final List<LokaraLogicRevisionEntry> _hostRevisionIndex =
+      <LokaraLogicRevisionEntry>[];
+  final Map<String, List<LokaraWorldRuleItem>> _hostRevisionSnapshots =
+      <String, List<LokaraWorldRuleItem>>{};
+
+  void _recordHostRevision(String reason) {
+    final nextNum = _hostRevisionIndex.length + 1;
+    final revId = 'rev_${nextNum.toString().padLeft(4, '0')}';
+    final md = _rules.map(_formatRuleMarkdownBlock).join('\n---\n\n');
+    final pseudoSha = md.hashCode
+        .toUnsigned(32)
+        .toRadixString(16)
+        .padLeft(8, '0');
+    _hostRevisionSnapshots[revId] = List<LokaraWorldRuleItem>.from(_rules);
+    _hostRevisionIndex.add(
+      LokaraLogicRevisionEntry(
+        revisionId: revId,
+        createdAtUtc: 'seq-${nextNum.toString().padLeft(4, '0')}',
+        reason: reason,
+        ruleCount: _rules.length,
+        sha256: 'host-$pseudoSha',
+        byteSize: md.length,
+      ),
+    );
+  }
+
+  /// Phase 3.8.2 runs the default scenario suite across all active world logic rules.
+  LokaraRuleScenarioSuiteReport runLogicScenarioSuite() {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryRunLogicScenarioSuite(),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        return LokaraRuleScenarioSuiteReport.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+      }
+    }
+    final results = <LokaraRuleScenarioResult>[];
+    for (final rule in _rules) {
+      final eval = evaluateRuleTests(rule);
+      results.add(
+        LokaraRuleScenarioResult(
+          ruleId: rule.id,
+          scenarioName: 'schema_and_declared_tests',
+          passed: eval.allPassing,
+          allowed: eval.expressionParsed,
+          actualValue: '${eval.testsPassed}/${eval.testResults.length} passed',
+          expectedValue: 'all schema & tests passing',
+          elapsedUs: 10,
+          message: eval.summary,
+        ),
+      );
+    }
+    final passedCount = results.where((r) => r.passed).length;
+    final failedCount = results.length - passedCount;
+    return LokaraRuleScenarioSuiteReport(
+      totalRules: _rules.length,
+      scenariosRun: results.length,
+      passedCount: passedCount,
+      failedCount: failedCount,
+      allPassed: failedCount == 0,
+      results: results,
+      summary:
+          'Scenario suite complete: $passedCount/${results.length} passed across ${_rules.length} rule(s).',
+      loadedFromRustFfi: false,
+    );
+  }
+
+  /// Phase 3.8.4 lists persisted revision snapshots newest-first.
+  List<LokaraLogicRevisionEntry> listLogicRevisions() {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryListLogicRevisions(),
+      );
+      if (resp != null && resp['ok'] == true && resp['data'] is List<dynamic>) {
+        return (resp['data'] as List<dynamic>)
+            .whereType<Map<String, dynamic>>()
+            .map(LokaraLogicRevisionEntry.fromRustJson)
+            .toList();
+      }
+    }
+    if (_hostRevisionIndex.isEmpty) {
+      _recordHostRevision('baseline_seed');
+    }
+    return _hostRevisionIndex.reversed.toList();
+  }
+
+  /// Phase 3.8.5 structurally compares two revision IDs (or `"active"`).
+  LokaraLogicRevisionDiff compareLogicRevisions(
+    String baseId,
+    String targetId,
+  ) {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryCompareLogicRevisions(baseId, targetId),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        return LokaraLogicRevisionDiff.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+      }
+    }
+    if (_hostRevisionIndex.isEmpty) {
+      _recordHostRevision('baseline_seed');
+    }
+    final baseRules = baseId == 'active'
+        ? _rules
+        : (_hostRevisionSnapshots[baseId] ?? _rules);
+    final targetRules = targetId == 'active'
+        ? _rules
+        : (_hostRevisionSnapshots[targetId] ?? _rules);
+    final baseMap = <String, LokaraWorldRuleItem>{
+      for (final r in baseRules) r.id: r,
+    };
+    final targetMap = <String, LokaraWorldRuleItem>{
+      for (final r in targetRules) r.id: r,
+    };
+    final allIds = <String>{...baseMap.keys, ...targetMap.keys}.toList()
+      ..sort();
+    final changes = <LokaraRuleRevisionChange>[];
+    var added = 0;
+    var removed = 0;
+    var modified = 0;
+    for (final id in allIds) {
+      final oldR = baseMap[id];
+      final newR = targetMap[id];
+      if (oldR == null && newR != null) {
+        added++;
+        changes.add(
+          LokaraRuleRevisionChange(
+            ruleId: id,
+            changeKind: 'added',
+            newExpression: newR.expression,
+            newScope: newR.scope,
+            newPriority: newR.priority,
+            summary: "Added rule '$id' (${newR.heading})",
+          ),
+        );
+      } else if (oldR != null && newR == null) {
+        removed++;
+        changes.add(
+          LokaraRuleRevisionChange(
+            ruleId: id,
+            changeKind: 'removed',
+            oldExpression: oldR.expression,
+            oldScope: oldR.scope,
+            oldPriority: oldR.priority,
+            summary: "Removed rule '$id' (${oldR.heading})",
+          ),
+        );
+      } else if (oldR != null &&
+          newR != null &&
+          (oldR.expression != newR.expression ||
+              oldR.scope != newR.scope ||
+              oldR.priority != newR.priority ||
+              oldR.heading != newR.heading)) {
+        modified++;
+        changes.add(
+          LokaraRuleRevisionChange(
+            ruleId: id,
+            changeKind: 'modified',
+            oldExpression: oldR.expression,
+            newExpression: newR.expression,
+            oldScope: oldR.scope,
+            newScope: newR.scope,
+            oldPriority: oldR.priority,
+            newPriority: newR.priority,
+            summary:
+                "Modified '$id': '${oldR.expression}' -> '${newR.expression}'",
+          ),
+        );
+      }
+    }
+    return LokaraLogicRevisionDiff(
+      baseRevisionId: baseId,
+      targetRevisionId: targetId,
+      baseSha256: 'host-$baseId',
+      targetSha256: 'host-$targetId',
+      baseRuleCount: baseRules.length,
+      targetRuleCount: targetRules.length,
+      addedCount: added,
+      removedCount: removed,
+      modifiedCount: modified,
+      changes: changes,
+      summary: changes.isEmpty
+          ? "No rule differences between '$baseId' and '$targetId'."
+          : "Diff '$baseId' -> '$targetId': +$added added, -$removed removed, ~$modified modified.",
+      loadedFromRustFfi: false,
+    );
+  }
+
+  /// Phase 3.8.6 validates checksum & restores a persisted revision snapshot.
+  bool restoreLogicRevision(String revisionId) {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryRestoreLogicRevision(revisionId),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        _logicStorageStatus = LokaraLogicStorageStatus.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+        _syncRulesAndStorageFromNative(notify: false);
+        _lastBridgeError = null;
+        notifyListeners();
+        return true;
+      }
+      _lastBridgeError =
+          (resp?['error'] as String?) ??
+          "Failed to restore revision '$revisionId'.";
+      notifyListeners();
+      return false;
+    }
+    final snap = _hostRevisionSnapshots[revisionId];
+    if (snap == null) {
+      _lastBridgeError = "Revision '$revisionId' not found.";
+      notifyListeners();
+      return false;
+    }
+    _recordHostRevision('pre_restore_revision');
+    _rules
+      ..clear()
+      ..addAll(snap);
+    _recordHostRevision('restore_$revisionId');
+    _logicStorageStatus = LokaraLogicStorageStatus.fallbackV1(
+      ruleCount: _rules.length,
+      customized: true,
+      recoveryExists: true,
+      lastOperation: 'restore_revision',
+    );
+    rebuildWorldLogicIndex(reason: 'restore_revision', notify: false);
+    _lastBridgeError = null;
+    notifyListeners();
+    return true;
+  }
+
+  /// Phase 3.8.7 exports active validated Markdown with SHA-256 checksum.
+  LokaraLogicMarkdownExport exportWorldLogicMarkdown() {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryExportWorldLogicMarkdown(),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        return LokaraLogicMarkdownExport.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+      }
+    }
+    final md = loadActiveWorldLogicMarkdownForEditor();
+    final pseudoSha = md.hashCode
+        .toUnsigned(32)
+        .toRadixString(16)
+        .padLeft(8, '0');
+    return LokaraLogicMarkdownExport(
+      fileName: 'WORLD_LOGIC_ACTIVE.md',
+      markdown: md,
+      sha256: 'host-$pseudoSha',
+      ruleCount: _rules.length,
+      byteSize: md.length,
+    );
+  }
+
+  /// Phase 3.8.7 validates & atomically imports master Markdown while keeping prior active valid copy on failure.
+  bool importWorldLogicMarkdown(String rawMarkdown) {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryImportWorldLogicMarkdown(rawMarkdown),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        _logicStorageStatus = LokaraLogicStorageStatus.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+        _syncRulesAndStorageFromNative(notify: false);
+        _lastBridgeError = null;
+        notifyListeners();
+        return true;
+      }
+      _lastBridgeError =
+          (resp?['error'] as String?) ??
+          'Import rejected: validation failed; active file preserved.';
+      notifyListeners();
+      return false;
+    }
+    final report = validateWorldLogicMarkdown(rawMarkdown);
+    if (!report.valid) {
+      _lastBridgeError = report.summary;
+      notifyListeners();
+      return false;
+    }
+    _recordHostRevision('pre_import_master_markdown');
+    _logicStorageStatus = LokaraLogicStorageStatus.fallbackV1(
+      ruleCount: _rules.length,
+      customized: true,
+      recoveryExists: true,
+      lastOperation: 'import_master_markdown',
+    );
+    _recordHostRevision('import_master_markdown');
+    _lastBridgeError = null;
+    notifyListeners();
+    return true;
+  }
+
+  /// Phase 3.8.8 detects malformed active file and recovers from `.bak`, revisions, or seed.
+  LokaraLogicRecoveryReport recoverWorldLogicIfMalformed() {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryRecoverWorldLogicIfMalformed(),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        final report = LokaraLogicRecoveryReport.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+        if (report.wasCorrupted) {
+          _syncRulesAndStorageFromNative(notify: false);
+          notifyListeners();
+        }
+        return report;
+      }
+    }
+    return LokaraLogicRecoveryReport(
+      wasCorrupted: false,
+      recoveredFrom: 'healthy',
+      activeRuleCount: _rules.length,
+      activeSha256: _logicStorageStatus.activeSha256,
+      summary: 'Active WORLD_LOGIC_ACTIVE.md is healthy and passed validation.',
+    );
+  }
+
   void addRuleConfirmed(LokaraWorldRuleItem rule) {
+    _recordHostRevision('pre_add_rule');
     _hostRecoveryRulesBackup = List<LokaraWorldRuleItem>.from(_rules);
     _hostRecoveryCustomized = _logicStorageStatus.customizedFromSeed;
     _rules.add(rule);

@@ -10,6 +10,7 @@ import '../../core/design_system/widgets/lokara_feedback.dart';
 import 'markdown_editor_screen.dart';
 import 'rule_detail_screen.dart';
 import 'safe_execution_sheet.dart';
+import 'testing_history_screen.dart';
 
 class WorldLogicScreen extends StatefulWidget {
   const WorldLogicScreen({super.key, required this.controller});
@@ -65,6 +66,15 @@ class _WorldLogicScreenState extends State<WorldLogicScreen> {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => SafeExecutionScreen(controller: widget.controller),
+      ),
+    );
+  }
+
+  void _openTestingHistoryScreen() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            LogicTestingHistoryScreen(controller: widget.controller),
       ),
     );
   }
@@ -468,6 +478,11 @@ class _WorldLogicScreenState extends State<WorldLogicScreen> {
                         onPressed: _openSafeExecutionScreen,
                         icon: const Icon(Icons.shield_outlined),
                         label: const Text('Safe Execution (3.7)'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _openTestingHistoryScreen,
+                        icon: const Icon(Icons.history_edu_outlined),
+                        label: const Text('Testing & History (3.8)'),
                       ),
                       OutlinedButton.icon(
                         onPressed: () {

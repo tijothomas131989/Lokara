@@ -1634,4 +1634,97 @@ void main() {
       );
     },
   );
+
+  test('Phase 3.8 revision history, diff, restore, scenario runner & import/export work', () {
+    final ctrl = LokaraStudioController();
+    addTearDown(ctrl.dispose);
+
+    final suite = ctrl.runLogicScenarioSuite();
+    expect(suite.totalRules, 11);
+    expect(suite.allPassed, isTrue);
+
+    final initialRevs = ctrl.listLogicRevisions();
+    expect(initialRevs.length, 1);
+
+    ctrl.addRuleConfirmed(
+      const LokaraWorldRuleItem(
+        id: 'PHYS-002',
+        heading: 'Low Gravity Mode',
+        category: 'physics',
+        ruleType: 'creative_override',
+        scope: 'scene',
+        opId: 'physics.set_gravity_y',
+        expression: '-4.0',
+        explanation: 'Low gravity override for jump shot.',
+      ),
+    );
+    expect(ctrl.rules.length, 12);
+
+    final diff = ctrl.compareLogicRevisions(
+      initialRevs.first.revisionId,
+      'active',
+    );
+    expect(diff.addedCount, 1);
+    expect(diff.changes.first.ruleId, 'PHYS-002');
+
+    expect(ctrl.restoreLogicRevision(initialRevs.first.revisionId), isTrue);
+    expect(ctrl.rules.length, 11);
+
+    final exported = ctrl.exportWorldLogicMarkdown();
+    expect(exported.ruleCount, 11);
+    expect(
+      ctrl.importWorldLogicMarkdown(
+        '## BAD-1: broken\n```yaml\nid: BAD-1\n```',
+      ),
+      isFalse,
+    );
+    expect(ctrl.rules.length, 11);
+  });
+
+  testWidgets(
+    'Phase 3.8 LogicTestingHistoryScreen runs scenarios, lists revisions & checks recovery',
+    (tester) async {
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      final themeCtrl = LokaraThemeController();
+      addTearDown(themeCtrl.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LokaraThemeFactory.buildThemeData(
+            family: themeCtrl.family,
+            mode: themeCtrl.mode,
+          ),
+          home: Scaffold(
+            body: ListenableBuilder(
+              listenable: ctrl,
+              builder: (context, _) => WorldLogicScreen(controller: ctrl),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final histBtn = find.text('Testing & History (3.8)');
+      await tester.ensureVisible(histBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(histBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Testing & History (3.8)'), findsOneWidget);
+      expect(find.textContaining('Scenario suite complete:'), findsOneWidget);
+
+      final recoverBtn = find.text('Check & Recover File');
+      await tester.scrollUntilVisible(
+        recoverBtn,
+        250,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.ensureVisible(recoverBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(recoverBtn);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Recovery status (healthy):'), findsOneWidget);
+    },
+  );
 }

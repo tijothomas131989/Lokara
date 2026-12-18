@@ -284,19 +284,21 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         lokara_analyze_rule_conflicts, lokara_begin_task, lokara_benchmark_ffi, lokara_cancel_task,
         lokara_clear_project_cache, lokara_commit_world_logic_markdown, lokara_create_project,
         lokara_create_project_with_tier, lokara_delete_project, lokara_duplicate_project,
-        lokara_evaluate_rule_tests, lokara_execute_safe_rule_op, lokara_free_string,
-        lokara_generate_rule_id, lokara_get_architecture_decisions, lokara_get_build_info,
-        lokara_get_logging_policy, lokara_get_logic_storage_status, lokara_get_master_logic_spec,
-        lokara_get_probe_mesh, lokara_get_product_spec, lokara_get_safe_execution_spec,
-        lokara_get_tech_investigations, lokara_init, lokara_inspect_project_structure,
+        lokara_evaluate_rule_tests, lokara_execute_safe_rule_op,
+        lokara_export_world_logic_markdown, lokara_free_string, lokara_generate_rule_id,
+        lokara_get_architecture_decisions, lokara_get_build_info, lokara_get_logging_policy,
+        lokara_get_logic_storage_status, lokara_get_master_logic_spec, lokara_get_probe_mesh,
+        lokara_get_product_spec, lokara_get_safe_execution_spec, lokara_get_tech_investigations,
+        lokara_init, lokara_inspect_project_structure, lokara_list_logic_revisions,
         lokara_list_projects, lokara_list_world_rules, lokara_load_ui_state,
         lokara_lookup_rule_dependencies, lokara_notify_lifecycle_event, lokara_open_project,
         lokara_ping, lokara_plan_story, lokara_poll_task_progress,
         lokara_query_world_logic_registry, lokara_read_active_world_logic_markdown,
-        lokara_rebuild_world_logic_index, lokara_recover_project, lokara_rename_project,
+        lokara_rebuild_world_logic_index, lokara_recover_project,
+        lokara_recover_world_logic_if_malformed, lokara_rename_project,
         lokara_restore_default_world_logic, lokara_rollback_world_logic_recovery,
-        lokara_run_diagnostics, lokara_save_ui_state, lokara_set_project_archived,
-        lokara_validate_world_logic_markdown,
+        lokara_run_diagnostics, lokara_run_logic_scenario_suite, lokara_save_ui_state,
+        lokara_set_project_archived, lokara_validate_world_logic_markdown,
     };
     use std::ffi::{CStr, CString};
 
@@ -497,6 +499,26 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         let bad_exec_resp = CStr::from_ptr(bad_exec_ptr).to_string_lossy().into_owned();
         lokara_free_string(bad_exec_ptr);
         assert!(bad_exec_resp.contains("\"allowed\":false"));
+
+        let sc_ptr = lokara_run_logic_scenario_suite();
+        let sc_json = CStr::from_ptr(sc_ptr).to_string_lossy().into_owned();
+        lokara_free_string(sc_ptr);
+        assert!(sc_json.contains("\"all_passed\":true"), "sc_json={sc_json}");
+
+        let lr_ptr = lokara_list_logic_revisions();
+        let lr_json = CStr::from_ptr(lr_ptr).to_string_lossy().into_owned();
+        lokara_free_string(lr_ptr);
+        assert!(lr_json.contains("\"ok\":true"));
+
+        let ex_ptr = lokara_export_world_logic_markdown();
+        let ex_json = CStr::from_ptr(ex_ptr).to_string_lossy().into_owned();
+        lokara_free_string(ex_ptr);
+        assert!(ex_json.contains("WORLD_LOGIC_ACTIVE.md"));
+
+        let rec_ptr = lokara_recover_world_logic_if_malformed();
+        let rec_json = CStr::from_ptr(rec_ptr).to_string_lossy().into_owned();
+        lokara_free_string(rec_ptr);
+        assert!(rec_json.contains("\"recovered_from\":\"healthy\""));
 
         let plan_ptr = lokara_plan_story(c_pid.as_ptr(), c_brief.as_ptr(), 4242);
         let plan_json = CStr::from_ptr(plan_ptr).to_string_lossy().into_owned();
@@ -934,6 +956,68 @@ fn phase_2_reliability_and_acceptance_tests() {
         .join("camera")
         .join("shots.json")
         .exists());
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn phase_3_8_revision_history_checksum_recovery_and_atomic_import_export_work() {
+    use lokara_adapters::FileLogicRepository;
+    use lokara_app::LogicRepository;
+
+    let dir = std::env::temp_dir().join(format!("lokara_p38_{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    let seed = include_str!("../../../assets/WORLD_LOGIC_MASTER.md");
+    let repo = FileLogicRepository::new(&dir);
+    repo.ensure_seed_initialized(seed).unwrap();
+
+    // 1. Export active seed Markdown with SHA-256 checksum
+    let exported = repo.export_active_markdown().unwrap();
+    assert_eq!(exported.rule_count, 11);
+    assert!(!exported.sha256.is_empty());
+
+    // 2. Import valid extended Markdown -> records revisions & zero orphan .tmp files
+    let extended = format!(
+        "{seed}\n## PHYS-002: Low Gravity Test\n\n```yaml\nid: PHYS-002\nheading: Low Gravity Test\ncategory: physics\nrule_type: creative_override\nscope: scene\npriority: 40\noverride_policy: allow_within_scope\nstatus: active\nversion: 1.0.0\nauthor: test\ntags: [gravity]\nvariables: []\nconditions: []\noperation:\n  op_id: physics.set_gravity_y\n  expr: \"-4.5\"\ndependencies: []\ntests: []\nexplanation: \"Low gravity scene test.\"\n```\n"
+    );
+    let st = repo.import_master_markdown(&extended, seed).unwrap();
+    assert_eq!(st.active_rule_count, 12);
+    let revs = repo.list_revisions().unwrap();
+    assert!(revs.len() >= 2);
+    let diff = repo
+        .compare_revisions(&revs.last().unwrap().revision_id, "active")
+        .unwrap();
+    assert_eq!(diff.added_count, 1);
+
+    // 3. Reject malformed import without losing active 12-rule file
+    assert!(repo
+        .import_master_markdown("## BAD-1: broken\n```yaml\nid: BAD-1\n```", seed)
+        .is_err());
+    assert_eq!(repo.export_active_markdown().unwrap().rule_count, 12);
+
+    // 4. Reject restore when revision SHA-256 is tampered
+    let target_rev = revs[0].revision_id.clone();
+    let rev_file = dir
+        .join("logic_history")
+        .join("revisions")
+        .join(format!("{target_rev}.md"));
+    fs::write(&rev_file, "tampered content").unwrap();
+    assert!(repo.restore_revision(&target_rev, seed).is_err());
+
+    // 5. Malformed active file recovery quarantines corrupt copy & restores valid .bak/revision
+    fs::write(dir.join("WORLD_LOGIC_ACTIVE.md"), "{{corrupt_markdown}}").unwrap();
+    let recovery = repo.recover_if_malformed(seed).unwrap();
+    assert!(recovery.was_corrupted);
+    assert!(recovery.quarantined_corrupt_file.is_some());
+    assert!(recovery.active_rule_count >= 11);
+
+    // 6. Zero orphan .tmp files left behind
+    let tmp_count = fs::read_dir(&dir)
+        .unwrap()
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+        .count();
+    assert_eq!(tmp_count, 0);
 
     let _ = fs::remove_dir_all(&dir);
 }

@@ -2693,3 +2693,257 @@ class LokaraSafeExecutionResult {
     );
   }
 }
+
+@immutable
+class LokaraLogicRevisionEntry {
+  const LokaraLogicRevisionEntry({
+    required this.revisionId,
+    required this.createdAtUtc,
+    required this.reason,
+    required this.ruleCount,
+    required this.sha256,
+    required this.byteSize,
+  });
+
+  final String revisionId;
+  final String createdAtUtc;
+  final String reason;
+  final int ruleCount;
+  final String sha256;
+  final int byteSize;
+
+  factory LokaraLogicRevisionEntry.fromRustJson(Map<String, dynamic> json) {
+    return LokaraLogicRevisionEntry(
+      revisionId: (json['revision_id'] as String?) ?? '',
+      createdAtUtc: (json['created_at_utc'] as String?) ?? '',
+      reason: (json['reason'] as String?) ?? '',
+      ruleCount: (json['rule_count'] as num?)?.toInt() ?? 0,
+      sha256: (json['sha256'] as String?) ?? '',
+      byteSize: (json['byte_size'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+@immutable
+class LokaraRuleRevisionChange {
+  const LokaraRuleRevisionChange({
+    required this.ruleId,
+    required this.changeKind,
+    this.oldExpression,
+    this.newExpression,
+    this.oldScope,
+    this.newScope,
+    this.oldPriority,
+    this.newPriority,
+    required this.summary,
+  });
+
+  final String ruleId;
+  final String changeKind;
+  final String? oldExpression;
+  final String? newExpression;
+  final String? oldScope;
+  final String? newScope;
+  final int? oldPriority;
+  final int? newPriority;
+  final String summary;
+
+  factory LokaraRuleRevisionChange.fromRustJson(Map<String, dynamic> json) {
+    return LokaraRuleRevisionChange(
+      ruleId: (json['rule_id'] as String?) ?? '',
+      changeKind: (json['change_kind'] as String?) ?? 'modified',
+      oldExpression: json['old_expression'] as String?,
+      newExpression: json['new_expression'] as String?,
+      oldScope: json['old_scope'] as String?,
+      newScope: json['new_scope'] as String?,
+      oldPriority: (json['old_priority'] as num?)?.toInt(),
+      newPriority: (json['new_priority'] as num?)?.toInt(),
+      summary: (json['summary'] as String?) ?? '',
+    );
+  }
+}
+
+@immutable
+class LokaraLogicRevisionDiff {
+  const LokaraLogicRevisionDiff({
+    required this.baseRevisionId,
+    required this.targetRevisionId,
+    required this.baseSha256,
+    required this.targetSha256,
+    required this.baseRuleCount,
+    required this.targetRuleCount,
+    required this.addedCount,
+    required this.removedCount,
+    required this.modifiedCount,
+    required this.changes,
+    required this.summary,
+    required this.loadedFromRustFfi,
+  });
+
+  final String baseRevisionId;
+  final String targetRevisionId;
+  final String baseSha256;
+  final String targetSha256;
+  final int baseRuleCount;
+  final int targetRuleCount;
+  final int addedCount;
+  final int removedCount;
+  final int modifiedCount;
+  final List<LokaraRuleRevisionChange> changes;
+  final String summary;
+  final bool loadedFromRustFfi;
+
+  factory LokaraLogicRevisionDiff.fromRustJson(Map<String, dynamic> json) {
+    return LokaraLogicRevisionDiff(
+      baseRevisionId: (json['base_revision_id'] as String?) ?? '',
+      targetRevisionId: (json['target_revision_id'] as String?) ?? '',
+      baseSha256: (json['base_sha256'] as String?) ?? '',
+      targetSha256: (json['target_sha256'] as String?) ?? '',
+      baseRuleCount: (json['base_rule_count'] as num?)?.toInt() ?? 0,
+      targetRuleCount: (json['target_rule_count'] as num?)?.toInt() ?? 0,
+      addedCount: (json['added_count'] as num?)?.toInt() ?? 0,
+      removedCount: (json['removed_count'] as num?)?.toInt() ?? 0,
+      modifiedCount: (json['modified_count'] as num?)?.toInt() ?? 0,
+      changes: ((json['changes'] as List<dynamic>?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(LokaraRuleRevisionChange.fromRustJson)
+          .toList(),
+      summary: (json['summary'] as String?) ?? '',
+      loadedFromRustFfi: true,
+    );
+  }
+}
+
+@immutable
+class LokaraLogicMarkdownExport {
+  const LokaraLogicMarkdownExport({
+    required this.fileName,
+    required this.markdown,
+    required this.sha256,
+    required this.ruleCount,
+    required this.byteSize,
+  });
+
+  final String fileName;
+  final String markdown;
+  final String sha256;
+  final int ruleCount;
+  final int byteSize;
+
+  factory LokaraLogicMarkdownExport.fromRustJson(Map<String, dynamic> json) {
+    return LokaraLogicMarkdownExport(
+      fileName: (json['file_name'] as String?) ?? 'WORLD_LOGIC_ACTIVE.md',
+      markdown: (json['markdown'] as String?) ?? '',
+      sha256: (json['sha256'] as String?) ?? '',
+      ruleCount: (json['rule_count'] as num?)?.toInt() ?? 0,
+      byteSize: (json['byte_size'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+@immutable
+class LokaraLogicRecoveryReport {
+  const LokaraLogicRecoveryReport({
+    required this.wasCorrupted,
+    required this.recoveredFrom,
+    this.quarantinedCorruptFile,
+    required this.activeRuleCount,
+    required this.activeSha256,
+    required this.summary,
+  });
+
+  final bool wasCorrupted;
+  final String recoveredFrom;
+  final String? quarantinedCorruptFile;
+  final int activeRuleCount;
+  final String activeSha256;
+  final String summary;
+
+  factory LokaraLogicRecoveryReport.fromRustJson(Map<String, dynamic> json) {
+    return LokaraLogicRecoveryReport(
+      wasCorrupted: (json['was_corrupted'] as bool?) ?? false,
+      recoveredFrom: (json['recovered_from'] as String?) ?? 'healthy',
+      quarantinedCorruptFile: json['quarantined_corrupt_file'] as String?,
+      activeRuleCount: (json['active_rule_count'] as num?)?.toInt() ?? 0,
+      activeSha256: (json['active_sha256'] as String?) ?? '',
+      summary: (json['summary'] as String?) ?? '',
+    );
+  }
+}
+
+@immutable
+class LokaraRuleScenarioResult {
+  const LokaraRuleScenarioResult({
+    required this.ruleId,
+    required this.scenarioName,
+    required this.passed,
+    required this.allowed,
+    this.actualValue,
+    this.expectedValue,
+    required this.elapsedUs,
+    required this.message,
+  });
+
+  final String ruleId;
+  final String scenarioName;
+  final bool passed;
+  final bool allowed;
+  final String? actualValue;
+  final String? expectedValue;
+  final int elapsedUs;
+  final String message;
+
+  factory LokaraRuleScenarioResult.fromRustJson(Map<String, dynamic> json) {
+    return LokaraRuleScenarioResult(
+      ruleId: (json['rule_id'] as String?) ?? '',
+      scenarioName: (json['scenario_name'] as String?) ?? '',
+      passed: (json['passed'] as bool?) ?? false,
+      allowed: (json['allowed'] as bool?) ?? false,
+      actualValue: json['actual_value'] as String?,
+      expectedValue: json['expected_value'] as String?,
+      elapsedUs: (json['elapsed_us'] as num?)?.toInt() ?? 0,
+      message: (json['message'] as String?) ?? '',
+    );
+  }
+}
+
+@immutable
+class LokaraRuleScenarioSuiteReport {
+  const LokaraRuleScenarioSuiteReport({
+    required this.totalRules,
+    required this.scenariosRun,
+    required this.passedCount,
+    required this.failedCount,
+    required this.allPassed,
+    required this.results,
+    required this.summary,
+    required this.loadedFromRustFfi,
+  });
+
+  final int totalRules;
+  final int scenariosRun;
+  final int passedCount;
+  final int failedCount;
+  final bool allPassed;
+  final List<LokaraRuleScenarioResult> results;
+  final String summary;
+  final bool loadedFromRustFfi;
+
+  factory LokaraRuleScenarioSuiteReport.fromRustJson(
+    Map<String, dynamic> json,
+  ) {
+    return LokaraRuleScenarioSuiteReport(
+      totalRules: (json['total_rules'] as num?)?.toInt() ?? 0,
+      scenariosRun: (json['scenarios_run'] as num?)?.toInt() ?? 0,
+      passedCount: (json['passed_count'] as num?)?.toInt() ?? 0,
+      failedCount: (json['failed_count'] as num?)?.toInt() ?? 0,
+      allPassed: (json['all_passed'] as bool?) ?? false,
+      results: ((json['results'] as List<dynamic>?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(LokaraRuleScenarioResult.fromRustJson)
+          .toList(),
+      summary: (json['summary'] as String?) ?? '',
+      loadedFromRustFfi: true,
+    );
+  }
+}

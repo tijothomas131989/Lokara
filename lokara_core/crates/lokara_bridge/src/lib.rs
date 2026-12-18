@@ -25,6 +25,10 @@ use lokara_domain::lifecycle::UiSessionState;
 use lokara_domain::logic::safe_exec::{
     SafeExecutionRequest, SafeExecutionResult, SafeExecutionSpec,
 };
+use lokara_domain::logic::testing_history::{
+    LogicMarkdownExport, LogicRecoveryReport, LogicRevisionDiff, LogicRevisionEntry,
+    RuleScenarioSuiteReport,
+};
 use lokara_domain::logic::{
     ConflictAnalysisReport, LogicMasterSpec, LogicStorageStatus, LogicValidationReport,
     RegistryIndexStatus, RuleConflict, RuleDependencyLookup, RuleEvaluationReport,
@@ -726,6 +730,68 @@ impl LokaraRuntimeFacade {
         req: &SafeExecutionRequest,
     ) -> BridgeResponse<SafeExecutionResult> {
         BridgeResponse::success(LogicUseCases::<FileLogicRepository>::execute_safe_operation(req))
+    }
+
+    pub fn run_logic_scenario_suite(&self) -> BridgeResponse<RuleScenarioSuiteReport> {
+        match self.logic.run_default_scenarios() {
+            Ok(report) => BridgeResponse::success(report),
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    pub fn list_logic_revisions(&self) -> BridgeResponse<Vec<LogicRevisionEntry>> {
+        match self.logic.list_revisions() {
+            Ok(entries) => BridgeResponse::success(entries),
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    pub fn compare_logic_revisions(
+        &self,
+        base_id: &str,
+        target_id: &str,
+    ) -> BridgeResponse<LogicRevisionDiff> {
+        match self.logic.compare_revisions(base_id, target_id) {
+            Ok(diff) => BridgeResponse::success(diff),
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    pub fn restore_logic_revision(&self, revision_id: &str) -> BridgeResponse<LogicStorageStatus> {
+        match self
+            .logic
+            .restore_revision(revision_id, WORLD_LOGIC_SEED_MD)
+        {
+            Ok(st) => BridgeResponse::success(st),
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    pub fn export_world_logic_markdown(&self) -> BridgeResponse<LogicMarkdownExport> {
+        match self.logic.export_active_markdown() {
+            Ok(exp) => BridgeResponse::success(exp),
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    pub fn import_world_logic_markdown(
+        &self,
+        raw_markdown: &str,
+    ) -> BridgeResponse<LogicStorageStatus> {
+        match self
+            .logic
+            .import_master_markdown(raw_markdown, WORLD_LOGIC_SEED_MD)
+        {
+            Ok(st) => BridgeResponse::success(st),
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    pub fn recover_world_logic_if_malformed(&self) -> BridgeResponse<LogicRecoveryReport> {
+        match self.logic.recover_if_malformed(WORLD_LOGIC_SEED_MD) {
+            Ok(rep) => BridgeResponse::success(rep),
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
     }
 
     pub fn query_world_logic_registry(

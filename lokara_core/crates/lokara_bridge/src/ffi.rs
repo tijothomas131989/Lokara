@@ -1083,6 +1083,157 @@ pub unsafe extern "C" fn lokara_execute_safe_rule_op(request_json: *const c_char
     }
 }
 
+/// Phase 3.8.2 runs the default scenario suite across every active world logic rule.
+#[no_mangle]
+pub extern "C" fn lokara_run_logic_scenario_suite() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.run_logic_scenario_suite())
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_run_logic_scenario_suite"),
+    }
+}
+
+/// Phase 3.8.4 lists persisted `WORLD_LOGIC_ACTIVE.md` revision snapshots newest-first.
+#[no_mangle]
+pub extern "C" fn lokara_list_logic_revisions() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.list_logic_revisions())
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_list_logic_revisions"),
+    }
+}
+
+/// Phase 3.8.5 structurally diffs two persisted revision IDs (or `"active"`).
+///
+/// # Safety
+/// `base_id` and `target_id` must be valid, null-terminated UTF-8 strings.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_compare_logic_revisions(
+    base_id: *const c_char,
+    target_id: *const c_char,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let b = read_c_str(base_id)?;
+        let t = read_c_str(target_id)?;
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.compare_logic_revisions(&b, &t))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_compare_logic_revisions"),
+    }
+}
+
+/// Phase 3.8.6 validates SHA-256 checksum & restores a persisted revision snapshot.
+///
+/// # Safety
+/// `revision_id` must be a valid, null-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_restore_logic_revision(revision_id: *const c_char) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let id = read_c_str(revision_id)?;
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.restore_logic_revision(&id))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_restore_logic_revision"),
+    }
+}
+
+/// Phase 3.8.7 exports the active validated `WORLD_LOGIC_ACTIVE.md` with SHA-256 checksum.
+#[no_mangle]
+pub extern "C" fn lokara_export_world_logic_markdown() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.export_world_logic_markdown())
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_export_world_logic_markdown"),
+    }
+}
+
+/// Phase 3.8.7 validates & atomically imports master Markdown without losing the active copy on failure.
+///
+/// # Safety
+/// `markdown` must be a valid, null-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_import_world_logic_markdown(
+    markdown: *const c_char,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let md = read_c_str(markdown)?;
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.import_world_logic_markdown(&md))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_import_world_logic_markdown"),
+    }
+}
+
+/// Phase 3.8.8 detects malformed active Markdown and recovers from `.bak`, revision history, or seed.
+#[no_mangle]
+pub extern "C" fn lokara_recover_world_logic_if_malformed() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.recover_world_logic_if_malformed())
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_recover_world_logic_if_malformed"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety

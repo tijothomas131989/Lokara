@@ -4,6 +4,7 @@
 //! Security boundary: NO arbitrary shell, filesystem, or native code execution.
 
 pub mod safe_exec;
+pub mod testing_history;
 
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
