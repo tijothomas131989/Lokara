@@ -122,29 +122,42 @@ class LokaraStudioController extends ChangeNotifier {
     if (_runtimeInitialized) return;
     _runtimeInitialized = true;
 
+    final bridge = LokaraNativeBridge.instance;
+    if (!bridge.isNativeLoaded || kIsWeb) {
+      _nativeConnected = false;
+      _nativePingBanner =
+          'Pure Dart/Web UI host (native liblokara_bridge.so not attached).';
+      notifyListeners();
+      return;
+    }
+
     String dataDir = '';
-    if (!kIsWeb) {
-      final env = await LokaraPlatformChannels.getRuntimeEnv();
+    try {
+      final env = await LokaraPlatformChannels.getRuntimeEnv().timeout(
+        const Duration(milliseconds: 250),
+        onTimeout: () => null,
+      );
       if (env != null && env.appDataDir.isNotEmpty) {
         dataDir = env.appDataDir;
         _deviceTotalRamMb = env.totalRamMb;
         _deviceAvailRamMb = env.availRamMb;
-      } else {
-        try {
-          dataDir = '${Directory.systemTemp.path}/lokara_runtime';
-        } catch (_) {
-          dataDir = '';
-        }
+      }
+    } catch (_) {
+      // Fallback handled below when channel is unavailable on host desktop
+    }
+    if (dataDir.isEmpty) {
+      try {
+        dataDir = '${Directory.systemTemp.path}/lokara_runtime';
+      } catch (_) {
+        dataDir = '';
       }
     }
     _runtimeDataDir = dataDir;
 
-    final bridge = LokaraNativeBridge.instance;
-    if (!bridge.isNativeLoaded || dataDir.isEmpty) {
+    if (dataDir.isEmpty) {
       _nativeConnected = false;
-      _nativePingBanner = bridge.isNativeLoaded
-          ? 'Native library loaded; waiting for writable app storage path.'
-          : 'Pure Dart/Web UI host (native liblokara_bridge.so not attached).';
+      _nativePingBanner =
+          'Native library loaded; waiting for writable app storage path.';
       notifyListeners();
       return;
     }
@@ -309,9 +322,8 @@ class LokaraStudioController extends ChangeNotifier {
 
     if (!_runtimeInitialized) {
       await initializeRuntime();
-    } else {
-      await Future<void>.delayed(const Duration(milliseconds: 50));
     }
+    await Future<void>.delayed(const Duration(milliseconds: 50));
 
     final bridge = LokaraNativeBridge.instance;
     final nowUtc = DateTime.now().toUtc().toIso8601String();
