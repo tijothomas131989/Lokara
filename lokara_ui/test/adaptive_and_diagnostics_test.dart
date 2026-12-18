@@ -563,7 +563,7 @@ void main() {
     ctrl.openProject('bad_proj');
     expect(ctrl.structuredError?.code, 'ERR_UNSUPPORTED_PROJECT_VERSION');
 
-    final damaged = const LokaraProjectSummary(
+    const damaged = LokaraProjectSummary(
       projectId: 'corrupt_proj',
       title: 'corrupt_proj',
       description: 'Corrupted manifest',
@@ -623,7 +623,7 @@ void main() {
           home: Scaffold(
             body: ListenableBuilder(
               listenable: ctrl,
-              builder: (_, _) => ProjectsHomeScreen(
+              builder: (context, _) => ProjectsHomeScreen(
                 controller: ctrl,
                 onOpenEditor: () {},
                 onOpenCreate: () {},
