@@ -790,3 +790,100 @@ fn phase_3_6_id_generator_rule_evaluator_and_merge_helpers_work() {
     assert!(merged.conditions.len() > base.conditions.len());
     assert_eq!(merged.operation.expr, "terrain.slope_deg <= 32.0");
 }
+
+#[test]
+fn phase_3_7_safe_execution_model_enforces_limits_units_security_and_classification() {
+    use lokara_domain::logic::safe_exec::{
+        allowlisted_operations, classify_rule_request, convert_unit, evaluate_ast_budgeted,
+        execute_allowlisted_operation, inspect_expression_security, safe_execution_spec,
+        ExecutionLimits, RuleRequestKind, SafeExecError, SafeExecutionRequest,
+    };
+
+    // 1. All 11 allowlisted operations bind to reviewed Rust functions
+    let ops = allowlisted_operations();
+    assert_eq!(ops.len(), 11);
+    assert!(ops.iter().all(|o| o
+        .rust_binding
+        .starts_with("lokara_domain::logic::safe_exec::exec_")));
+    let spec = safe_execution_spec();
+    assert_eq!(spec.limits.max_ast_depth, 64);
+    assert!(spec.forbidden_capabilities.len() >= 5);
+
+    // 2. Dimensional unit conversion works and rejects incompatible units
+    assert!((convert_unit(1000.0, "mm", "m").unwrap() - 1.0).abs() < 1e-6);
+    assert!((convert_unit(std::f64::consts::PI, "rad", "deg").unwrap() - 180.0).abs() < 1e-4);
+    assert!((convert_unit(36.0, "km/h", "m/s").unwrap() - 10.0).abs() < 1e-6);
+    assert!(matches!(
+        convert_unit(10.0, "mm", "deg"),
+        Err(SafeExecError::IncompatibleUnits { .. })
+    ));
+
+    // 3. Forbidden shell, filesystem, network, and native-code tokens are blocked
+    for bad in [
+        "system(\"ls\")",
+        "std::fs::read_to_string(\"a\")",
+        "dlopen(\"evil.so\")",
+        "1 + 1; drop",
+        "https://example.com",
+    ] {
+        assert!(
+            matches!(
+                inspect_expression_security(bad),
+                Err(SafeExecError::ForbiddenExecutionToken { .. })
+            ),
+            "expected security block for {bad}"
+        );
+    }
+
+    // 4. Configuration rule vs new algorithm request classification
+    let cfg = classify_rule_request("physics.set_gravity_y", "-9.80665", "Earth gravity");
+    assert_eq!(cfg.kind, RuleRequestKind::ConfigurationRule);
+    let algo = classify_rule_request(
+        "custom.raytrace_solver",
+        "for x in 0..10 { raytrace }",
+        "New shader plugin",
+    );
+    assert_eq!(algo.kind, RuleRequestKind::NewAlgorithmRequest);
+    assert!(!algo.matched_triggers.is_empty());
+
+    // 5. Execution succeeds with automatic rad -> deg unit conversion
+    let req_ok = SafeExecutionRequest {
+        op_id: "terrain.clamp_slope".into(),
+        expr: "min(terrain.slope_deg, 72.0)".into(),
+        explanation: "Clamp mountain ridge slope".into(),
+        inputs: HashMap::from([(
+            "terrain.slope_deg".into(),
+            serde_json::json!(std::f64::consts::FRAC_PI_2),
+        )]),
+        input_units: HashMap::from([("terrain.slope_deg".into(), "rad".into())]),
+    };
+    let res_ok = execute_allowlisted_operation(&req_ok, &ExecutionLimits::default_mobile());
+    assert!(res_ok.allowed);
+    assert_eq!(res_ok.output_unit.as_deref(), Some("deg"));
+    assert_eq!(res_ok.output_value, Some(serde_json::json!(72.0)));
+    assert!(!res_ok.unit_conversions_applied.is_empty());
+
+    // 6. Type mismatch is rejected cleanly
+    let req_bad_type = SafeExecutionRequest {
+        op_id: "terrain.clamp_slope".into(),
+        expr: "terrain.slope_deg".into(),
+        explanation: "Bad bool input".into(),
+        inputs: HashMap::from([("terrain.slope_deg".into(), serde_json::json!(true))]),
+        input_units: HashMap::new(),
+    };
+    let res_bad_type =
+        execute_allowlisted_operation(&req_bad_type, &ExecutionLimits::default_mobile());
+    assert!(!res_bad_type.allowed);
+    assert!(res_bad_type.error.unwrap().contains("type mismatch"));
+
+    // 7. Step budget limit triggers deterministically
+    let ast = ExprNode::parse("1 + 2 + 3 + 4").unwrap();
+    let tight = ExecutionLimits {
+        max_steps: 2,
+        ..ExecutionLimits::default_mobile()
+    };
+    assert!(matches!(
+        evaluate_ast_budgeted(&ast, &HashMap::new(), &tight),
+        Err(SafeExecError::StepBudgetExceeded { .. })
+    ));
+}

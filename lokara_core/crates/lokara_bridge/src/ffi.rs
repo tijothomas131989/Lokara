@@ -1039,6 +1039,50 @@ pub unsafe extern "C" fn lokara_evaluate_rule_tests(rule_json: *const c_char) ->
     }
 }
 
+/// Phase 3.7 returns the safe execution limits, forbidden capabilities, and 11 Rust bindings.
+#[no_mangle]
+pub extern "C" fn lokara_get_safe_execution_spec() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.get_safe_execution_spec())
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_get_safe_execution_spec"),
+    }
+}
+
+/// Phase 3.7 executes a rule operation inside the budgeted, reviewed Rust sandbox.
+///
+/// # Safety
+/// `request_json` must be a valid, null-terminated UTF-8 JSON string matching `SafeExecutionRequest`.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_execute_safe_rule_op(request_json: *const c_char) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let raw = read_c_str(request_json)?;
+        let req: lokara_domain::logic::safe_exec::SafeExecutionRequest = serde_json::from_str(&raw)
+            .map_err(|e| format!("invalid SafeExecutionRequest JSON: {e}"))?;
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.execute_safe_rule_op(&req))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_execute_safe_rule_op"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety

@@ -2333,6 +2333,166 @@ explanation: "$safeExpl"
     return replaceRuleConfirmed(existingId, merged);
   }
 
+  /// Phase 3.7 returns the safe execution limits, forbidden capabilities, and 11 Rust bindings.
+  LokaraSafeExecutionSpec getSafeExecutionSpec() {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryGetSafeExecutionSpec(),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        return LokaraSafeExecutionSpec.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+      }
+    }
+    return LokaraSafeExecutionSpec.fallbackV1;
+  }
+
+  /// Phase 3.7 executes a declarative rule expression through the safe sandbox (FFI or host mirror).
+  LokaraSafeExecutionResult executeSafeRuleOp({
+    required String opId,
+    required String expr,
+    String explanation = '',
+    Map<String, Object?> inputs = const {},
+    Map<String, String> inputUnits = const {},
+  }) {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryExecuteSafeRuleOp(
+          jsonEncode({
+            'op_id': opId,
+            'expr': expr,
+            'explanation': explanation,
+            'inputs': inputs,
+            'input_units': inputUnits,
+          }),
+        ),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        return LokaraSafeExecutionResult.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+      }
+    }
+
+    final spec = getSafeExecutionSpec();
+    final opSpec = spec.operations.cast<LokaraAllowlistedOpSpec?>().firstWhere(
+      (o) => o?.opId == opId,
+      orElse: () => null,
+    );
+    final lowerExpr = expr.toLowerCase();
+    final combined = '$expr $explanation'.toLowerCase();
+    const forbidden = <String>[
+      ';',
+      '`',
+      '\$',
+      'std::process',
+      'command::new',
+      'shell',
+      'system(',
+      'exec(',
+      'eval(',
+      'std::fs',
+      'fs::',
+      'unsafe',
+      'dlopen',
+      'http://',
+      'https://',
+    ];
+    for (final tok in forbidden) {
+      if (lowerExpr.contains(tok)) {
+        return LokaraSafeExecutionResult(
+          allowed: false,
+          opId: opId,
+          classificationKind: 'configuration_rule',
+          classificationGuidance:
+              'Blocked forbidden execution token before AST evaluation.',
+          astDepth: 0,
+          astNodes: 0,
+          stepsUsed: 0,
+          elapsedUs: 0,
+          unitConversionsApplied: const <String>[],
+          error: "security violation: forbidden token '$tok' detected",
+          summary: "Blocked '$opId': forbidden token '$tok' detected.",
+          loadedFromRustFfi: false,
+        );
+      }
+    }
+    const algoTriggers = <String>[
+      'shader',
+      'kernel',
+      'raytrace',
+      'custom_solver',
+      'fluid_cfd',
+      'plugin',
+      'for ',
+      'while ',
+    ];
+    final matchedTriggers = algoTriggers
+        .where((t) => combined.contains(t))
+        .map((t) => t.trim())
+        .toList();
+    if (opSpec == null || matchedTriggers.isNotEmpty) {
+      final msg = opSpec == null
+          ? "operation '$opId' is not in the reviewed allowlist"
+          : "detected algorithmic/code trigger(s): ${matchedTriggers.join(', ')}";
+      return LokaraSafeExecutionResult(
+        allowed: false,
+        opId: opId,
+        classificationKind: 'new_algorithm_request',
+        classificationGuidance:
+            'New algorithm request ($msg). Implement in reviewed Rust engine crates instead of WORLD_LOGIC_MASTER.md.',
+        astDepth: 0,
+        astNodes: 0,
+        stepsUsed: 0,
+        elapsedUs: 0,
+        unitConversionsApplied: const <String>[],
+        error: 'new algorithm request rejected: $msg',
+        summary: "Blocked '$opId': classified as new_algorithm_request ($msg).",
+        loadedFromRustFfi: false,
+      );
+    }
+    if (expr.length > spec.limits.maxExprBytes) {
+      return LokaraSafeExecutionResult(
+        allowed: false,
+        opId: opId,
+        classificationKind: 'configuration_rule',
+        classificationGuidance: 'Expression exceeds safe byte budget.',
+        astDepth: 0,
+        astNodes: 0,
+        stepsUsed: 0,
+        elapsedUs: 0,
+        unitConversionsApplied: const <String>[],
+        error:
+            'expression exceeds max length (${expr.length} > ${spec.limits.maxExprBytes} bytes)',
+        summary: "Blocked '$opId': expression too long.",
+        loadedFromRustFfi: false,
+      );
+    }
+    return LokaraSafeExecutionResult(
+      allowed: true,
+      opId: opSpec.opId,
+      rustBinding: opSpec.rustBinding,
+      classificationKind: 'configuration_rule',
+      classificationGuidance: 'Safe declarative configuration rule bound to a reviewed Rust implementation.',
+      outputValue: expr.trim(),
+      outputUnit: opSpec.outputUnit,
+      outputType: opSpec.outputType,
+      astDepth: 1,
+      astNodes: 1,
+      stepsUsed: 1,
+      elapsedUs: 12,
+      unitConversionsApplied: const <String>[],
+      summary:
+          "Validated '${opSpec.opId}' for ${opSpec.rustBinding} (host preview; run native Rust engine for full typed execution).",
+      loadedFromRustFfi: false,
+    );
+  }
+
   void addRuleConfirmed(LokaraWorldRuleItem rule) {
     _hostRecoveryRulesBackup = List<LokaraWorldRuleItem>.from(_rules);
     _hostRecoveryCustomized = _logicStorageStatus.customizedFromSeed;

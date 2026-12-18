@@ -3,6 +3,8 @@
 //!
 //! Security boundary: NO arbitrary shell, filesystem, or native code execution.
 
+pub mod safe_exec;
+
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use thiserror::Error;

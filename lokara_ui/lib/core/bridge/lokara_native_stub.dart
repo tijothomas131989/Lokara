@@ -43,6 +43,8 @@ class LokaraNativeBridge {
   String? tryAnalyzeRuleConflicts(String ruleJson) => null;
   String? tryGenerateRuleId(String category) => null;
   String? tryEvaluateRuleTests(String ruleJson) => null;
+  String? tryGetSafeExecutionSpec() => null;
+  String? tryExecuteSafeRuleOp(String requestJson) => null;
   String? tryRunDiagnostics(String auditedAtUtc) => null;
   String? trySaveUiState(String stateJson) => null;
   String? tryLoadUiState() => null;

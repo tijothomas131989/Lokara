@@ -244,6 +244,14 @@ class LokaraNativeBridge {
           .lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
             'lokara_evaluate_rule_tests',
           );
+      _getSafeExecSpec = _lib!
+          .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+            'lokara_get_safe_execution_spec',
+          );
+      _execSafeRuleOp = _lib!
+          .lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
+            'lokara_execute_safe_rule_op',
+          );
       _diag = _lib!.lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
         'lokara_run_diagnostics',
       );
@@ -344,6 +352,8 @@ class LokaraNativeBridge {
   _LokaraOneStrDart? _analyzeConflicts;
   _LokaraOneStrDart? _generateRuleId;
   _LokaraOneStrDart? _evaluateRuleTests;
+  _LokaraNoArgDart? _getSafeExecSpec;
+  _LokaraOneStrDart? _execSafeRuleOp;
   _LokaraOneStrDart? _diag;
   _LokaraOneStrDart? _saveUiState;
   _LokaraNoArgDart? _loadUiState;
@@ -618,6 +628,23 @@ class LokaraNativeBridge {
     final fn = _evaluateRuleTests;
     if (fn == null) return null;
     final ptr = _allocUtf8(ruleJson);
+    try {
+      return _consumeUtf8(fn(ptr));
+    } finally {
+      _freeAlloc(ptr);
+    }
+  }
+
+  String? tryGetSafeExecutionSpec() {
+    final fn = _getSafeExecSpec;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryExecuteSafeRuleOp(String requestJson) {
+    final fn = _execSafeRuleOp;
+    if (fn == null) return null;
+    final ptr = _allocUtf8(requestJson);
     try {
       return _consumeUtf8(fn(ptr));
     } finally {

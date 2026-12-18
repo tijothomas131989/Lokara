@@ -284,13 +284,14 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         lokara_analyze_rule_conflicts, lokara_begin_task, lokara_benchmark_ffi, lokara_cancel_task,
         lokara_clear_project_cache, lokara_commit_world_logic_markdown, lokara_create_project,
         lokara_create_project_with_tier, lokara_delete_project, lokara_duplicate_project,
-        lokara_evaluate_rule_tests, lokara_free_string, lokara_generate_rule_id,
-        lokara_get_architecture_decisions, lokara_get_build_info, lokara_get_logging_policy,
-        lokara_get_logic_storage_status, lokara_get_master_logic_spec, lokara_get_probe_mesh,
-        lokara_get_product_spec, lokara_get_tech_investigations, lokara_init,
-        lokara_inspect_project_structure, lokara_list_projects, lokara_list_world_rules,
-        lokara_load_ui_state, lokara_lookup_rule_dependencies, lokara_notify_lifecycle_event,
-        lokara_open_project, lokara_ping, lokara_plan_story, lokara_poll_task_progress,
+        lokara_evaluate_rule_tests, lokara_execute_safe_rule_op, lokara_free_string,
+        lokara_generate_rule_id, lokara_get_architecture_decisions, lokara_get_build_info,
+        lokara_get_logging_policy, lokara_get_logic_storage_status, lokara_get_master_logic_spec,
+        lokara_get_probe_mesh, lokara_get_product_spec, lokara_get_safe_execution_spec,
+        lokara_get_tech_investigations, lokara_init, lokara_inspect_project_structure,
+        lokara_list_projects, lokara_list_world_rules, lokara_load_ui_state,
+        lokara_lookup_rule_dependencies, lokara_notify_lifecycle_event, lokara_open_project,
+        lokara_ping, lokara_plan_story, lokara_poll_task_progress,
         lokara_query_world_logic_registry, lokara_read_active_world_logic_markdown,
         lokara_rebuild_world_logic_index, lokara_recover_project, lokara_rename_project,
         lokara_restore_default_world_logic, lokara_rollback_world_logic_recovery,
@@ -463,6 +464,39 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         lokara_free_string(eval_ptr);
         assert!(eval_resp.contains("\"valid_schema\":true"));
         assert!(eval_resp.contains("\"expression_parsed\":true"));
+
+        let safe_spec_ptr = lokara_get_safe_execution_spec();
+        let safe_spec_resp = CStr::from_ptr(safe_spec_ptr).to_string_lossy().into_owned();
+        lokara_free_string(safe_spec_ptr);
+        assert!(safe_spec_resp.contains("lokara_domain::logic::safe_exec::exec_set_gravity_y"));
+        assert!(safe_spec_resp.contains("max_steps"));
+
+        let safe_req = r#"{
+          "op_id": "physics.set_gravity_y",
+          "expr": "-9.80665",
+          "explanation": "Earth gravity",
+          "inputs": {},
+          "input_units": {}
+        }"#;
+        let c_safe_req = CString::new(safe_req).unwrap();
+        let safe_exec_ptr = lokara_execute_safe_rule_op(c_safe_req.as_ptr());
+        let safe_exec_resp = CStr::from_ptr(safe_exec_ptr).to_string_lossy().into_owned();
+        lokara_free_string(safe_exec_ptr);
+        assert!(safe_exec_resp.contains("\"allowed\":true"));
+        assert!(safe_exec_resp.contains("-9.80665"));
+
+        let bad_req = r#"{
+          "op_id": "physics.set_gravity_y",
+          "expr": "system(\"id\")",
+          "explanation": "Exploit attempt",
+          "inputs": {},
+          "input_units": {}
+        }"#;
+        let c_bad_req = CString::new(bad_req).unwrap();
+        let bad_exec_ptr = lokara_execute_safe_rule_op(c_bad_req.as_ptr());
+        let bad_exec_resp = CStr::from_ptr(bad_exec_ptr).to_string_lossy().into_owned();
+        lokara_free_string(bad_exec_ptr);
+        assert!(bad_exec_resp.contains("\"allowed\":false"));
 
         let plan_ptr = lokara_plan_story(c_pid.as_ptr(), c_brief.as_ptr(), 4242);
         let plan_json = CStr::from_ptr(plan_ptr).to_string_lossy().into_owned();

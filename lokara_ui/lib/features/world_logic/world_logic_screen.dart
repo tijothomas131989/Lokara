@@ -9,6 +9,7 @@ import '../../core/design_system/widgets/lokara_cards.dart';
 import '../../core/design_system/widgets/lokara_feedback.dart';
 import 'markdown_editor_screen.dart';
 import 'rule_detail_screen.dart';
+import 'safe_execution_sheet.dart';
 
 class WorldLogicScreen extends StatefulWidget {
   const WorldLogicScreen({super.key, required this.controller});
@@ -56,6 +57,14 @@ class _WorldLogicScreenState extends State<WorldLogicScreen> {
       MaterialPageRoute<void>(
         builder: (_) =>
             WorldLogicMarkdownEditorScreen(controller: widget.controller),
+      ),
+    );
+  }
+
+  void _openSafeExecutionScreen() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => SafeExecutionScreen(controller: widget.controller),
       ),
     );
   }
@@ -454,6 +463,11 @@ class _WorldLogicScreenState extends State<WorldLogicScreen> {
                         onPressed: _openTaskRetrievalDialog,
                         icon: const Icon(Icons.hub_outlined),
                         label: const Text('Task Retrieval (3.4)'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _openSafeExecutionScreen,
+                        icon: const Icon(Icons.shield_outlined),
+                        label: const Text('Safe Execution (3.7)'),
                       ),
                       OutlinedButton.icon(
                         onPressed: () {

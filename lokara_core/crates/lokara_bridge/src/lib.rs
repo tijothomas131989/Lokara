@@ -22,6 +22,9 @@ use lokara_domain::diagnostics_model::{DiagnosticsSnapshot, SubsystemGroup};
 use lokara_domain::director_contract::ProductionPlan;
 use lokara_domain::geometry::generate_cube;
 use lokara_domain::lifecycle::UiSessionState;
+use lokara_domain::logic::safe_exec::{
+    SafeExecutionRequest, SafeExecutionResult, SafeExecutionSpec,
+};
 use lokara_domain::logic::{
     ConflictAnalysisReport, LogicMasterSpec, LogicStorageStatus, LogicValidationReport,
     RegistryIndexStatus, RuleConflict, RuleDependencyLookup, RuleEvaluationReport,
@@ -712,6 +715,17 @@ impl LokaraRuntimeFacade {
             Ok(report) => BridgeResponse::success(report),
             Err(e) => BridgeResponse::from_app_error(e),
         }
+    }
+
+    pub fn get_safe_execution_spec(&self) -> BridgeResponse<SafeExecutionSpec> {
+        BridgeResponse::success(LogicUseCases::<FileLogicRepository>::safe_execution_spec())
+    }
+
+    pub fn execute_safe_rule_op(
+        &self,
+        req: &SafeExecutionRequest,
+    ) -> BridgeResponse<SafeExecutionResult> {
+        BridgeResponse::success(LogicUseCases::<FileLogicRepository>::execute_safe_operation(req))
     }
 
     pub fn query_world_logic_registry(

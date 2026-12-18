@@ -1516,4 +1516,116 @@ void main() {
       expect(find.textContaining('Schema validation passed'), findsOneWidget);
     },
   );
+
+  test('Phase 3.7 SafeExecutionSpec & sandbox enforce allowlist, security blocks & algorithm classification', () {
+    final spec = LokaraSafeExecutionSpec.fromRustJson({
+      'limits': {
+        'max_ast_depth': 64,
+        'max_ast_nodes': 256,
+        'max_steps': 512,
+        'max_expr_bytes': 512,
+        'max_vars': 64,
+        'max_duration_us': 2000,
+      },
+      'forbidden_capabilities': <String>['shell / subprocess execution'],
+      'supported_unit_conversions': <String>['mm <-> cm <-> m'],
+      'operations': <Map<String, dynamic>>[
+        {
+          'op_id': 'physics.set_gravity_y',
+          'rust_binding': 'lokara_domain::logic::safe_exec::exec_set_gravity_y',
+          'category': 'physics',
+          'description': 'Sets vertical gravity.',
+          'output': {
+            'name': 'gravity_y',
+            'value_type': 'float',
+            'unit': 'm/s^2',
+          },
+          'unit_conversion_note': 'SI m/s^2',
+          'is_configuration_only': true,
+        },
+      ],
+    });
+    expect(spec.loadedFromRustFfi, isTrue);
+    expect(spec.limits.maxSteps, 512);
+    expect(spec.operations.length, 1);
+
+    final ctrl = LokaraStudioController();
+    addTearDown(ctrl.dispose);
+
+    final ok = ctrl.executeSafeRuleOp(
+      opId: 'physics.set_gravity_y',
+      expr: '-9.80665',
+      explanation: 'Earth gravity.',
+    );
+    expect(ok.allowed, isTrue);
+    expect(ok.classificationKind, 'configuration_rule');
+
+    final blocked = ctrl.executeSafeRuleOp(
+      opId: 'physics.set_gravity_y',
+      expr: 'system("rm -rf /")',
+      explanation: 'Shell test.',
+    );
+    expect(blocked.allowed, isFalse);
+    expect(blocked.error, contains('forbidden token'));
+
+    final algo = ctrl.executeSafeRuleOp(
+      opId: 'custom.fluid_solver',
+      expr: 'for x in 0..10 { raytrace }',
+      explanation: 'New custom solver plugin.',
+    );
+    expect(algo.allowed, isFalse);
+    expect(algo.classificationKind, 'new_algorithm_request');
+  });
+
+  testWidgets(
+    'Phase 3.7 SafeExecutionScreen displays limits, bindings & blocks shell/algorithm requests',
+    (tester) async {
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      final themeCtrl = LokaraThemeController();
+      addTearDown(themeCtrl.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LokaraThemeFactory.buildThemeData(
+            family: themeCtrl.family,
+            mode: themeCtrl.mode,
+          ),
+          home: Scaffold(
+            body: ListenableBuilder(
+              listenable: ctrl,
+              builder: (context, _) => WorldLogicScreen(controller: ctrl),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final safeBtn = find.text('Safe Execution (3.7)');
+      await tester.ensureVisible(safeBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(safeBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Safe Execution Model (3.7)'), findsOneWidget);
+      expect(
+        find.textContaining('ALLOWED • configuration_rule'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Test Shell Block'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('BLOCKED • configuration_rule'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Test Algorithm Request'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('BLOCKED • new_algorithm_request'),
+        findsOneWidget,
+      );
+    },
+  );
 }

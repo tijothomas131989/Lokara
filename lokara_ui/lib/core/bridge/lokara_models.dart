@@ -2384,3 +2384,312 @@ class LokaraRuleEvaluationReport {
     );
   }
 }
+
+@immutable
+class LokaraExecutionLimits {
+  const LokaraExecutionLimits({
+    required this.maxAstDepth,
+    required this.maxAstNodes,
+    required this.maxSteps,
+    required this.maxExprBytes,
+    required this.maxVars,
+    required this.maxDurationUs,
+  });
+
+  final int maxAstDepth;
+  final int maxAstNodes;
+  final int maxSteps;
+  final int maxExprBytes;
+  final int maxVars;
+  final int maxDurationUs;
+
+  factory LokaraExecutionLimits.fromRustJson(Map<String, dynamic> json) {
+    return LokaraExecutionLimits(
+      maxAstDepth: (json['max_ast_depth'] as num?)?.toInt() ?? 64,
+      maxAstNodes: (json['max_ast_nodes'] as num?)?.toInt() ?? 256,
+      maxSteps: (json['max_steps'] as num?)?.toInt() ?? 512,
+      maxExprBytes: (json['max_expr_bytes'] as num?)?.toInt() ?? 512,
+      maxVars: (json['max_vars'] as num?)?.toInt() ?? 64,
+      maxDurationUs: (json['max_duration_us'] as num?)?.toInt() ?? 2000,
+    );
+  }
+
+  static const LokaraExecutionLimits mobileDefault = LokaraExecutionLimits(
+    maxAstDepth: 64,
+    maxAstNodes: 256,
+    maxSteps: 512,
+    maxExprBytes: 512,
+    maxVars: 64,
+    maxDurationUs: 2000,
+  );
+}
+
+@immutable
+class LokaraAllowlistedOpSpec {
+  const LokaraAllowlistedOpSpec({
+    required this.opId,
+    required this.rustBinding,
+    required this.category,
+    required this.description,
+    required this.outputType,
+    required this.outputUnit,
+    required this.unitConversionNote,
+    required this.isConfigurationOnly,
+  });
+
+  final String opId;
+  final String rustBinding;
+  final String category;
+  final String description;
+  final String outputType;
+  final String outputUnit;
+  final String unitConversionNote;
+  final bool isConfigurationOnly;
+
+  factory LokaraAllowlistedOpSpec.fromRustJson(Map<String, dynamic> json) {
+    final output = (json['output'] as Map<String, dynamic>?) ?? const {};
+    return LokaraAllowlistedOpSpec(
+      opId: (json['op_id'] as String?) ?? '',
+      rustBinding: (json['rust_binding'] as String?) ?? '',
+      category: (json['category'] as String?) ?? '',
+      description: (json['description'] as String?) ?? '',
+      outputType: (output['value_type'] as String?) ?? 'float',
+      outputUnit: (output['unit'] as String?) ?? 'ratio',
+      unitConversionNote: (json['unit_conversion_note'] as String?) ?? '',
+      isConfigurationOnly: (json['is_configuration_only'] as bool?) ?? true,
+    );
+  }
+}
+
+@immutable
+class LokaraSafeExecutionSpec {
+  const LokaraSafeExecutionSpec({
+    required this.limits,
+    required this.forbiddenCapabilities,
+    required this.supportedUnitConversions,
+    required this.operations,
+    required this.loadedFromRustFfi,
+  });
+
+  final LokaraExecutionLimits limits;
+  final List<String> forbiddenCapabilities;
+  final List<String> supportedUnitConversions;
+  final List<LokaraAllowlistedOpSpec> operations;
+  final bool loadedFromRustFfi;
+
+  factory LokaraSafeExecutionSpec.fromRustJson(Map<String, dynamic> json) {
+    final lim = (json['limits'] as Map<String, dynamic>?) ?? const {};
+    return LokaraSafeExecutionSpec(
+      limits: LokaraExecutionLimits.fromRustJson(lim),
+      forbiddenCapabilities:
+          ((json['forbidden_capabilities'] as List<dynamic>?) ?? const [])
+              .map((e) => e.toString())
+              .toList(),
+      supportedUnitConversions:
+          ((json['supported_unit_conversions'] as List<dynamic>?) ?? const [])
+              .map((e) => e.toString())
+              .toList(),
+      operations: ((json['operations'] as List<dynamic>?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(LokaraAllowlistedOpSpec.fromRustJson)
+          .toList(),
+      loadedFromRustFfi: true,
+    );
+  }
+
+  static const LokaraSafeExecutionSpec fallbackV1 = LokaraSafeExecutionSpec(
+    limits: LokaraExecutionLimits.mobileDefault,
+    forbiddenCapabilities: <String>[
+      'shell / subprocess execution',
+      'arbitrary filesystem read/write',
+      'network / HTTP / socket calls',
+      'dynamic native code / dlopen / FFI plugins',
+      'unsafe memory pointers & transmutes',
+    ],
+    supportedUnitConversions: <String>[
+      'mm <-> cm <-> m',
+      'deg <-> rad',
+      'm/s <-> km/h',
+    ],
+    operations: <LokaraAllowlistedOpSpec>[
+      LokaraAllowlistedOpSpec(
+        opId: 'physics.set_gravity_y',
+        rustBinding: 'lokara_domain::logic::safe_exec::exec_set_gravity_y',
+        category: 'physics',
+        description: 'Sets world vertical gravitational acceleration along -Y.',
+        outputType: 'float',
+        outputUnit: 'm/s^2',
+        unitConversionNote: 'Canonical SI m/s^2.',
+        isConfigurationOnly: true,
+      ),
+      LokaraAllowlistedOpSpec(
+        opId: 'scatter.allow_vegetation',
+        rustBinding: 'lokara_domain::logic::safe_exec::exec_allow_vegetation',
+        category: 'vegetation',
+        description: 'Gates vegetation placement against terrain slope.',
+        outputType: 'bool',
+        outputUnit: 'bool',
+        unitConversionNote: 'Accepts deg or rad (auto-converted to deg).',
+        isConfigurationOnly: true,
+      ),
+      LokaraAllowlistedOpSpec(
+        opId: 'terrain.clamp_slope',
+        rustBinding: 'lokara_domain::logic::safe_exec::exec_clamp_slope',
+        category: 'terrain',
+        description: 'Clamps ridge slopes to prevent UV stretching.',
+        outputType: 'float',
+        outputUnit: 'deg',
+        unitConversionNote: 'Accepts deg or rad (auto-converted to deg).',
+        isConfigurationOnly: true,
+      ),
+      LokaraAllowlistedOpSpec(
+        opId: 'water.validate_downhill',
+        rustBinding: 'lokara_domain::logic::safe_exec::exec_validate_downhill',
+        category: 'water',
+        description: 'Checks that river start elevation exceeds end elevation.',
+        outputType: 'bool',
+        outputUnit: 'bool',
+        unitConversionNote: 'Accepts m, cm, or mm (auto-converted to m).',
+        isConfigurationOnly: true,
+      ),
+      LokaraAllowlistedOpSpec(
+        opId: 'camera.enforce_clearance',
+        rustBinding: 'lokara_domain::logic::safe_exec::exec_enforce_clearance',
+        category: 'cinematography',
+        description: 'Ensures camera stays safely above terrain height.',
+        outputType: 'float',
+        outputUnit: 'm',
+        unitConversionNote: 'Accepts m, cm, or mm (auto-converted to m).',
+        isConfigurationOnly: true,
+      ),
+      LokaraAllowlistedOpSpec(
+        opId: 'camera.fov_bounds',
+        rustBinding: 'lokara_domain::logic::safe_exec::exec_fov_bounds',
+        category: 'cinematography',
+        description: 'Clamps camera vertical FOV to undistorted lens bounds.',
+        outputType: 'float',
+        outputUnit: 'deg',
+        unitConversionNote: 'Accepts deg or rad (auto-converted to deg).',
+        isConfigurationOnly: true,
+      ),
+      LokaraAllowlistedOpSpec(
+        opId: 'character.ground_snap',
+        rustBinding: 'lokara_domain::logic::safe_exec::exec_ground_snap',
+        category: 'character',
+        description: 'Caps locomotion speed to reduce foot sliding.',
+        outputType: 'float',
+        outputUnit: 'm/s',
+        unitConversionNote: 'Accepts m/s or km/h (auto-converted to m/s).',
+        isConfigurationOnly: true,
+      ),
+      LokaraAllowlistedOpSpec(
+        opId: 'lighting.sun_elevation',
+        rustBinding: 'lokara_domain::logic::safe_exec::exec_sun_elevation',
+        category: 'lighting',
+        description:
+            'Clamps minimum solar elevation angle for readable relief.',
+        outputType: 'float',
+        outputUnit: 'deg',
+        unitConversionNote: 'Accepts deg or rad (auto-converted to deg).',
+        isConfigurationOnly: true,
+      ),
+      LokaraAllowlistedOpSpec(
+        opId: 'weather.mist_density',
+        rustBinding: 'lokara_domain::logic::safe_exec::exec_mist_density',
+        category: 'weather',
+        description:
+            'Clamps valley mist density ratio to keep heroes readable.',
+        outputType: 'float',
+        outputUnit: 'ratio',
+        unitConversionNote: 'Dimensionless ratio in [0.0..1.0].',
+        isConfigurationOnly: true,
+      ),
+      LokaraAllowlistedOpSpec(
+        opId: 'perf.lod_budget',
+        rustBinding: 'lokara_domain::logic::safe_exec::exec_lod_budget',
+        category: 'performance',
+        description:
+            'Clamps LOD scale factor under mobile RAM/thermal pressure.',
+        outputType: 'float',
+        outputUnit: 'ratio',
+        unitConversionNote: 'Dimensionless ratio in [0.1..1.0].',
+        isConfigurationOnly: true,
+      ),
+      LokaraAllowlistedOpSpec(
+        opId: 'mesh.validate_printable',
+        rustBinding: 'lokara_domain::logic::safe_exec::exec_validate_printable',
+        category: 'export_print',
+        description: 'Verifies manifold watertightness and min wall thickness.',
+        outputType: 'bool',
+        outputUnit: 'bool',
+        unitConversionNote: 'Accepts mm, cm, or m (auto-converted to mm).',
+        isConfigurationOnly: true,
+      ),
+    ],
+    loadedFromRustFfi: false,
+  );
+}
+
+@immutable
+class LokaraSafeExecutionResult {
+  const LokaraSafeExecutionResult({
+    required this.allowed,
+    required this.opId,
+    this.rustBinding,
+    required this.classificationKind,
+    required this.classificationGuidance,
+    this.outputValue,
+    this.outputUnit,
+    this.outputType,
+    required this.astDepth,
+    required this.astNodes,
+    required this.stepsUsed,
+    required this.elapsedUs,
+    required this.unitConversionsApplied,
+    this.error,
+    required this.summary,
+    required this.loadedFromRustFfi,
+  });
+
+  final bool allowed;
+  final String opId;
+  final String? rustBinding;
+  final String classificationKind;
+  final String classificationGuidance;
+  final Object? outputValue;
+  final String? outputUnit;
+  final String? outputType;
+  final int astDepth;
+  final int astNodes;
+  final int stepsUsed;
+  final int elapsedUs;
+  final List<String> unitConversionsApplied;
+  final String? error;
+  final String summary;
+  final bool loadedFromRustFfi;
+
+  factory LokaraSafeExecutionResult.fromRustJson(Map<String, dynamic> json) {
+    final cls = (json['classification'] as Map<String, dynamic>?) ?? const {};
+    return LokaraSafeExecutionResult(
+      allowed: (json['allowed'] as bool?) ?? false,
+      opId: (json['op_id'] as String?) ?? '',
+      rustBinding: json['rust_binding'] as String?,
+      classificationKind: (cls['kind'] as String?) ?? 'new_algorithm_request',
+      classificationGuidance: (cls['guidance'] as String?) ?? '',
+      outputValue: json['output_value'],
+      outputUnit: json['output_unit'] as String?,
+      outputType: json['output_type'] as String?,
+      astDepth: (json['ast_depth'] as num?)?.toInt() ?? 0,
+      astNodes: (json['ast_nodes'] as num?)?.toInt() ?? 0,
+      stepsUsed: (json['steps_used'] as num?)?.toInt() ?? 0,
+      elapsedUs: (json['elapsed_us'] as num?)?.toInt() ?? 0,
+      unitConversionsApplied:
+          ((json['unit_conversions_applied'] as List<dynamic>?) ?? const [])
+              .map((e) => e.toString())
+              .toList(),
+      error: json['error'] as String?,
+      summary: (json['summary'] as String?) ?? '',
+      loadedFromRustFfi: true,
+    );
+  }
+}

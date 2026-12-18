@@ -14,6 +14,10 @@ use lokara_domain::director_contract::{
     PlannedCameraShot, PlannedPropOrSubject, ProductionPlan, SemanticAnchor,
     CURRENT_DIRECTOR_SCHEMA_VERSION,
 };
+use lokara_domain::logic::safe_exec::{
+    execute_allowlisted_operation, safe_execution_spec, ExecutionLimits, SafeExecutionRequest,
+    SafeExecutionResult, SafeExecutionSpec,
+};
 use lokara_domain::logic::{
     evaluate_rule_validation_and_tests, parse_world_logic_markdown, validate_world_logic_markdown,
     ConflictAnalysisReport, LogicStorageStatus, LogicValidationReport, RegistryIndexStatus,
@@ -527,6 +531,14 @@ impl<L: LogicRepository> LogicUseCases<L> {
         let ids: std::collections::HashSet<String> =
             reg.list_all().into_iter().map(|r| r.id.clone()).collect();
         Ok(evaluate_rule_validation_and_tests(rule, &ids))
+    }
+
+    pub fn safe_execution_spec() -> SafeExecutionSpec {
+        safe_execution_spec()
+    }
+
+    pub fn execute_safe_operation(req: &SafeExecutionRequest) -> SafeExecutionResult {
+        execute_allowlisted_operation(req, &ExecutionLimits::default_mobile())
     }
 
     pub fn read_active_markdown(&self) -> Result<String, AppError> {
