@@ -419,4 +419,39 @@ void main() {
       expect(find.text('Proyectos'), findsWidgets);
     },
   );
+
+  test(
+    'Phase 1.3 BridgeError, ProgressEvent, and LoggingPolicy parse cleanly',
+    () {
+      final err = LokaraBridgeError.fromBridgeResponse({
+        'ok': false,
+        'error_code': 'ERR_INSUFFICIENT_MEMORY',
+        'recoverable': true,
+        'error': 'insufficient memory: required 2400 MB, available 1200 MB',
+      });
+      expect(err.code, 'ERR_INSUFFICIENT_MEMORY');
+      expect(err.recoverable, isTrue);
+
+      final ev = LokaraProgressEvent.fromJson({
+        'task_id': 7,
+        'operation': 'generate_world',
+        'stage': 'terrain',
+        'progress': 0.5,
+        'message': 'Building valley heightfield',
+        'cancelled': false,
+        'finished': false,
+      });
+      expect(ev.taskId, 7);
+      expect(ev.progress, 0.5);
+
+      final logPolicy = LokaraLoggingPolicy.fromJson({
+        'build_profile': 'release',
+        'min_level': 'INFO_SANITIZED',
+        'pii_scrubbed': true,
+        'recent_logs': ['[INFO] lokara_bridge: initialized'],
+      });
+      expect(logPolicy.piiScrubbed, isTrue);
+      expect(logPolicy.recentLogs.single, contains('lokara_bridge'));
+    },
+  );
 }

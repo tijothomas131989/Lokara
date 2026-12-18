@@ -902,3 +902,83 @@ class LokaraBuildInfo {
     );
   }
 }
+
+@immutable
+class LokaraBridgeError {
+  const LokaraBridgeError({
+    required this.code,
+    required this.message,
+    required this.recoverable,
+  });
+
+  final String code;
+  final String message;
+  final bool recoverable;
+
+  factory LokaraBridgeError.fromBridgeResponse(Map<String, dynamic> resp) {
+    return LokaraBridgeError(
+      code: (resp['error_code'] as String?) ?? 'ERR_BRIDGE',
+      message: (resp['error'] as String?) ?? 'Unknown Rust bridge failure',
+      recoverable: (resp['recoverable'] as bool?) ?? false,
+    );
+  }
+}
+
+@immutable
+class LokaraProgressEvent {
+  const LokaraProgressEvent({
+    required this.taskId,
+    required this.operation,
+    required this.stage,
+    required this.progress,
+    required this.message,
+    required this.cancelled,
+    required this.finished,
+  });
+
+  final int taskId;
+  final String operation;
+  final String stage;
+  final double progress;
+  final String message;
+  final bool cancelled;
+  final bool finished;
+
+  factory LokaraProgressEvent.fromJson(Map<String, dynamic> json) {
+    return LokaraProgressEvent(
+      taskId: (json['task_id'] as num?)?.toInt() ?? 0,
+      operation: (json['operation'] as String?) ?? '',
+      stage: (json['stage'] as String?) ?? 'started',
+      progress: (json['progress'] as num?)?.toDouble() ?? 0.0,
+      message: (json['message'] as String?) ?? '',
+      cancelled: (json['cancelled'] as bool?) ?? false,
+      finished: (json['finished'] as bool?) ?? false,
+    );
+  }
+}
+
+@immutable
+class LokaraLoggingPolicy {
+  const LokaraLoggingPolicy({
+    required this.buildProfile,
+    required this.minLevel,
+    required this.piiScrubbed,
+    required this.recentLogs,
+  });
+
+  final String buildProfile;
+  final String minLevel;
+  final bool piiScrubbed;
+  final List<String> recentLogs;
+
+  factory LokaraLoggingPolicy.fromJson(Map<String, dynamic> json) {
+    return LokaraLoggingPolicy(
+      buildProfile: (json['build_profile'] as String?) ?? 'release',
+      minLevel: (json['min_level'] as String?) ?? 'INFO_SANITIZED',
+      piiScrubbed: (json['pii_scrubbed'] as bool?) ?? true,
+      recentLogs: ((json['recent_logs'] as List<dynamic>?) ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+    );
+  }
+}

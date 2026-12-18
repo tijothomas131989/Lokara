@@ -35,6 +35,27 @@ pub enum AppError {
     Cancelled,
 }
 
+impl AppError {
+    /// Stable machine-readable error code mapped across the FFI boundary (Phase 1.3.5).
+    pub fn error_code(&self) -> &'static str {
+        match self {
+            AppError::Project(_) => "ERR_PROJECT",
+            AppError::Logic(_) => "ERR_LOGIC",
+            AppError::Ai(_) => "ERR_AI_ORCHESTRATOR",
+            AppError::InsufficientMemory { .. } => "ERR_INSUFFICIENT_MEMORY",
+            AppError::Cancelled => "ERR_CANCELLED",
+        }
+    }
+
+    /// Indicates whether the user can safely retry or downgrade quality after this error.
+    pub fn is_recoverable(&self) -> bool {
+        matches!(
+            self,
+            AppError::InsufficientMemory { .. } | AppError::Cancelled | AppError::Ai(_)
+        )
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct CancellationToken {
     cancelled: Arc<AtomicBool>,
@@ -428,5 +449,29 @@ impl LokaraDiagnosticsAggregator {
         }
 
         sanitize_diagnostic_text(&out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn app_error_codes_and_cancellation_token_work() {
+        let mem_err = AppError::InsufficientMemory {
+            required_mb: 2400,
+            available_mb: 1200,
+        };
+        assert_eq!(mem_err.error_code(), "ERR_INSUFFICIENT_MEMORY");
+        assert!(mem_err.is_recoverable());
+
+        let proj_err = AppError::Project("invalid manifest".into());
+        assert_eq!(proj_err.error_code(), "ERR_PROJECT");
+        assert!(!proj_err.is_recoverable());
+
+        let token = CancellationToken::default();
+        assert!(!token.is_cancelled());
+        token.cancel();
+        assert!(token.is_cancelled());
     }
 }

@@ -286,6 +286,87 @@ pub extern "C" fn lokara_get_build_info() -> *mut c_char {
     }
 }
 
+/// Starts a tracked cancellable FFI task and returns its initial `BridgeProgressEvent` (`1.3.6`/`1.3.7`).
+///
+/// # Safety
+/// `operation` must be a valid, null-terminated UTF-8 C string pointer.
+/// The returned pointer must be freed with [`lokara_free_string`].
+#[no_mangle]
+pub unsafe extern "C" fn lokara_begin_task(operation: *const c_char) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let op = read_c_str(operation)?;
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.begin_task(&op))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_begin_task"),
+    }
+}
+
+/// Cancels an active task token by `task_id` (`1.3.6`).
+#[no_mangle]
+pub extern "C" fn lokara_cancel_task(task_id: u64) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.cancel_task(task_id))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_cancel_task"),
+    }
+}
+
+/// Polls current progress snapshot for `task_id` (`1.3.7`).
+#[no_mangle]
+pub extern "C" fn lokara_poll_task_progress(task_id: u64) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.poll_task_progress(task_id))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_poll_task_progress"),
+    }
+}
+
+/// Returns debug/release logging policy & recent PII-scrubbed bridge logs (`1.3.9`).
+#[no_mangle]
+pub extern "C" fn lokara_get_logging_policy() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.logging_policy())
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_get_logging_policy"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety

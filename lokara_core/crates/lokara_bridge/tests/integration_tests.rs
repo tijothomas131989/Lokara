@@ -253,10 +253,11 @@ fn connected_territories_chunk_lru_physics_camera_and_stl_pipeline() {
 #[test]
 fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
     use lokara_bridge::ffi::{
-        lokara_benchmark_ffi, lokara_create_project, lokara_free_string,
-        lokara_get_architecture_decisions, lokara_get_build_info, lokara_get_probe_mesh,
-        lokara_get_product_spec, lokara_get_tech_investigations, lokara_init,
-        lokara_list_world_rules, lokara_ping, lokara_plan_story, lokara_run_diagnostics,
+        lokara_begin_task, lokara_benchmark_ffi, lokara_cancel_task, lokara_create_project,
+        lokara_free_string, lokara_get_architecture_decisions, lokara_get_build_info,
+        lokara_get_logging_policy, lokara_get_probe_mesh, lokara_get_product_spec,
+        lokara_get_tech_investigations, lokara_init, lokara_list_world_rules, lokara_ping,
+        lokara_plan_story, lokara_poll_task_progress, lokara_run_diagnostics,
     };
     use std::ffi::{CStr, CString};
 
@@ -339,6 +340,27 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         let build_json = CStr::from_ptr(build_ptr).to_string_lossy().into_owned();
         lokara_free_string(build_ptr);
         assert!(build_json.contains("\"licence_spdx\":\"Apache-2.0\""));
+
+        let c_op = CString::new("verify_bridge_task").unwrap();
+        let begin_ptr = lokara_begin_task(c_op.as_ptr());
+        let begin_json = CStr::from_ptr(begin_ptr).to_string_lossy().into_owned();
+        lokara_free_string(begin_ptr);
+        assert!(begin_json.contains("\"operation\":\"verify_bridge_task\""));
+
+        let poll_ptr = lokara_poll_task_progress(1);
+        let poll_json = CStr::from_ptr(poll_ptr).to_string_lossy().into_owned();
+        lokara_free_string(poll_ptr);
+        assert!(poll_json.contains("\"task_id\":1"));
+
+        let cancel_ptr = lokara_cancel_task(1);
+        let cancel_json = CStr::from_ptr(cancel_ptr).to_string_lossy().into_owned();
+        lokara_free_string(cancel_ptr);
+        assert!(cancel_json.contains("\"cancelled\":true"));
+
+        let log_ptr = lokara_get_logging_policy();
+        let log_json = CStr::from_ptr(log_ptr).to_string_lossy().into_owned();
+        lokara_free_string(log_ptr);
+        assert!(log_json.contains("\"pii_scrubbed\":true"));
     }
 
     let _ = fs::remove_dir_all(&dir);

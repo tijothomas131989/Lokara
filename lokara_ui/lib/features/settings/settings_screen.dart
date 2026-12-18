@@ -327,6 +327,12 @@ class SettingsScreen extends StatelessWidget {
                         ),
                         backgroundColor: c.chipBackground,
                       ),
+                      Chip(
+                        label: Text(
+                          'Logs: ${studioController.loggingPolicy?.minLevel ?? "INFO_SANITIZED"}',
+                        ),
+                        backgroundColor: c.chipBackground,
+                      ),
                     ],
                   ),
                   const SizedBox(height: 8),

@@ -89,6 +89,19 @@ class LokaraNativeBridge {
       _buildInfo = _lib!.lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
         'lokara_get_build_info',
       );
+      _beginTask = _lib!.lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
+        'lokara_begin_task',
+      );
+      _cancelTask = _lib!.lookupFunction<_LokaraU64Native, _LokaraU64Dart>(
+        'lokara_cancel_task',
+      );
+      _pollTask = _lib!.lookupFunction<_LokaraU64Native, _LokaraU64Dart>(
+        'lokara_poll_task_progress',
+      );
+      _loggingPolicy = _lib!
+          .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+            'lokara_get_logging_policy',
+          );
       _createProject = _lib!
           .lookupFunction<_LokaraCreateProjNative, _LokaraCreateProjDart>(
             'lokara_create_project',
@@ -120,6 +133,10 @@ class LokaraNativeBridge {
   _LokaraU64Dart? _probeMesh;
   _LokaraNoArgDart? _archSpec;
   _LokaraNoArgDart? _buildInfo;
+  _LokaraOneStrDart? _beginTask;
+  _LokaraU64Dart? _cancelTask;
+  _LokaraU64Dart? _pollTask;
+  _LokaraNoArgDart? _loggingPolicy;
   _LokaraCreateProjDart? _createProject;
   _LokaraPlanStoryDart? _planStory;
   _LokaraNoArgDart? _listRules;
@@ -197,6 +214,35 @@ class LokaraNativeBridge {
 
   String? tryGetBuildInfo() {
     final fn = _buildInfo;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryBeginTask(String operation) {
+    final fn = _beginTask;
+    if (fn == null) return null;
+    final ptr = _allocUtf8(operation);
+    try {
+      return _consumeUtf8(fn(ptr));
+    } finally {
+      _freeAlloc(ptr);
+    }
+  }
+
+  String? tryCancelTask(int taskId) {
+    final fn = _cancelTask;
+    if (fn == null) return null;
+    return _consumeUtf8(fn(taskId));
+  }
+
+  String? tryPollTaskProgress(int taskId) {
+    final fn = _pollTask;
+    if (fn == null) return null;
+    return _consumeUtf8(fn(taskId));
+  }
+
+  String? tryGetLoggingPolicy() {
+    final fn = _loggingPolicy;
     if (fn == null) return null;
     return _consumeUtf8(fn());
   }

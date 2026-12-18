@@ -102,6 +102,9 @@ class LokaraStudioController extends ChangeNotifier {
   LokaraFfiBenchmarkResult? _ffiBenchmark;
   LokaraGpuProbeInfo? _gpuProbe;
   LokaraMediaCodecProbeInfo? _codecProbe;
+  LokaraBridgeError? _structuredError;
+  LokaraProgressEvent? _activeNativeTask;
+  LokaraLoggingPolicy? _loggingPolicy;
   String? _probeEncodeSummary;
   bool _phase02ProbesRunning = false;
   Locale _locale = const Locale('en');
@@ -127,6 +130,9 @@ class LokaraStudioController extends ChangeNotifier {
   LokaraFfiBenchmarkResult? get ffiBenchmark => _ffiBenchmark;
   LokaraGpuProbeInfo? get gpuProbe => _gpuProbe;
   LokaraMediaCodecProbeInfo? get codecProbe => _codecProbe;
+  LokaraBridgeError? get structuredError => _structuredError;
+  LokaraProgressEvent? get activeNativeTask => _activeNativeTask;
+  LokaraLoggingPolicy? get loggingPolicy => _loggingPolicy;
   String? get probeEncodeSummary => _probeEncodeSummary;
   bool get phase02ProbesRunning => _phase02ProbesRunning;
   LokaraDiagnosticsReport? get diagnosticsReport => _diagnosticsReport;
@@ -245,6 +251,17 @@ class LokaraStudioController extends ChangeNotifier {
       );
     }
 
+    // Load Phase 1.3 Logging Policy & sanitize history from Rust bridge.
+    final logRaw = bridge.tryGetLoggingPolicy();
+    final logDecoded = _decodeBridgeResponse(logRaw);
+    if (logDecoded != null &&
+        logDecoded['ok'] == true &&
+        logDecoded['data'] is Map<String, dynamic>) {
+      _loggingPolicy = LokaraLoggingPolicy.fromJson(
+        logDecoded['data'] as Map<String, dynamic>,
+      );
+    }
+
     // Sync active WORLD_LOGIC_MASTER.md rules from Rust repository when available.
     final rulesRaw = bridge.tryListWorldRules();
     final rulesDecoded = _decodeBridgeResponse(rulesRaw);
@@ -303,7 +320,42 @@ class LokaraStudioController extends ChangeNotifier {
 
   void dismissBridgeError() {
     _lastBridgeError = null;
+    _structuredError = null;
     notifyListeners();
+  }
+
+  /// Starts a tracked cancellable native Rust task (`1.3.6` & `1.3.7`).
+  LokaraProgressEvent? beginNativeTask(String operation) {
+    final decoded = _decodeBridgeResponse(
+      LokaraNativeBridge.instance.tryBeginTask(operation),
+    );
+    if (decoded != null &&
+        decoded['ok'] == true &&
+        decoded['data'] is Map<String, dynamic>) {
+      _activeNativeTask = LokaraProgressEvent.fromJson(
+        decoded['data'] as Map<String, dynamic>,
+      );
+      notifyListeners();
+      return _activeNativeTask;
+    }
+    return null;
+  }
+
+  /// Triggers CancellationToken on an active Rust task ID.
+  void cancelActiveNativeTask() {
+    final task = _activeNativeTask;
+    if (task == null) return;
+    final decoded = _decodeBridgeResponse(
+      LokaraNativeBridge.instance.tryCancelTask(task.taskId),
+    );
+    if (decoded != null &&
+        decoded['ok'] == true &&
+        decoded['data'] is Map<String, dynamic>) {
+      _activeNativeTask = LokaraProgressEvent.fromJson(
+        decoded['data'] as Map<String, dynamic>,
+      );
+      notifyListeners();
+    }
   }
 
   void createProject({
@@ -332,8 +384,11 @@ class LokaraStudioController extends ChangeNotifier {
         ),
       );
       if (resp != null && resp['ok'] != true) {
-        _lastBridgeError = (resp['error'] as String?) ?? 'createProject failed';
+        _structuredError = LokaraBridgeError.fromBridgeResponse(resp);
+        _lastBridgeError =
+            '[${_structuredError!.code}] ${_structuredError!.message}';
       } else {
+        _structuredError = null;
         _lastBridgeError = null;
       }
     }

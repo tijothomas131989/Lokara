@@ -4,14 +4,17 @@
 //! Never exposes raw pointers or unvalidated filesystem paths.
 
 pub mod ffi;
+pub mod task_bridge;
 
+use crate::task_bridge::{
+    BridgeProgressEvent, BridgeTaskRegistry, LogRingBuffer, LoggingPolicySnapshot,
+};
 use lokara_adapters::{
     BasicSubsystemProbe, FileLogicRepository, FileProjectRepository, OfflineSafeModelRuntime,
 };
 use lokara_app::{
-    CancellationToken, DiagnosticsProbePort, LogicRepository, LogicUseCases,
-    LokaraDiagnosticsAggregator, PlanRequest, ProjectUseCases, RendererPort,
-    SequentialModelOrchestrator,
+    AppError, DiagnosticsProbePort, LogicRepository, LogicUseCases, LokaraDiagnosticsAggregator,
+    PlanRequest, ProjectUseCases, RendererPort, SequentialModelOrchestrator,
 };
 use lokara_domain::architecture_spec::ArchitectureSpec;
 use lokara_domain::diagnostics_model::{DiagnosticsSnapshot, SubsystemGroup};
@@ -35,6 +38,8 @@ pub struct BridgeResponse<T> {
     pub ok: bool,
     pub data: Option<T>,
     pub error: Option<String>,
+    pub error_code: Option<String>,
+    pub recoverable: bool,
 }
 
 impl<T> BridgeResponse<T> {
@@ -43,6 +48,8 @@ impl<T> BridgeResponse<T> {
             ok: true,
             data: Some(data),
             error: None,
+            error_code: None,
+            recoverable: true,
         }
     }
 
@@ -50,6 +57,32 @@ impl<T> BridgeResponse<T> {
         Self {
             ok: false,
             data: None,
+            error: Some(err.to_string()),
+            error_code: Some("ERR_BRIDGE".into()),
+            recoverable: false,
+        }
+    }
+
+    pub fn failure_with_code(
+        code: impl Into<String>,
+        recoverable: bool,
+        err: impl ToString,
+    ) -> Self {
+        Self {
+            ok: false,
+            data: None,
+            error: Some(err.to_string()),
+            error_code: Some(code.into()),
+            recoverable,
+        }
+    }
+
+    pub fn from_app_error(err: AppError) -> Self {
+        Self {
+            ok: false,
+            data: None,
+            error_code: Some(err.error_code().into()),
+            recoverable: err.is_recoverable(),
             error: Some(err.to_string()),
         }
     }
@@ -61,6 +94,8 @@ pub struct LokaraRuntimeFacade {
     logic: LogicUseCases<FileLogicRepository>,
     orchestrator: SequentialModelOrchestrator<OfflineSafeModelRuntime>,
     renderer: FilamentRendererAdapter,
+    tasks: BridgeTaskRegistry,
+    logs: LogRingBuffer,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -89,6 +124,15 @@ impl LokaraRuntimeFacade {
         let logic_repo = Arc::new(FileLogicRepository::new(root.join("logic")));
         let _ = logic_repo.ensure_seed_initialized(WORLD_LOGIC_SEED_MD);
         let runtime = Arc::new(OfflineSafeModelRuntime::new(free_ram_mb));
+        let logs = LogRingBuffer::default();
+        logs.record(
+            "INFO",
+            "lokara_bridge",
+            &format!(
+                "Initialized LokaraRuntimeFacade under {} ({free_ram_mb} MB available RAM)",
+                root.display()
+            ),
+        );
 
         Self {
             projects: ProjectUseCases::new(project_repo),
@@ -96,7 +140,52 @@ impl LokaraRuntimeFacade {
             logic_repo,
             orchestrator: SequentialModelOrchestrator::new(runtime),
             renderer: FilamentRendererAdapter::default(),
+            tasks: BridgeTaskRegistry::default(),
+            logs,
         }
+    }
+
+    pub fn begin_task(&self, operation: &str) -> BridgeResponse<BridgeProgressEvent> {
+        let (task_id, _, ev) = self.tasks.begin_task(operation);
+        self.logs.record(
+            "DEBUG",
+            "task_bridge",
+            &format!("Task {task_id} started: {operation}"),
+        );
+        BridgeResponse::success(ev)
+    }
+
+    pub fn cancel_task(&self, task_id: u64) -> BridgeResponse<BridgeProgressEvent> {
+        match self.tasks.cancel_task(task_id) {
+            Some(ev) => {
+                self.logs.record(
+                    "INFO",
+                    "task_bridge",
+                    &format!("Task {task_id} cancelled by UI"),
+                );
+                BridgeResponse::success(ev)
+            }
+            None => BridgeResponse::failure_with_code(
+                "ERR_TASK_NOT_FOUND",
+                true,
+                format!("No active task with ID {task_id}"),
+            ),
+        }
+    }
+
+    pub fn poll_task_progress(&self, task_id: u64) -> BridgeResponse<BridgeProgressEvent> {
+        match self.tasks.poll_task(task_id) {
+            Some(ev) => BridgeResponse::success(ev),
+            None => BridgeResponse::failure_with_code(
+                "ERR_TASK_NOT_FOUND",
+                true,
+                format!("No task status recorded for ID {task_id}"),
+            ),
+        }
+    }
+
+    pub fn logging_policy(&self) -> BridgeResponse<LoggingPolicySnapshot> {
+        BridgeResponse::success(self.logs.snapshot())
     }
 
     pub fn ping(&self) -> BridgeResponse<String> {
@@ -212,12 +301,41 @@ impl LokaraRuntimeFacade {
         seed: u64,
         timestamp_utc: &str,
     ) -> BridgeResponse<ProjectManifest> {
+        let (task_id, token, _) = self.tasks.begin_task("create_project");
+        self.tasks.update_task(
+            task_id,
+            "saving_manifest",
+            0.5,
+            "Writing atomic project manifest & seed scene",
+        );
+        if token.is_cancelled() {
+            return BridgeResponse::from_app_error(AppError::Cancelled);
+        }
         match self
             .projects
             .create_project(project_id, title, description, seed, timestamp_utc)
         {
-            Ok(m) => BridgeResponse::success(m),
-            Err(e) => BridgeResponse::failure(e),
+            Ok(m) => {
+                self.tasks.update_task(
+                    task_id,
+                    "completed",
+                    1.0,
+                    &format!("Created project {}", m.project_id),
+                );
+                self.logs.record(
+                    "INFO",
+                    "project",
+                    &format!(
+                        "Created project {} (seed {})",
+                        m.project_id, m.deterministic_seed
+                    ),
+                );
+                BridgeResponse::success(m)
+            }
+            Err(e) => {
+                self.logs.record("ERROR", "project", &e.to_string());
+                BridgeResponse::from_app_error(e)
+            }
         }
     }
 
@@ -227,28 +345,28 @@ impl LokaraRuntimeFacade {
                 let _ = self.renderer.submit_scene(&s, m.quality_tier);
                 BridgeResponse::success((m, s))
             }
-            Err(e) => BridgeResponse::failure(e),
+            Err(e) => BridgeResponse::from_app_error(e),
         }
     }
 
     pub fn list_projects(&self) -> BridgeResponse<Vec<ProjectManifest>> {
         match self.projects.list_projects() {
             Ok(list) => BridgeResponse::success(list),
-            Err(e) => BridgeResponse::failure(e),
+            Err(e) => BridgeResponse::from_app_error(e),
         }
     }
 
     pub fn list_world_rules(&self) -> BridgeResponse<Vec<WorldRule>> {
         match self.logic.load_registry() {
             Ok(reg) => BridgeResponse::success(reg.list_all().into_iter().cloned().collect()),
-            Err(e) => BridgeResponse::failure(e),
+            Err(e) => BridgeResponse::from_app_error(e),
         }
     }
 
     pub fn check_rule_conflicts(&self, rule: &WorldRule) -> BridgeResponse<Vec<RuleConflict>> {
         match self.logic.check_incoming_rule(rule) {
             Ok(c) => BridgeResponse::success(c),
-            Err(e) => BridgeResponse::failure(e),
+            Err(e) => BridgeResponse::from_app_error(e),
         }
     }
 
@@ -258,7 +376,13 @@ impl LokaraRuntimeFacade {
         story_brief: &str,
         seed: u64,
     ) -> BridgeResponse<ProductionPlan> {
-        let cancel = CancellationToken::default();
+        let (task_id, cancel, _) = self.tasks.begin_task("plan_story");
+        self.tasks.update_task(
+            task_id,
+            "orchestrating",
+            0.5,
+            "Planning production anchors and shots",
+        );
         let req = PlanRequest {
             project_id,
             story_brief,
@@ -273,12 +397,14 @@ impl LokaraRuntimeFacade {
         {
             Ok(plan) => {
                 if let Err(e) = plan.validate_with_registry(&ArchitectureSpec::v1()) {
-                    BridgeResponse::failure(e)
+                    BridgeResponse::failure_with_code("ERR_UNREGISTERED_GENERATOR", false, e)
                 } else {
+                    self.tasks
+                        .update_task(task_id, "completed", 1.0, "Validated ProductionPlan");
                     BridgeResponse::success(plan)
                 }
             }
-            Err(e) => BridgeResponse::failure(e),
+            Err(e) => BridgeResponse::from_app_error(e),
         }
     }
 
@@ -320,5 +446,43 @@ impl LokaraRuntimeFacade {
 
     pub fn format_diagnostics_report(&self, snapshot: &DiagnosticsSnapshot) -> String {
         LokaraDiagnosticsAggregator::format_sanitized_human_report(snapshot)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn task_registry_and_log_ring_buffer_sanitize_pii() {
+        let reg = BridgeTaskRegistry::default();
+        let (id, tok, ev) = reg.begin_task("unit_test_op");
+        assert_eq!(ev.task_id, id);
+        assert!(!tok.is_cancelled());
+
+        reg.update_task(id, "working", 0.4, "Halfway");
+        let polled = reg.poll_task(id).unwrap();
+        assert!((polled.progress - 0.4).abs() < 1e-5);
+
+        let cancelled = reg.cancel_task(id).unwrap();
+        assert!(cancelled.cancelled);
+        assert!(tok.is_cancelled());
+
+        let logs = LogRingBuffer::default();
+        logs.record(
+            "INFO",
+            "fs",
+            "Reading /data/user/0/com.lokara.studio/files/secret.json",
+        );
+        let snap = logs.snapshot();
+        assert!(snap.pii_scrubbed);
+        assert!(snap
+            .recent_logs
+            .iter()
+            .any(|l| l.contains("<REDACTED_PATH>")));
+        assert!(snap
+            .recent_logs
+            .iter()
+            .all(|l| !l.contains("/data/user/0/")));
     }
 }
