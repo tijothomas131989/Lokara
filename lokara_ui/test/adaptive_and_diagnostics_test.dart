@@ -1781,6 +1781,7 @@ void main() {
             body: SettingsScreen(
               themeController: themeCtrl,
               studioController: ctrl,
+              onOpenDiagnostics: () {},
             ),
           ),
         ),
