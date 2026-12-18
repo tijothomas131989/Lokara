@@ -41,7 +41,7 @@ class _WorldLogicScreenState extends State<WorldLogicScreen> {
       MaterialPageRoute<void>(
         builder: (_) => ListenableBuilder(
           listenable: widget.controller,
-          builder: (_, _) => RuleDetailScreen(
+          builder: (ctx, _) => RuleDetailScreen(
             controller: widget.controller,
             ruleId: ruleId,
             onEditRule: (rule) => _openAddRuleDialog(initialRule: rule),

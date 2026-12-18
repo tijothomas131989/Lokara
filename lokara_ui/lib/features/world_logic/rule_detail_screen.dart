@@ -48,7 +48,7 @@ class _RuleDetailScreenState extends State<RuleDetailScreen> {
       MaterialPageRoute<void>(
         builder: (_) => ListenableBuilder(
           listenable: widget.controller,
-          builder: (_, _) => RuleDetailScreen(
+          builder: (ctx, _) => RuleDetailScreen(
             controller: widget.controller,
             ruleId: linkedId,
             onEditRule: widget.onEditRule,
