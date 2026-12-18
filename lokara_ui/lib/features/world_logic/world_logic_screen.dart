@@ -33,7 +33,7 @@ class _WorldLogicScreenState extends State<WorldLogicScreen> {
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
-      backgroundColor: c.elevatedSurfaceLow,
+      backgroundColor: c.elevatedSurfaceStart,
       builder: (ctx) {
         return DraggableScrollableSheet(
           expand: false,
