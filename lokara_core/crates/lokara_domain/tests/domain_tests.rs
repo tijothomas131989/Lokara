@@ -948,3 +948,132 @@ fn phase_3_8_scenario_runner_and_revision_diffing_work() {
     assert_eq!(diff.changes[0].rule_id, "PHYS-002");
     assert_eq!(diff.changes[0].change_kind, "added");
 }
+
+#[test]
+fn phase_4_1_units_coordinate_basis_conversions_and_precision_policy_work() {
+    use lokara_domain::math::{
+        approx_eq_f32, approx_eq_vec3, cm_to_metres, deg_to_rad, frames_to_seconds, km_to_metres,
+        local_to_world_direction, local_to_world_point, metres_to_cm, metres_to_km, metres_to_mm,
+        mm_to_metres, normalize_angle_rad, rad_to_deg, requires_floating_origin_shift,
+        right_handed_to_left_handed_z, seconds_to_frames, seconds_to_ms, validate_world_position,
+        verify_canonical_basis, world_to_local_direction, world_to_local_point, y_up_to_z_up,
+        z_up_to_y_up, Metres, Radians, Seconds, SpatialCoordinateSpec, SpatialPoint,
+        SpatialUnitError, ANGLE_EPSILON_RAD, POSITION_EPSILON_M,
+    };
+
+    // 1. Canonical basis & spec
+    assert!(verify_canonical_basis());
+    let spec = SpatialCoordinateSpec::v1();
+    assert_eq!(spec.distance_unit, "metres");
+    assert_eq!(spec.time_unit, "seconds");
+    assert_eq!(spec.angle_unit, "radians");
+    assert_eq!(spec.handedness, "right_handed");
+    assert!(spec.basis_verified_right_handed);
+
+    // 2. Typed units & conversions
+    let dist = Metres::new(2.5).unwrap();
+    assert!(approx_eq_f32(dist.to_mm(), 2500.0, 1e-3));
+    assert!(approx_eq_f32(
+        mm_to_metres(metres_to_mm(3.2)),
+        3.2,
+        POSITION_EPSILON_M
+    ));
+    assert!(approx_eq_f32(
+        cm_to_metres(metres_to_cm(4.5)),
+        4.5,
+        POSITION_EPSILON_M
+    ));
+    assert!(approx_eq_f32(
+        km_to_metres(metres_to_km(12.0)),
+        12.0,
+        POSITION_EPSILON_M
+    ));
+    assert!(Metres::new(f32::NAN).is_err());
+
+    let t = Seconds::new(2.0).unwrap();
+    assert!(approx_eq_f32(seconds_to_ms(t.value()), 2000.0, 1e-3));
+    assert!(approx_eq_f32(t.to_frames(60.0).unwrap(), 120.0, 1e-3));
+    assert!(approx_eq_f32(
+        frames_to_seconds(seconds_to_frames(1.5, 30.0).unwrap(), 30.0).unwrap(),
+        1.5,
+        1e-5
+    ));
+    assert!(matches!(
+        seconds_to_frames(1.0, 0.0),
+        Err(SpatialUnitError::InvalidFrameRate { .. })
+    ));
+
+    let ang = Radians::from_degrees(90.0);
+    assert!(approx_eq_f32(
+        ang.value(),
+        std::f32::consts::FRAC_PI_2,
+        ANGLE_EPSILON_RAD
+    ));
+    assert!(approx_eq_f32(rad_to_deg(deg_to_rad(135.0)), 135.0, 1e-3));
+    assert!(approx_eq_f32(
+        normalize_angle_rad(3.0 * std::f32::consts::PI),
+        std::f32::consts::PI,
+        ANGLE_EPSILON_RAD
+    ));
+
+    // 3. Axis & handedness conversions round-trip accurately
+    let sample = Vec3::new(1.0, 2.0, -3.0);
+    assert!(approx_eq_vec3(
+        z_up_to_y_up(y_up_to_z_up(sample)),
+        sample,
+        POSITION_EPSILON_M
+    ));
+    assert!(approx_eq_vec3(
+        right_handed_to_left_handed_z(right_handed_to_left_handed_z(sample)),
+        sample,
+        POSITION_EPSILON_M
+    ));
+
+    // 4. Local <-> World point & direction conversions (including singular transform guard)
+    let rot_y90 = glam::Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
+    let tr = Transform {
+        position: [10.0, 0.0, 5.0],
+        rotation_xyzw: rot_y90.to_array(),
+        scale: [2.0, 2.0, 2.0],
+    };
+    let local_p = SpatialPoint::local([1.0, 0.5, 0.0]);
+    let world_p = local_to_world_point(Vec3::from_array(local_p.coords), &tr);
+    let roundtrip_p = world_to_local_point(world_p, &tr).unwrap();
+    assert!(approx_eq_vec3(
+        roundtrip_p,
+        Vec3::from_array(local_p.coords),
+        1e-3
+    ));
+
+    let local_d = Vec3::new(0.0, 0.0, -1.0);
+    let world_d = local_to_world_direction(local_d, &tr);
+    assert!(approx_eq_vec3(
+        world_to_local_direction(world_d, &tr),
+        local_d,
+        ANGLE_EPSILON_RAD
+    ));
+
+    let singular = Transform {
+        scale: [0.0, 1.0, 1.0],
+        ..Default::default()
+    };
+    assert!(matches!(
+        world_to_local_point(Vec3::ONE, &singular),
+        Err(SpatialUnitError::SingularTransform)
+    ));
+
+    // 5. Precision policy & floating-origin threshold
+    assert!(!requires_floating_origin_shift(Vec3::new(500.0, 0.0, 0.0)));
+    assert!(requires_floating_origin_shift(Vec3::new(
+        12_000.0, 0.0, 0.0
+    )));
+    assert!(validate_world_position(Vec3::new(1000.0, 50.0, -2000.0)).is_ok());
+    assert!(matches!(
+        validate_world_position(Vec3::new(f32::INFINITY, 0.0, 0.0)),
+        Err(SpatialUnitError::NonFiniteValue { .. })
+    ));
+    assert!(matches!(
+        validate_world_position(Vec3::new(150_000.0, 0.0, 0.0)),
+        Err(SpatialUnitError::CoordinateOutOfSafeRange { .. })
+    ));
+}

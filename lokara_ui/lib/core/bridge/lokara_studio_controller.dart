@@ -382,6 +382,24 @@ class LokaraStudioController extends ChangeNotifier {
   LokaraProductScopeSpec get productSpec => _productSpec;
   LokaraTechInvestigationSpec get techSpec => _techSpec;
   LokaraArchitectureSpec get archSpec => _archSpec;
+
+  /// Phase 4.1 canonical units, coordinate handedness, axes, spaces, conversions & precision policy.
+  LokaraSpatialCoordinateSpec get spatialCoordinateSpec {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryGetSpatialCoordinateSpec(),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        return LokaraSpatialCoordinateSpec.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+      }
+    }
+    return LokaraSpatialCoordinateSpec.fallbackV1;
+  }
+
   LokaraBuildInfo get buildInfo => _buildInfo;
   LokaraLogicMasterSpec get masterLogicSpec => _masterLogicSpec;
   LokaraLogicStorageStatus get logicStorageStatus => _logicStorageStatus;

@@ -280,6 +280,10 @@ class LokaraNativeBridge {
           .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
             'lokara_recover_world_logic_if_malformed',
           );
+      _getSpatialSpec = _lib!
+          .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+            'lokara_get_spatial_coordinate_spec',
+          );
       _diag = _lib!.lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
         'lokara_run_diagnostics',
       );
@@ -389,6 +393,7 @@ class LokaraNativeBridge {
   _LokaraNoArgDart? _exportLogicMd;
   _LokaraOneStrDart? _importLogicMd;
   _LokaraNoArgDart? _recoverLogic;
+  _LokaraNoArgDart? _getSpatialSpec;
   _LokaraOneStrDart? _diag;
   _LokaraOneStrDart? _saveUiState;
   _LokaraNoArgDart? _loadUiState;
@@ -742,6 +747,12 @@ class LokaraNativeBridge {
 
   String? tryRecoverWorldLogicIfMalformed() {
     final fn = _recoverLogic;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryGetSpatialCoordinateSpec() {
+    final fn = _getSpatialSpec;
     if (fn == null) return null;
     return _consumeUtf8(fn());
   }

@@ -1234,6 +1234,20 @@ pub extern "C" fn lokara_recover_world_logic_if_malformed() -> *mut c_char {
     }
 }
 
+/// Phase 4.1 returns the canonical units, coordinate handedness, axes, spaces, conversions & precision policy.
+#[no_mangle]
+pub extern "C" fn lokara_get_spatial_coordinate_spec() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let resp = crate::BridgeResponse::success(lokara_domain::math::SpatialCoordinateSpec::v1());
+        Ok::<_, String>(resp)
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_get_spatial_coordinate_spec"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety

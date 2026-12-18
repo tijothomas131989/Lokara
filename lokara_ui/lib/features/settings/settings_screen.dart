@@ -193,6 +193,68 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
+  void _openSpatialSpecSheet(BuildContext context) {
+    final sp = studioController.spatialCoordinateSpec;
+    final p = sp.precisionPolicy;
+    final c = LokaraColors.of(context);
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: c.elevatedSurfaceStart,
+      builder: (ctx) => DraggableScrollableSheet(
+        expand: false,
+        initialChildSize: 0.72,
+        minChildSize: 0.45,
+        maxChildSize: 0.92,
+        builder: (_, scrollCtrl) => ListView(
+          controller: scrollCtrl,
+          padding: const EdgeInsets.all(20),
+          children: [
+            Text(
+              'Phase 4.1 — Units & Coordinate System',
+              textAlign: TextAlign.center,
+              style: Theme.of(ctx).textTheme.titleLarge
+                  ?.copyWith(color: c.heading),
+            ),
+            const SizedBox(height: 10),
+            LokaraCard(
+              child: Text(
+                'Distance: ${sp.distanceUnit}\n'
+                'Time: ${sp.timeUnit}\n'
+                'Angles: ${sp.angleUnit} (internal)\n'
+                'Handedness: ${sp.handedness} (basis verified: ${sp.basisVerifiedRightHanded})\n'
+                'Up: ${sp.upAxis}  |  Forward: ${sp.forwardAxis}  |  Right: ${sp.rightAxis}',
+                style: Theme.of(ctx).textTheme.bodySmall
+                    ?.copyWith(color: c.textPrimary, fontFamily: 'monospace'),
+              ),
+            ),
+            const SizedBox(height: 10),
+            LokaraCard(
+              child: Text(
+                'Spaces:\n${sp.spaces.map((s) => '• $s').join('\n')}\n\n'
+                'Conversions:\n${sp.conversions.map((s) => '• $s').join('\n')}',
+                style: Theme.of(ctx).textTheme.bodySmall
+                    ?.copyWith(color: c.textSecondary),
+              ),
+            ),
+            const SizedBox(height: 10),
+            LokaraCard(
+              child: Text(
+                'Precision Policy:\n'
+                'Runtime: ${p.runtimePrecision}  |  Accumulation: ${p.accumulationPrecision}\n'
+                'eps(pos)=${p.positionEpsilonM} m  |  eps(angle)=${p.angleEpsilonRad} rad  |  eps(time)=${p.timeEpsilonS} s\n'
+                'Floating-origin threshold: ${p.floatingOriginShiftThresholdM} m  |  Max safe coord: ${p.maxSafeWorldCoordM} m\n\n'
+                '${p.summary}',
+                style: Theme.of(ctx).textTheme.bodySmall
+                    ?.copyWith(color: c.textSecondary),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _openArchitectureSpecSheet(BuildContext context) {
     final arch = studioController.archSpec;
     final c = LokaraColors.of(context);
@@ -482,6 +544,44 @@ class SettingsScreen extends StatelessWidget {
                     label: 'Inspect Phase 0.3 Contracts',
                     icon: Icons.architecture_rounded,
                     onPressed: () => _openArchitectureSpecSheet(context),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 16),
+            LokaraCard(
+              type: LokaraCardType.blueprint,
+              child: Column(
+                children: [
+                  const LokaraSectionHeader(
+                    title: 'Phase 4.1 — Units & Spatial Coordinate System',
+                    subtitle: 'Canonical metres, seconds, radians, right-handed Y-up/-Z-forward basis & f32/f64 precision policy',
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      Chip(
+                        label: Text(
+                          '${studioController.spatialCoordinateSpec.distanceUnit} • ${studioController.spatialCoordinateSpec.timeUnit} • ${studioController.spatialCoordinateSpec.angleUnit}',
+                        ),
+                        backgroundColor: c.chipSelected,
+                      ),
+                      Chip(
+                        label: Text(
+                          'Origin rebase @ ${(studioController.spatialCoordinateSpec.precisionPolicy.floatingOriginShiftThresholdM / 1000).round()} km',
+                        ),
+                        backgroundColor: c.chipBackground,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    onPressed: () => _openSpatialSpecSheet(context),
+                    icon: const Icon(Icons.explore_outlined),
+                    label: const Text('Inspect Spatial & Units Spec (4.1)'),
                   ),
                 ],
               ),

@@ -2947,3 +2947,147 @@ class LokaraRuleScenarioSuiteReport {
     );
   }
 }
+
+@immutable
+class LokaraPrecisionPolicy {
+  const LokaraPrecisionPolicy({
+    required this.runtimePrecision,
+    required this.accumulationPrecision,
+    required this.positionEpsilonM,
+    required this.angleEpsilonRad,
+    required this.timeEpsilonS,
+    required this.normalEpsilon,
+    required this.floatingOriginShiftThresholdM,
+    required this.maxSafeWorldCoordM,
+    required this.summary,
+  });
+
+  final String runtimePrecision;
+  final String accumulationPrecision;
+  final double positionEpsilonM;
+  final double angleEpsilonRad;
+  final double timeEpsilonS;
+  final double normalEpsilon;
+  final double floatingOriginShiftThresholdM;
+  final double maxSafeWorldCoordM;
+  final String summary;
+
+  factory LokaraPrecisionPolicy.fromRustJson(Map<String, dynamic> json) {
+    return LokaraPrecisionPolicy(
+      runtimePrecision: (json['runtime_precision'] as String?) ?? 'f32',
+      accumulationPrecision:
+          (json['accumulation_precision'] as String?) ?? 'f64',
+      positionEpsilonM:
+          (json['position_epsilon_m'] as num?)?.toDouble() ?? 1e-4,
+      angleEpsilonRad: (json['angle_epsilon_rad'] as num?)?.toDouble() ?? 1e-5,
+      timeEpsilonS: (json['time_epsilon_s'] as num?)?.toDouble() ?? 1e-6,
+      normalEpsilon: (json['normal_epsilon'] as num?)?.toDouble() ?? 1e-6,
+      floatingOriginShiftThresholdM:
+          (json['floating_origin_shift_threshold_m'] as num?)?.toDouble() ??
+          10000.0,
+      maxSafeWorldCoordM:
+          (json['max_safe_world_coord_m'] as num?)?.toDouble() ?? 100000.0,
+      summary: (json['summary'] as String?) ?? '',
+    );
+  }
+
+  static const LokaraPrecisionPolicy fallbackV1 = LokaraPrecisionPolicy(
+    runtimePrecision: 'f32',
+    accumulationPrecision: 'f64',
+    positionEpsilonM: 1e-4,
+    angleEpsilonRad: 1e-5,
+    timeEpsilonS: 1e-6,
+    normalEpsilon: 1e-6,
+    floatingOriginShiftThresholdM: 10000.0,
+    maxSafeWorldCoordM: 100000.0,
+    summary: 'f32 runtime buffers (GPU/Filament friendly) with f64 accumulation for large-world origin offsets & long timelines; rebase origin at 10 km.',
+  );
+}
+
+@immutable
+class LokaraSpatialCoordinateSpec {
+  const LokaraSpatialCoordinateSpec({
+    required this.distanceUnit,
+    required this.timeUnit,
+    required this.angleUnit,
+    required this.handedness,
+    required this.upAxis,
+    required this.forwardAxis,
+    required this.rightAxis,
+    required this.basisVerifiedRightHanded,
+    required this.spaces,
+    required this.conversions,
+    required this.precisionPolicy,
+    required this.loadedFromRustFfi,
+  });
+
+  final String distanceUnit;
+  final String timeUnit;
+  final String angleUnit;
+  final String handedness;
+  final List<double> upAxis;
+  final List<double> forwardAxis;
+  final List<double> rightAxis;
+  final bool basisVerifiedRightHanded;
+  final List<String> spaces;
+  final List<String> conversions;
+  final LokaraPrecisionPolicy precisionPolicy;
+  final bool loadedFromRustFfi;
+
+  factory LokaraSpatialCoordinateSpec.fromRustJson(Map<String, dynamic> json) {
+    List<double> vec3(Object? raw, List<double> fallback) {
+      if (raw is List<dynamic> && raw.length == 3) {
+        return raw.map((e) => (e as num).toDouble()).toList();
+      }
+      return fallback;
+    }
+
+    return LokaraSpatialCoordinateSpec(
+      distanceUnit: (json['distance_unit'] as String?) ?? 'metres',
+      timeUnit: (json['time_unit'] as String?) ?? 'seconds',
+      angleUnit: (json['angle_unit'] as String?) ?? 'radians',
+      handedness: (json['handedness'] as String?) ?? 'right_handed',
+      upAxis: vec3(json['up_axis'], const <double>[0, 1, 0]),
+      forwardAxis: vec3(json['forward_axis'], const <double>[0, 0, -1]),
+      rightAxis: vec3(json['right_axis'], const <double>[1, 0, 0]),
+      basisVerifiedRightHanded:
+          (json['basis_verified_right_handed'] as bool?) ?? true,
+      spaces: ((json['spaces'] as List<dynamic>?) ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+      conversions: ((json['conversions'] as List<dynamic>?) ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+      precisionPolicy: LokaraPrecisionPolicy.fromRustJson(
+        (json['precision_policy'] as Map<String, dynamic>?) ?? const {},
+      ),
+      loadedFromRustFfi: true,
+    );
+  }
+
+  static const LokaraSpatialCoordinateSpec fallbackV1 =
+      LokaraSpatialCoordinateSpec(
+        distanceUnit: 'metres',
+        timeUnit: 'seconds',
+        angleUnit: 'radians',
+        handedness: 'right_handed',
+        upAxis: <double>[0, 1, 0],
+        forwardAxis: <double>[0, 0, -1],
+        rightAxis: <double>[1, 0, 0],
+        basisVerifiedRightHanded: true,
+        spaces: <String>[
+          'local (object-relative origin, meters, radians)',
+          'world (scene root origin, meters, right-handed Y-up -Z-forward)',
+        ],
+        conversions: <String>[
+          'length: m <-> cm <-> mm <-> km',
+          'time: s <-> ms <-> frames(fps)',
+          'angle: rad <-> deg (rad internal, deg at UI boundary)',
+          'axes: Y-up <-> Z-up (Blender / STL / 3MF print export)',
+          'handedness: RH (-Z forward) <-> LH (+Z forward) for interop',
+          'space: local_to_world / world_to_local (point & direction)',
+        ],
+        precisionPolicy: LokaraPrecisionPolicy.fallbackV1,
+        loadedFromRustFfi: false,
+      );
+}

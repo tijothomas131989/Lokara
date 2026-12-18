@@ -1727,4 +1727,82 @@ void main() {
       expect(find.textContaining('Recovery status (healthy):'), findsOneWidget);
     },
   );
+
+  test(
+    'Phase 4.1 SpatialCoordinateSpec parses Rust FFI payload accurately',
+    () {
+      final sp = LokaraSpatialCoordinateSpec.fromRustJson({
+        'distance_unit': 'metres',
+        'time_unit': 'seconds',
+        'angle_unit': 'radians',
+        'handedness': 'right_handed',
+        'up_axis': <double>[0, 1, 0],
+        'forward_axis': <double>[0, 0, -1],
+        'right_axis': <double>[1, 0, 0],
+        'basis_verified_right_handed': true,
+        'spaces': <String>['local', 'world'],
+        'conversions': <String>['length: m <-> cm <-> mm <-> km'],
+        'precision_policy': {
+          'runtime_precision': 'f32',
+          'accumulation_precision': 'f64',
+          'position_epsilon_m': 0.0001,
+          'angle_epsilon_rad': 0.00001,
+          'time_epsilon_s': 0.000001,
+          'normal_epsilon': 0.000001,
+          'floating_origin_shift_threshold_m': 10000.0,
+          'max_safe_world_coord_m': 100000.0,
+          'summary': 'f32 runtime with f64 accumulation.',
+        },
+      });
+      expect(sp.loadedFromRustFfi, isTrue);
+      expect(sp.distanceUnit, 'metres');
+      expect(sp.timeUnit, 'seconds');
+      expect(sp.angleUnit, 'radians');
+      expect(sp.basisVerifiedRightHanded, isTrue);
+      expect(sp.precisionPolicy.floatingOriginShiftThresholdM, 10000.0);
+    },
+  );
+
+  testWidgets(
+    'Phase 4.1 Settings displays Spatial & Units Contract modal cleanly',
+    (tester) async {
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      final themeCtrl = LokaraThemeController();
+      addTearDown(themeCtrl.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LokaraThemeFactory.buildThemeData(
+            family: themeCtrl.family,
+            mode: themeCtrl.mode,
+          ),
+          home: Scaffold(
+            body: SettingsScreen(
+              themeController: themeCtrl,
+              studioController: ctrl,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final btn = find.text('Inspect Spatial & Units Spec (4.1)');
+      await tester.scrollUntilVisible(
+        btn,
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(btn);
+      await tester.pumpAndSettle();
+      await tester.tap(btn);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Phase 4.1 — Units & Coordinate System'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('basis verified: true'), findsOneWidget);
+    },
+  );
 }
