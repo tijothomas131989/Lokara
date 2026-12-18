@@ -25,7 +25,8 @@ use lokara_domain::lifecycle::UiSessionState;
 use lokara_domain::logic::{RuleConflict, WorldRule};
 use lokara_domain::product_spec::ProductScopeSpec;
 use lokara_domain::project::{
-    ProjectInventoryItem, ProjectManifest, ProjectStructureSnapshot, QualityTier,
+    ProjectHealthStatus, ProjectIntegrityReport, ProjectInventoryItem, ProjectManifest,
+    ProjectStructureSnapshot, QualityTier,
 };
 use lokara_domain::tech_investigations::TechInvestigationSpec;
 use lokara_engine::{generate_mountain_valley_terrain, sample_terrain_height, SceneGraph};
@@ -555,6 +556,46 @@ impl LokaraRuntimeFacade {
         }
     }
 
+    pub fn verify_project_integrity(
+        &self,
+        project_id: &str,
+        available_storage_mb: u64,
+    ) -> BridgeResponse<ProjectIntegrityReport> {
+        match self
+            .projects
+            .verify_project_integrity(project_id, available_storage_mb)
+        {
+            Ok(report) => {
+                let level = if report.integrity_passed {
+                    "INFO"
+                } else {
+                    "WARN"
+                };
+                self.logs.record(
+                    level,
+                    "integrity",
+                    &format!("{project_id}: {}", report.summary),
+                );
+                BridgeResponse::success(report)
+            }
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    pub fn cleanup_project_tmp(&self, project_id: &str) -> BridgeResponse<usize> {
+        match self.projects.cleanup_orphan_tmp_files(project_id) {
+            Ok(removed) => {
+                self.logs.record(
+                    "INFO",
+                    "integrity",
+                    &format!("Cleaned {removed} incomplete .tmp file(s) under {project_id}"),
+                );
+                BridgeResponse::success(removed)
+            }
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
     pub fn list_world_rules(&self) -> BridgeResponse<Vec<WorldRule>> {
         match self.logic.load_registry() {
             Ok(reg) => BridgeResponse::success(reg.list_all().into_iter().cloned().collect()),
@@ -613,10 +654,33 @@ impl LokaraRuntimeFacade {
 
     pub fn run_full_diagnostics(&self, audited_at_utc: &str) -> DiagnosticsSnapshot {
         let logic_ok = self.logic_repo.read_active_markdown().is_ok();
+        let inventory = self.projects.inspect_inventory().unwrap_or_default();
+        let healthy_projects = inventory
+            .iter()
+            .filter(|i| i.status == ProjectHealthStatus::Ok)
+            .count();
+        let flagged_projects = inventory.len().saturating_sub(healthy_projects);
         let probes: Vec<Arc<dyn DiagnosticsProbePort>> = SubsystemGroup::ALL
             .iter()
             .map(|group| {
                 let (healthy, summary) = match group {
+                    SubsystemGroup::ProjectStorage => {
+                        if flagged_projects == 0 {
+                            (
+                                true,
+                                format!(
+                                    "{healthy_projects} healthy project(s) verified with atomic SHA-256 manifests."
+                                ),
+                            )
+                        } else {
+                            (
+                                false,
+                                format!(
+                                    "{flagged_projects} project(s) require recovery or newer schema version."
+                                ),
+                            )
+                        }
+                    }
                     SubsystemGroup::WorldLogicSystem => (
                         logic_ok,
                         if logic_ok {

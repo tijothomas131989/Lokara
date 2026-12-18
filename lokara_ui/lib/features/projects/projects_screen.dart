@@ -568,12 +568,16 @@ class _ProjectStructureSheet extends StatefulWidget {
 
 class _ProjectStructureSheetState extends State<_ProjectStructureSheet> {
   late LokaraProjectStructureSnapshot _snap;
+  late LokaraProjectIntegrityReport _integrity;
   String? _statusMessage;
 
   @override
   void initState() {
     super.initState();
     _snap = widget.controller.inspectProjectStructure(widget.project.projectId);
+    _integrity = widget.controller.verifyProjectIntegrity(
+      widget.project.projectId,
+    );
   }
 
   void _clearCache() {
@@ -584,6 +588,30 @@ class _ProjectStructureSheetState extends State<_ProjectStructureSheet> {
       _snap = next;
       _statusMessage =
           'Regenerable cache cleared safely. All Source Data preserved (${formatBytesReadable(next.storage.sourceBytes)}).';
+    });
+  }
+
+  void _runIntegrityAudit() {
+    final report = widget.controller.verifyProjectIntegrity(
+      widget.project.projectId,
+    );
+    setState(() {
+      _integrity = report;
+      _statusMessage = report.summary;
+    });
+  }
+
+  void _cleanOrphanTmp() {
+    final removed = widget.controller.cleanupProjectTmpFiles(
+      widget.project.projectId,
+    );
+    final report = widget.controller.verifyProjectIntegrity(
+      widget.project.projectId,
+    );
+    setState(() {
+      _integrity = report;
+      _statusMessage =
+          'Removed $removed incomplete .tmp file(s). ${report.summary}';
     });
   }
 
@@ -688,6 +716,71 @@ class _ProjectStructureSheetState extends State<_ProjectStructureSheet> {
                     label: 'Clear Generated Cache',
                     icon: Icons.cleaning_services_rounded,
                     onPressed: _clearCache,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            LokaraCard(
+              child: Column(
+                children: [
+                  const LokaraSectionHeader(
+                    title: 'Integrity & Reliability Audit',
+                    subtitle: 'Verifies SHA-256 sidecars, .bak recovery snapshots, incomplete .tmp writes & free disk space',
+                  ),
+                  const SizedBox(height: 8),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      _MetricPill(
+                        label: 'Manifest SHA-256',
+                        value: _integrity.manifestChecksumValid
+                            ? 'PASS'
+                            : 'FAIL',
+                      ),
+                      _MetricPill(
+                        label: 'Scene SHA-256',
+                        value: _integrity.sceneChecksumValid ? 'PASS' : 'FAIL',
+                      ),
+                      _MetricPill(
+                        label: 'Orphan .tmp',
+                        value: '${_integrity.orphanTmpFiles.length}',
+                      ),
+                      _MetricPill(
+                        label: 'Free Disk',
+                        value: '${_integrity.availableStorageMb} MB',
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    _integrity.summary,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: _integrity.integrityPassed ? c.success : c.warning,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        onPressed: _runIntegrityAudit,
+                        icon: const Icon(Icons.verified_user_outlined),
+                        label: const Text('Run Integrity Audit'),
+                      ),
+                      if (_integrity.orphanTmpFiles.isNotEmpty)
+                        FilledButton.icon(
+                          onPressed: _cleanOrphanTmp,
+                          icon: const Icon(Icons.delete_sweep_outlined),
+                          label: const Text('Clean Incomplete .tmp'),
+                        ),
+                    ],
                   ),
                 ],
               ),

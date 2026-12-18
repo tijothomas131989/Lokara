@@ -613,3 +613,130 @@ fn audio_timeline_fade_and_adaptive_thermal_budget_governor_work() {
     assert!(!decision.allow_ai_model_load);
     assert!(decision.pause_background_chunks);
 }
+
+#[test]
+fn phase_2_reliability_and_acceptance_tests() {
+    use lokara_adapters::atomic_write_with_snapshot;
+    use lokara_app::{AppError, ProjectRepository, ProjectUseCases};
+    use lokara_domain::project::ProjectManifest;
+    use std::sync::Arc;
+
+    let dir = temp_test_dir("phase23_reliability");
+
+    // Acceptance 1: Create, close (drop facade), and reopen a project cleanly.
+    {
+        let f1 = LokaraRuntimeFacade::initialize(&dir, 4096);
+        let created = f1.create_project_with_tier(
+            "rel_proj",
+            "Rel Glacier",
+            "Original description",
+            12345,
+            "advanced",
+            "2026-12-18T12:00:00Z",
+        );
+        assert!(created.ok);
+    }
+    let f2 = LokaraRuntimeFacade::initialize(&dir, 4096);
+    let reopened = f2.open_project_and_touch("rel_proj", "2026-12-18T12:05:00Z");
+    assert!(reopened.ok);
+    let (item, scene) = reopened.data.unwrap();
+    assert_eq!(item.manifest.as_ref().unwrap().title, "Rel Glacier");
+    assert!(scene.nodes.len() >= 10);
+
+    let audit_ok = f2.verify_project_integrity("rel_proj", 2048);
+    assert!(audit_ok.ok);
+    let report_ok = audit_ok.data.unwrap();
+    assert!(report_ok.integrity_passed);
+    assert!(report_ok.manifest_checksum_valid);
+    assert!(report_ok.scene_checksum_valid);
+    assert!(report_ok.orphan_tmp_files.is_empty());
+
+    // Acceptance 2: Duplicate project without sharing mutable state.
+    let dup = f2.duplicate_project("rel_proj", "rel_copy", "Rel Copy", "2026-12-18T12:06:00Z");
+    assert!(dup.ok);
+    assert!(
+        f2.rename_project("rel_copy", "Edited Copy Title", "2026-12-18T12:07:00Z")
+            .ok
+    );
+    let orig_after = f2
+        .open_project_and_touch("rel_proj", "2026-12-18T12:08:00Z")
+        .data
+        .unwrap()
+        .0;
+    assert_eq!(orig_after.manifest.unwrap().title, "Rel Glacier");
+
+    // 2.3.2 & 2.3.8 & 2.3.9: Reject empty writes, simulate app termination during save (.tmp + truncated manifest), recover last valid state.
+    let target_dummy = dir.join("empty_test.json");
+    assert!(atomic_write_with_snapshot(&target_dummy, None, b"").is_err());
+
+    // Write rev 2 so history/project.json.bak holds rev 1
+    assert!(
+        f2.rename_project("rel_proj", "Rel Glacier Rev2", "2026-12-18T12:09:00Z")
+            .ok
+    );
+    let proj_dir = dir.join("projects").join("rel_proj");
+    fs::write(proj_dir.join("project.json"), "{truncated_crash_write").unwrap();
+    fs::write(proj_dir.join("project.json.tmp"), "{\"partial\":").unwrap();
+
+    let audit_corrupt = f2.verify_project_integrity("rel_proj", 2048).data.unwrap();
+    assert!(!audit_corrupt.integrity_passed);
+    assert!(!audit_corrupt.manifest_checksum_valid);
+    assert_eq!(audit_corrupt.orphan_tmp_files, vec!["project.json.tmp"]);
+    assert!(audit_corrupt.manifest_backup_present);
+
+    let recovered = f2.recover_project("rel_proj", "2026-12-18T12:10:00Z");
+    assert!(recovered.ok);
+    let audit_fixed = f2.verify_project_integrity("rel_proj", 2048).data.unwrap();
+    assert!(audit_fixed.integrity_passed);
+    assert!(audit_fixed.orphan_tmp_files.is_empty());
+
+    // Acceptance 4 & 2.3.7: Detect invalid/unsupported manifest without crashing + storage exhaustion check.
+    let repo = Arc::new(FileProjectRepository::new(dir.join("projects")));
+    let invalid_m =
+        ProjectManifest::new("rel_bad", "Valid Temp", "Desc", 1, "2026-12-18T12:11:00Z").unwrap();
+    repo.save_manifest(&invalid_m).unwrap();
+    let bad_dir = dir.join("projects").join("rel_bad");
+    fs::write(bad_dir.join("project.json"), "not valid json").unwrap();
+    assert!(f2.list_projects().ok);
+
+    let err = ProjectUseCases::<FileProjectRepository>::check_storage_headroom(8, 32).unwrap_err();
+    assert_eq!(err.error_code(), "ERR_INSUFFICIENT_STORAGE");
+    assert!(matches!(err, AppError::InsufficientStorage { .. }));
+
+    // 2.3.10: Test project reopen after upgrade (legacy pre-2.2 folder containing only project.json & scene_graph.json).
+    let legacy_id = "legacy_upgrade_proj";
+    let legacy_m = ProjectManifest::new(
+        legacy_id,
+        "Legacy Pre-2.2",
+        "Old folder",
+        444,
+        "2026-01-01T00:00:00Z",
+    )
+    .unwrap();
+    repo.save_manifest(&legacy_m).unwrap();
+    let legacy_scene = generate_vertical_slice_scene(legacy_id, 444);
+    repo.save_scene(&legacy_scene).unwrap();
+    assert!(!dir
+        .join("projects")
+        .join(legacy_id)
+        .join("story")
+        .join("brief.json")
+        .exists());
+
+    let upgraded = f2.open_project_and_touch(legacy_id, "2026-12-18T12:12:00Z");
+    assert!(upgraded.ok);
+    assert!(dir
+        .join("projects")
+        .join(legacy_id)
+        .join("story")
+        .join("brief.json")
+        .exists());
+    assert!(dir
+        .join("projects")
+        .join(legacy_id)
+        .join("camera")
+        .join("shots.json")
+        .exists());
+
+    let _ = fs::remove_dir_all(&dir);
+}

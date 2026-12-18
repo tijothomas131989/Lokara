@@ -331,3 +331,18 @@ pub fn validate_project_relative_asset(
     validate_project_id(project_id)?;
     validate_safe_relative_path(rel_path)
 }
+
+/// Phase 2.3 Storage Reliability & Integrity Audit Report.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectIntegrityReport {
+    pub project_id: String,
+    pub manifest_checksum_valid: bool,
+    pub scene_checksum_valid: bool,
+    pub manifest_backup_present: bool,
+    pub scene_backup_present: bool,
+    pub orphan_tmp_files: Vec<String>,
+    pub available_storage_mb: u64,
+    pub storage_exhaustion_risk: bool,
+    pub integrity_passed: bool,
+    pub summary: String,
+}

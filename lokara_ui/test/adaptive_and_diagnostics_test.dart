@@ -792,6 +792,38 @@ void main() {
 
       expect(find.text('Generated Cache: 0 B'), findsOneWidget);
       expect(find.textContaining('All Source Data preserved'), findsOneWidget);
+
+      final auditBtn = find.text('Run Integrity Audit');
+      await tester.scrollUntilVisible(
+        auditBtn,
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.ensureVisible(auditBtn);
+      await tester.pumpAndSettle();
+      expect(find.text('Manifest SHA-256: PASS'), findsOneWidget);
+      await tester.tap(auditBtn);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('0 incomplete .tmp files'), findsWidgets);
     },
   );
+
+  test('Phase 2.3 ProjectIntegrityReport parses SHA-256, orphan tmp files & storage exhaustion', () {
+    final dirty = LokaraProjectIntegrityReport.fromRustJson({
+      'project_id': 'crash_proj',
+      'manifest_checksum_valid': false,
+      'scene_checksum_valid': true,
+      'manifest_backup_present': true,
+      'scene_backup_present': true,
+      'orphan_tmp_files': ['project.json.tmp'],
+      'available_storage_mb': 32,
+      'storage_exhaustion_risk': true,
+      'integrity_passed': false,
+      'summary': 'Integrity alert: manifest_sha=false, orphan_tmp=1',
+    });
+    expect(dirty.loadedFromRustFfi, isTrue);
+    expect(dirty.integrityPassed, isFalse);
+    expect(dirty.storageExhaustionRisk, isTrue);
+    expect(dirty.orphanTmpFiles, ['project.json.tmp']);
+  });
 }

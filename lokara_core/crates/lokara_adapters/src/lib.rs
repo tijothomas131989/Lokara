@@ -17,10 +17,11 @@ use lokara_domain::lifecycle::UiSessionState;
 use lokara_domain::logic::parse_world_logic_markdown;
 use lokara_domain::project::{
     validate_project_id, verify_unique_object_ids, CameraShotsFile, CameraTimelineFile,
-    DataClassification, ProjectDomainError, ProjectHealthStatus, ProjectInventoryItem,
-    ProjectManifest, ProjectMigrationPolicy, ProjectPathEntry, ProjectStorageBreakdown,
-    ProjectStructureSnapshot, StoryBriefFile, StoryPlanFile, WorldMetadataFile,
-    CURRENT_PROJECT_SCHEMA_VERSION, PROJECT_STANDARD_DIRS, PROJECT_STANDARD_FILES,
+    DataClassification, ProjectDomainError, ProjectHealthStatus, ProjectIntegrityReport,
+    ProjectInventoryItem, ProjectManifest, ProjectMigrationPolicy, ProjectPathEntry,
+    ProjectStorageBreakdown, ProjectStructureSnapshot, StoryBriefFile, StoryPlanFile,
+    WorldMetadataFile, CURRENT_PROJECT_SCHEMA_VERSION, PROJECT_STANDARD_DIRS,
+    PROJECT_STANDARD_FILES,
 };
 use lokara_engine::{generate_vertical_slice_scene, SceneGraph};
 use serde::{Deserialize, Serialize};
@@ -30,39 +31,64 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-/// Atomic write helper: writes to `.tmp`, flushes, snapshots existing file if present, and renames.
+fn map_write_io_err(e: std::io::Error) -> AppError {
+    if e.kind() == std::io::ErrorKind::StorageFull || e.raw_os_error() == Some(28) {
+        AppError::InsufficientStorage {
+            required_mb: 16,
+            available_mb: 0,
+            detail: e.to_string(),
+        }
+    } else {
+        AppError::Project(e.to_string())
+    }
+}
+
+/// Atomic write helper: validates non-empty payload, writes `.tmp`, flushes, snapshots existing file, and renames.
 pub fn atomic_write_with_snapshot(
     target_path: &Path,
     snapshot_dir: Option<&Path>,
     bytes: &[u8],
 ) -> Result<String, AppError> {
+    if bytes.is_empty() {
+        return Err(AppError::Project(
+            "refusing to commit empty 0-byte payload during atomic write".into(),
+        ));
+    }
     if let Some(parent) = target_path.parent() {
-        fs::create_dir_all(parent).map_err(|e| AppError::Project(e.to_string()))?;
+        fs::create_dir_all(parent).map_err(map_write_io_err)?;
     }
 
     let mut hasher = Sha256::new();
     hasher.update(bytes);
     let checksum = format!("{:x}", hasher.finalize());
 
-    let tmp_path = target_path.with_extension("tmp");
+    let tmp_name = target_path
+        .file_name()
+        .map(|n| format!("{}.tmp", n.to_string_lossy()))
+        .unwrap_or_else(|| "write.tmp".to_string());
+    let tmp_path = target_path.with_file_name(tmp_name);
     {
-        let mut f = fs::File::create(&tmp_path).map_err(|e| AppError::Project(e.to_string()))?;
-        f.write_all(bytes)
-            .map_err(|e| AppError::Project(e.to_string()))?;
-        f.sync_all().map_err(|e| AppError::Project(e.to_string()))?;
+        let mut f = fs::File::create(&tmp_path).map_err(map_write_io_err)?;
+        f.write_all(bytes).map_err(map_write_io_err)?;
+        f.sync_all().map_err(map_write_io_err)?;
     }
 
     if target_path.exists() {
         if let Some(snap_dir) = snapshot_dir {
-            fs::create_dir_all(snap_dir).map_err(|e| AppError::Project(e.to_string()))?;
+            fs::create_dir_all(snap_dir).map_err(map_write_io_err)?;
             if let Some(name) = target_path.file_name() {
                 let snap_path = snap_dir.join(format!("{}.bak", name.to_string_lossy()));
-                let _ = fs::copy(target_path, snap_path);
+                fs::copy(target_path, snap_path).map_err(map_write_io_err)?;
             }
         }
     }
 
-    fs::rename(&tmp_path, target_path).map_err(|e| AppError::Project(e.to_string()))?;
+    fs::rename(&tmp_path, target_path).map_err(map_write_io_err)?;
+    if let Some(parent) = target_path.parent() {
+        if let Ok(dir_handle) = fs::File::open(parent) {
+            let _ = dir_handle.sync_all();
+        }
+    }
     Ok(checksum)
 }
 
@@ -303,7 +329,9 @@ impl ProjectRepository for FileProjectRepository {
         let scene_path = dir.join("world").join("scene_graph.json");
         let json =
             serde_json::to_vec_pretty(scene).map_err(|e| AppError::Project(e.to_string()))?;
-        atomic_write_with_snapshot(&scene_path, Some(&history), &json)?;
+        let checksum = atomic_write_with_snapshot(&scene_path, Some(&history), &json)?;
+        let sha_path = dir.join("world").join("scene_graph.sha256");
+        let _ = atomic_write_with_snapshot(&sha_path, None, checksum.as_bytes());
         Ok(())
     }
 
@@ -390,7 +418,12 @@ impl ProjectRepository for FileProjectRepository {
         self.save_manifest(&manifest)?;
 
         let scene = match self.load_scene(project_id) {
-            Ok(s) => s,
+            Ok(s) => {
+                if !dir.join("world").join("scene_graph.sha256").is_file() {
+                    self.save_scene(&s)?;
+                }
+                s
+            }
             Err(_) => {
                 let rebuilt = generate_vertical_slice_scene(
                     &manifest.project_id,
@@ -401,6 +434,8 @@ impl ProjectRepository for FileProjectRepository {
             }
         };
 
+        let _ = self.cleanup_orphan_tmp_files(project_id);
+        let _ = self.scaffold_project_structure(&manifest, &manifest.description);
         let storage_bytes = Self::dir_size_recursive(&dir);
         let bak_exists = dir.join("history").join("project.json.bak").exists();
         Ok(ProjectInventoryItem {
@@ -552,9 +587,99 @@ impl ProjectRepository for FileProjectRepository {
         fs::create_dir_all(&cache_dir).map_err(|e| AppError::Project(e.to_string()))?;
         self.inspect_project_structure(project_id)
     }
+
+    fn verify_project_integrity(
+        &self,
+        project_id: &str,
+        available_storage_mb: u64,
+    ) -> Result<ProjectIntegrityReport, AppError> {
+        let dir = self.project_dir(project_id)?;
+        let manifest_path = dir.join("project.json");
+        let manifest_sha_path = dir.join("project.sha256");
+        let scene_path = dir.join("world").join("scene_graph.json");
+        let scene_sha_path = dir.join("world").join("scene_graph.sha256");
+
+        let manifest_checksum_valid = fs::read_to_string(&manifest_sha_path)
+            .ok()
+            .and_then(|hex| verify_file_sha256(&manifest_path, &hex).ok())
+            .unwrap_or(false);
+        let scene_checksum_valid = fs::read_to_string(&scene_sha_path)
+            .ok()
+            .and_then(|hex| verify_file_sha256(&scene_path, &hex).ok())
+            .unwrap_or(false);
+
+        let manifest_backup_present = dir.join("history").join("project.json.bak").is_file();
+        let scene_backup_present = dir.join("history").join("scene_graph.json.bak").is_file();
+
+        let mut orphan_tmp_files = Vec::new();
+        Self::collect_orphan_tmp_files(&dir, &dir, &mut orphan_tmp_files);
+        let storage_exhaustion_risk = available_storage_mb < 64;
+        let integrity_passed = manifest_checksum_valid
+            && scene_checksum_valid
+            && orphan_tmp_files.is_empty()
+            && !storage_exhaustion_risk;
+
+        let summary = if integrity_passed {
+            format!(
+                "SHA-256 checksums verified ({} MB free, 0 incomplete .tmp files).",
+                available_storage_mb
+            )
+        } else {
+            format!(
+                "Integrity alert: manifest_sha={}, scene_sha={}, orphan_tmp={}, free_mb={}",
+                manifest_checksum_valid,
+                scene_checksum_valid,
+                orphan_tmp_files.len(),
+                available_storage_mb
+            )
+        };
+
+        Ok(ProjectIntegrityReport {
+            project_id: project_id.to_string(),
+            manifest_checksum_valid,
+            scene_checksum_valid,
+            manifest_backup_present,
+            scene_backup_present,
+            orphan_tmp_files,
+            available_storage_mb,
+            storage_exhaustion_risk,
+            integrity_passed,
+            summary,
+        })
+    }
+
+    fn cleanup_orphan_tmp_files(&self, project_id: &str) -> Result<usize, AppError> {
+        let dir = self.project_dir(project_id)?;
+        let mut orphans = Vec::new();
+        Self::collect_orphan_tmp_files(&dir, &dir, &mut orphans);
+        let mut removed = 0usize;
+        for rel in orphans {
+            let full = dir.join(&rel);
+            if full.is_file() && fs::remove_file(&full).is_ok() {
+                removed += 1;
+            }
+        }
+        Ok(removed)
+    }
 }
 
 impl FileProjectRepository {
+    fn collect_orphan_tmp_files(root: &Path, cur: &Path, out: &mut Vec<String>) {
+        if let Ok(entries) = fs::read_dir(cur) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_dir() {
+                    Self::collect_orphan_tmp_files(root, &p, out);
+                } else if let Some(ext) = p.extension().and_then(|e| e.to_str()) {
+                    if ext == "tmp" || ext == "part" {
+                        if let Ok(rel) = p.strip_prefix(root) {
+                            out.push(rel.to_string_lossy().replace('\\', "/"));
+                        }
+                    }
+                }
+            }
+        }
+    }
     fn seed_json_if_missing<T: Serialize>(
         project_dir: &Path,
         rel_path: &str,

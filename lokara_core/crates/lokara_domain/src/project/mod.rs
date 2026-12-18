@@ -5,8 +5,8 @@ pub mod structure;
 pub use structure::{
     validate_project_relative_asset, validate_stable_object_id, verify_unique_object_ids,
     CameraShotEntry, CameraShotsFile, CameraTimelineFile, DataClassification,
-    ProjectMigrationPolicy, ProjectPathEntry, ProjectStorageBreakdown, ProjectStructureSnapshot,
-    RelativeAssetRef, StoryBriefFile, StoryPlanFile, WorldMetadataFile,
+    ProjectIntegrityReport, ProjectMigrationPolicy, ProjectPathEntry, ProjectStorageBreakdown,
+    ProjectStructureSnapshot, RelativeAssetRef, StoryBriefFile, StoryPlanFile, WorldMetadataFile,
     CURRENT_ARTIFACT_SCHEMA_VERSION, PROJECT_STANDARD_DIRS, PROJECT_STANDARD_FILES,
 };
 

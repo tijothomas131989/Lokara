@@ -65,4 +65,7 @@ class LokaraNativeBridge {
   String? tryRecoverProject(String projectId, String timestampUtc) => null;
   String? tryInspectProjectStructure(String projectId) => null;
   String? tryClearProjectCache(String projectId) => null;
+  String? tryVerifyProjectIntegrity(String projectId, int availStorageMb) =>
+      null;
+  String? tryCleanupProjectTmp(String projectId) => null;
 }

@@ -16,8 +16,8 @@ use lokara_domain::director_contract::{
 };
 use lokara_domain::logic::{parse_world_logic_markdown, RuleConflict, RuleRegistry, WorldRule};
 use lokara_domain::project::{
-    validate_project_id, ProjectHealthStatus, ProjectInventoryItem, ProjectManifest,
-    ProjectStructureSnapshot, QualityTier,
+    validate_project_id, ProjectHealthStatus, ProjectIntegrityReport, ProjectInventoryItem,
+    ProjectManifest, ProjectStructureSnapshot, QualityTier,
 };
 use lokara_engine::{generate_vertical_slice_scene, SceneGraph};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -44,6 +44,12 @@ pub enum AppError {
     Ai(String),
     #[error("insufficient memory: required {required_mb} MB, available {available_mb} MB")]
     InsufficientMemory { required_mb: u64, available_mb: u64 },
+    #[error("insufficient storage ({available_mb} MB free < {required_mb} MB required): {detail}")]
+    InsufficientStorage {
+        required_mb: u64,
+        available_mb: u64,
+        detail: String,
+    },
     #[error("operation cancelled")]
     Cancelled,
 }
@@ -58,6 +64,7 @@ impl AppError {
             AppError::Logic(_) => "ERR_LOGIC",
             AppError::Ai(_) => "ERR_AI_ORCHESTRATOR",
             AppError::InsufficientMemory { .. } => "ERR_INSUFFICIENT_MEMORY",
+            AppError::InsufficientStorage { .. } => "ERR_INSUFFICIENT_STORAGE",
             AppError::Cancelled => "ERR_CANCELLED",
         }
     }
@@ -67,6 +74,7 @@ impl AppError {
         matches!(
             self,
             AppError::InsufficientMemory { .. }
+                | AppError::InsufficientStorage { .. }
                 | AppError::Cancelled
                 | AppError::Ai(_)
                 | AppError::NeedsRecovery { .. }
@@ -120,6 +128,12 @@ pub trait ProjectRepository: Send + Sync {
     ) -> Result<ProjectStructureSnapshot, AppError>;
     fn clear_generated_cache(&self, project_id: &str)
         -> Result<ProjectStructureSnapshot, AppError>;
+    fn verify_project_integrity(
+        &self,
+        project_id: &str,
+        available_storage_mb: u64,
+    ) -> Result<ProjectIntegrityReport, AppError>;
+    fn cleanup_orphan_tmp_files(&self, project_id: &str) -> Result<usize, AppError>;
 }
 
 pub trait LogicRepository: Send + Sync {
@@ -324,6 +338,33 @@ impl<R: ProjectRepository> ProjectUseCases<R> {
     ) -> Result<ProjectStructureSnapshot, AppError> {
         validate_project_id(project_id).map_err(|e| AppError::Project(e.to_string()))?;
         self.repo.clear_generated_cache(project_id)
+    }
+
+    pub fn verify_project_integrity(
+        &self,
+        project_id: &str,
+        available_storage_mb: u64,
+    ) -> Result<ProjectIntegrityReport, AppError> {
+        validate_project_id(project_id).map_err(|e| AppError::Project(e.to_string()))?;
+        self.repo
+            .verify_project_integrity(project_id, available_storage_mb)
+    }
+
+    pub fn cleanup_orphan_tmp_files(&self, project_id: &str) -> Result<usize, AppError> {
+        validate_project_id(project_id).map_err(|e| AppError::Project(e.to_string()))?;
+        self.repo.cleanup_orphan_tmp_files(project_id)
+    }
+
+    pub fn check_storage_headroom(available_mb: u64, required_mb: u64) -> Result<(), AppError> {
+        if available_mb < required_mb {
+            return Err(AppError::InsufficientStorage {
+                required_mb,
+                available_mb,
+                detail: "Free disk space on device before saving or exporting project files."
+                    .into(),
+            });
+        }
+        Ok(())
     }
 
     pub fn inspect_inventory(&self) -> Result<Vec<ProjectInventoryItem>, AppError> {

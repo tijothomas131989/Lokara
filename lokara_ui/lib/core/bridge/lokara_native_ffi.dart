@@ -124,6 +124,15 @@ typedef _LokaraCreateProjTierDart = ffi.Pointer<ffi.Char> Function(
   ffi.Pointer<ffi.Char>,
 );
 
+typedef _LokaraStrU64Native = ffi.Pointer<ffi.Char> Function(
+  ffi.Pointer<ffi.Char>,
+  ffi.Uint64,
+);
+typedef _LokaraStrU64Dart = ffi.Pointer<ffi.Char> Function(
+  ffi.Pointer<ffi.Char>,
+  int,
+);
+
 typedef _LokaraFreeNative = ffi.Void Function(ffi.Pointer<ffi.Char>);
 typedef _LokaraFreeDart = void Function(ffi.Pointer<ffi.Char>);
 
@@ -238,6 +247,14 @@ class LokaraNativeBridge {
           .lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
             'lokara_clear_project_cache',
           );
+      _verifyIntegrity = _lib!
+          .lookupFunction<_LokaraStrU64Native, _LokaraStrU64Dart>(
+            'lokara_verify_project_integrity',
+          );
+      _cleanupTmp = _lib!
+          .lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
+            'lokara_cleanup_project_tmp',
+          );
       _free = _lib!.lookupFunction<_LokaraFreeNative, _LokaraFreeDart>(
         'lokara_free_string',
       );
@@ -276,6 +293,8 @@ class LokaraNativeBridge {
   _LokaraTwoStrDart? _recoverProject;
   _LokaraOneStrDart? _inspectStructure;
   _LokaraOneStrDart? _clearCache;
+  _LokaraStrU64Dart? _verifyIntegrity;
+  _LokaraOneStrDart? _cleanupTmp;
   _LokaraFreeDart? _free;
 
   bool get isNativeLoaded => _lib != null;
@@ -587,6 +606,28 @@ class LokaraNativeBridge {
 
   String? tryClearProjectCache(String projectId) {
     final fn = _clearCache;
+    if (fn == null) return null;
+    final p1 = _allocUtf8(projectId);
+    try {
+      return _consumeUtf8(fn(p1));
+    } finally {
+      _freeAlloc(p1);
+    }
+  }
+
+  String? tryVerifyProjectIntegrity(String projectId, int availStorageMb) {
+    final fn = _verifyIntegrity;
+    if (fn == null) return null;
+    final p1 = _allocUtf8(projectId);
+    try {
+      return _consumeUtf8(fn(p1, availStorageMb));
+    } finally {
+      _freeAlloc(p1);
+    }
+  }
+
+  String? tryCleanupProjectTmp(String projectId) {
+    final fn = _cleanupTmp;
     if (fn == null) return null;
     final p1 = _allocUtf8(projectId);
     try {

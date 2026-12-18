@@ -94,6 +94,7 @@ class LokaraStudioController extends ChangeNotifier {
   String _runtimeDataDir = '';
   int _deviceTotalRamMb = 4096;
   int _deviceAvailRamMb = 2048;
+  int _deviceAvailStorageMb = 2048;
   String? _lastBridgeError;
   LokaraProductScopeSpec _productSpec = LokaraProductScopeSpec.fallbackV1();
   LokaraTechInvestigationSpec _techSpec =
@@ -144,6 +145,7 @@ class LokaraStudioController extends ChangeNotifier {
   String get runtimeDataDir => _runtimeDataDir;
   int get deviceTotalRamMb => _deviceTotalRamMb;
   int get deviceAvailRamMb => _deviceAvailRamMb;
+  int get deviceAvailStorageMb => _deviceAvailStorageMb;
   String? get lastBridgeError => _lastBridgeError;
   Locale get locale => _locale;
   LokaraProductScopeSpec get productSpec => _productSpec;
@@ -214,6 +216,7 @@ class LokaraStudioController extends ChangeNotifier {
         dataDir = env.appDataDir;
         _deviceTotalRamMb = env.totalRamMb;
         _deviceAvailRamMb = env.availRamMb;
+        _deviceAvailStorageMb = env.availStorageMb;
       }
     } catch (_) {
       // Fallback handled below when channel is unavailable on host desktop
@@ -940,6 +943,42 @@ class LokaraStudioController extends ChangeNotifier {
       notifyListeners();
     }
     return snap;
+  }
+
+  /// Audits SHA-256 checksums, `.bak` snapshots, `.tmp` incomplete writes & disk space (`2.3`).
+  LokaraProjectIntegrityReport verifyProjectIntegrity(String projectId) {
+    final bridge = LokaraNativeBridge.instance;
+    if (_nativeConnected && bridge.isNativeLoaded) {
+      final decoded = _decodeBridgeResponse(
+        bridge.tryVerifyProjectIntegrity(projectId, _deviceAvailStorageMb),
+      );
+      if (decoded != null &&
+          decoded['ok'] == true &&
+          decoded['data'] is Map<String, dynamic>) {
+        return LokaraProjectIntegrityReport.fromRustJson(
+          decoded['data'] as Map<String, dynamic>,
+        );
+      }
+    }
+    return LokaraProjectIntegrityReport.fallbackFor(
+      projectId,
+      availStorageMb: _deviceAvailStorageMb,
+    );
+  }
+
+  /// Cleans up incomplete `.tmp` / `.part` files left by interrupted writes (`2.3.5`).
+  int cleanupProjectTmpFiles(String projectId) {
+    final bridge = LokaraNativeBridge.instance;
+    if (_nativeConnected && bridge.isNativeLoaded) {
+      final decoded = _decodeBridgeResponse(
+        bridge.tryCleanupProjectTmp(projectId),
+      );
+      if (decoded != null && decoded['ok'] == true && decoded['data'] is int) {
+        notifyListeners();
+        return decoded['data'] as int;
+      }
+    }
+    return 0;
   }
 
   /// Generates a seeded 3D terrain + cube probe mesh directly from Rust via FFI.

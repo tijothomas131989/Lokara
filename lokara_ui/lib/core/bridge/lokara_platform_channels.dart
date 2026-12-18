@@ -5,11 +5,13 @@ class LokaraAndroidRuntimeEnv {
     required this.appDataDir,
     required this.totalRamMb,
     required this.availRamMb,
+    this.availStorageMb = 2048,
   });
 
   final String appDataDir;
   final int totalRamMb;
   final int availRamMb;
+  final int availStorageMb;
 }
 
 class LokaraGpuProbeInfo {
@@ -90,6 +92,7 @@ class LokaraPlatformChannels {
         appDataDir: (raw['appDataDir'] as String?) ?? '',
         totalRamMb: (raw['totalRamMb'] as num?)?.toInt() ?? 4096,
         availRamMb: (raw['availRamMb'] as num?)?.toInt() ?? 2048,
+        availStorageMb: (raw['availStorageMb'] as num?)?.toInt() ?? 2048,
       );
     } on MissingPluginException {
       return null;

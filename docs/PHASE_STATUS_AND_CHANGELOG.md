@@ -26,12 +26,18 @@
 | :--- | :--- | :--- | :--- |
 | **2.1** | Project Lifecycle, Health Detection & Recovery (10 sub-items: create, open, rename, duplicate, archive, confirmed delete, last-opened time, storage usage, unsupported version detection, backup & seed recovery flow) | **`DONE`** | [21_project_lifecycle.md](phase_2/21_project_lifecycle.md), `lokara_domain::project::ProjectInventoryItem`, `FileProjectRepository` health/size/recovery, 8 new `lokara_*` project FFI APIs & upgraded `ProjectsHomeScreen` |
 | **2.2** | Project Structure & Schema Contracts (`project.json`, `story/`, `world/`, `characters/`, `animation/`, `camera/`, `materials/`, `references/`, `generated/`, `exports/`, `history/`, stable object IDs, relative asset paths, cache vs source separation & migration policy) | **`DONE`** | [22_project_structure.md](phase_2/22_project_structure.md), `lokara_domain::project::structure`, non-destructive scaffolding + `lokara_inspect_project_structure` / `lokara_clear_project_cache` FFI & Structure Inspector sheet |
-| **2.3** | Storage Reliability & Integrity Auditing (atomic replacement validation, checksum verification, `.bak` rotation, crash-safe writes & corruption resilience) | `NEXT` | Next incremental step after user reviews `2.2` |
+| **2.3** | Storage Reliability & Integrity Auditing (10 sub-items: atomic replace, pre-commit validation, `.bak` snapshots, manifest + scene SHA-256 sidecars, orphan `.tmp` detection, recovery, `StatFs` storage exhaustion handling & crash/upgrade tests) | **`DONE`** | [23_storage_reliability.md](phase_2/23_storage_reliability.md), `ProjectIntegrityReport`, `ERR_INSUFFICIENT_STORAGE`, `lokara_verify_project_integrity` / `lokara_cleanup_project_tmp`, Android `StatFs` & Structure Sheet Audit UI |
+
+## Phase 3 — Master World Logic System (`WORLD_LOGIC_MASTER.md`)
+
+| Sub-Phase | Scope | Status | Verification Evidence |
+| :--- | :--- | :--- | :--- |
+| **3.1** | Master Logic File Specification (`WORLD_LOGIC_MASTER.md` schema version, rule ID convention, category/type/scope taxonomies, override rules, metadata block syntax, formulas/units & curated baseline) | `NEXT` | Next incremental step after user reviews `2.3` (completing Phase 2) |
 
 ## Honest Status of Later Master Plan Phases
 
 | Gate / Scope | Honest Current State | Notes |
 | :--- | :--- | :--- |
-| **Core Rust Libraries (`lokara_domain`, `lokara_engine`, `lokara_app`, `lokara_adapters`)** | `BACKEND_ONLY` (Specs, Lifecycle, Project Lifecycle & Structure `DONE`) | Verified by `25` Rust tests and `cargo clippy`; Phase 2.3+ reliability audit, model manager, world generators, agent runner & video renderer still need phase-by-phase wiring |
+| **Core Rust Libraries (`lokara_domain`, `lokara_engine`, `lokara_app`, `lokara_adapters`)** | `BACKEND_ONLY` (Specs, Lifecycle & Full Phase 2 `DONE`) | Verified by `26` Rust tests and `cargo clippy`; Phase 3+ writable logic editor UI, model manager, world generators, agent runner & video renderer still need phase-by-phase wiring |
 | **Flutter UI & 20-Theme Adaptive Design System** | `CONNECTED` (`0.1`–`2.1` FFI) + `UI_STAGED` (Workflow) | Project lifecycle (`create`/`open`/`rename`/`duplicate`/`archive`/`delete`/`recover`/storage usage/version detection), diagnostics, theme engine, l10n & lifecycle FFI connected end-to-end |
 | **GitHub Actions CI & Android APK Build** | `PASSING` | Compiles `liblokara_bridge.so` (`arm64-v8a`, `x86_64`) via `cargo-ndk` and packages debug-signed release APKs |

@@ -384,6 +384,55 @@ pub unsafe extern "C" fn lokara_clear_project_cache(project_id: *const c_char) -
     }
 }
 
+/// Runs Phase 2.3 SHA-256 & incomplete `.tmp` integrity audit for `project_id`.
+///
+/// # Safety
+/// `project_id` must be a valid null-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_verify_project_integrity(
+    project_id: *const c_char,
+    available_storage_mb: u64,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let pid = read_c_str(project_id)?;
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.verify_project_integrity(&pid, available_storage_mb))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_verify_project_integrity"),
+    }
+}
+
+/// Removes orphan `.tmp` / `.part` incomplete write files after recovery (`2.3.5`).
+///
+/// # Safety
+/// `project_id` must be a valid null-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_cleanup_project_tmp(project_id: *const c_char) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let pid = read_c_str(project_id)?;
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.cleanup_project_tmp(&pid))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_cleanup_project_tmp"),
+    }
+}
+
 /// Plans a story into a validated `ProductionPlan` JSON DTO.
 ///
 /// # Safety

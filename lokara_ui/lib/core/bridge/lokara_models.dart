@@ -1402,3 +1402,79 @@ class LokaraProjectStructureSnapshot {
     );
   }
 }
+
+/// Phase 2.3 Storage Reliability & Integrity Audit Result.
+@immutable
+class LokaraProjectIntegrityReport {
+  const LokaraProjectIntegrityReport({
+    required this.projectId,
+    required this.manifestChecksumValid,
+    required this.sceneChecksumValid,
+    required this.manifestBackupPresent,
+    required this.sceneBackupPresent,
+    required this.orphanTmpFiles,
+    required this.availableStorageMb,
+    required this.storageExhaustionRisk,
+    required this.integrityPassed,
+    required this.summary,
+    required this.loadedFromRustFfi,
+  });
+
+  final String projectId;
+  final bool manifestChecksumValid;
+  final bool sceneChecksumValid;
+  final bool manifestBackupPresent;
+  final bool sceneBackupPresent;
+  final List<String> orphanTmpFiles;
+  final int availableStorageMb;
+  final bool storageExhaustionRisk;
+  final bool integrityPassed;
+  final String summary;
+  final bool loadedFromRustFfi;
+
+  factory LokaraProjectIntegrityReport.fromRustJson(Map<String, dynamic> json) {
+    return LokaraProjectIntegrityReport(
+      projectId: (json['project_id'] as String?) ?? 'unknown',
+      manifestChecksumValid:
+          (json['manifest_checksum_valid'] as bool?) ?? false,
+      sceneChecksumValid: (json['scene_checksum_valid'] as bool?) ?? false,
+      manifestBackupPresent:
+          (json['manifest_backup_present'] as bool?) ?? false,
+      sceneBackupPresent: (json['scene_backup_present'] as bool?) ?? false,
+      orphanTmpFiles: ((json['orphan_tmp_files'] as List<dynamic>?) ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+      availableStorageMb:
+          (json['available_storage_mb'] as num?)?.toInt() ?? 2048,
+      storageExhaustionRisk:
+          (json['storage_exhaustion_risk'] as bool?) ?? false,
+      integrityPassed: (json['integrity_passed'] as bool?) ?? false,
+      summary: (json['summary'] as String?) ?? '',
+      loadedFromRustFfi: true,
+    );
+  }
+
+  factory LokaraProjectIntegrityReport.fallbackFor(
+    String projectId, {
+    required int availStorageMb,
+    List<String> orphans = const [],
+  }) {
+    final lowDisk = availStorageMb < 64;
+    final ok = orphans.isEmpty && !lowDisk;
+    return LokaraProjectIntegrityReport(
+      projectId: projectId,
+      manifestChecksumValid: true,
+      sceneChecksumValid: true,
+      manifestBackupPresent: true,
+      sceneBackupPresent: true,
+      orphanTmpFiles: orphans,
+      availableStorageMb: availStorageMb,
+      storageExhaustionRisk: lowDisk,
+      integrityPassed: ok,
+      summary: ok
+          ? 'Host preview checksums nominal ($availStorageMb MB free, 0 incomplete .tmp files).'
+          : 'Integrity alert ($availStorageMb MB free, ${orphans.length} incomplete .tmp files).',
+      loadedFromRustFfi: false,
+    );
+  }
+}

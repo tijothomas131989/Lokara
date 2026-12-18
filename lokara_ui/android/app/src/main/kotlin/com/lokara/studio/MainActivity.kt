@@ -5,6 +5,7 @@ import android.content.ComponentCallbacks2
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.os.StatFs
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
@@ -39,11 +40,14 @@ class MainActivity : FlutterActivity() {
                 val memInfo = ActivityManager.MemoryInfo()
                 am.getMemoryInfo(memInfo)
                 val dataRoot = File(filesDir, "lokara_data").apply { mkdirs() }
+                val statFs = StatFs(dataRoot.absolutePath)
+                val availStorageMb = (statFs.availableBytes / (1024L * 1024L)).toInt()
                 result.success(
                     mapOf(
                         "appDataDir" to dataRoot.absolutePath,
                         "totalRamMb" to (memInfo.totalMem / (1024L * 1024L)).toInt(),
-                        "availRamMb" to (memInfo.availMem / (1024L * 1024L)).toInt()
+                        "availRamMb" to (memInfo.availMem / (1024L * 1024L)).toInt(),
+                        "availStorageMb" to availStorageMb
                     )
                 )
             } else {
