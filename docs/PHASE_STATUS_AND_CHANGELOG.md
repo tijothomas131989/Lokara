@@ -24,12 +24,13 @@
 
 | Sub-Phase | Scope | Status | Verification Evidence |
 | :--- | :--- | :--- | :--- |
-| **2.1** | Project Storage Layout & Manifest System (`project.json`, atomic saves, `.bak` snapshots, migrations, project index, safe project creation & deletion) | `NEXT` | Next incremental step after user reviews `1.4` |
+| **2.1** | Project Lifecycle, Health Detection & Recovery (10 sub-items: create, open, rename, duplicate, archive, confirmed delete, last-opened time, storage usage, unsupported version detection, backup & seed recovery flow) | **`DONE`** | [21_project_lifecycle.md](phase_2/21_project_lifecycle.md), `lokara_domain::project::ProjectInventoryItem`, `FileProjectRepository` health/size/recovery, 8 new `lokara_*` project FFI APIs & upgraded `ProjectsHomeScreen` |
+| **2.2** | Project Structure & Schema Contracts (`project.json`, `story/`, `world/`, `characters/`, `animation/`, `camera/`, `materials/`, `references/`, `generated/`, `exports/`, `history/`, stable object IDs, relative asset paths & migration policy) | `NEXT` | Next incremental step after user reviews `2.1` |
 
 ## Honest Status of Later Master Plan Phases
 
 | Gate / Scope | Honest Current State | Notes |
 | :--- | :--- | :--- |
-| **Core Rust Libraries (`lokara_domain`, `lokara_engine`, `lokara_app`, `lokara_adapters`)** | `BACKEND_ONLY` (Core Specs + Lifecycle `DONE`) | Verified by Rust unit/integration tests and `cargo clippy`; Phase 2+ project storage explorer, model manager, world generators, agent runner & video renderer still need phase-by-phase wiring |
-| **Flutter UI & 20-Theme Adaptive Design System** | `CONNECTED` (`0.1` FFI) + `UI_STAGED` (Workflow) | FFI bootstrap (`lokara_init`, `lokara_ping`, `lokara_get_product_spec`, `lokara_run_diagnostics`, `lokara_list_world_rules`, `lokara_create_project`) connected; 3D viewport rendering, model downloader, agent runner & MP4 frame encoding still need phase-by-phase wiring |
+| **Core Rust Libraries (`lokara_domain`, `lokara_engine`, `lokara_app`, `lokara_adapters`)** | `BACKEND_ONLY` (Specs, Lifecycle & Project Lifecycle `DONE`) | Verified by `24` Rust tests and `cargo clippy`; Phase 2.2+ directory structure, model manager, world generators, agent runner & video renderer still need phase-by-phase wiring |
+| **Flutter UI & 20-Theme Adaptive Design System** | `CONNECTED` (`0.1`–`2.1` FFI) + `UI_STAGED` (Workflow) | Project lifecycle (`create`/`open`/`rename`/`duplicate`/`archive`/`delete`/`recover`/storage usage/version detection), diagnostics, theme engine, l10n & lifecycle FFI connected end-to-end |
 | **GitHub Actions CI & Android APK Build** | `PASSING` | Compiles `liblokara_bridge.so` (`arm64-v8a`, `x86_64`) via `cargo-ndk` and packages debug-signed release APKs |

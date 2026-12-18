@@ -35,4 +35,32 @@ class LokaraNativeBridge {
   String? tryLoadUiState() => null;
   String? tryNotifyLifecycleEvent(String eventName, bool memoryPressure) =>
       null;
+  String? tryListProjects() => null;
+  String? tryCreateProjectWithTier({
+    required String projectId,
+    required String title,
+    required String description,
+    required int seed,
+    required String qualityTier,
+    required String timestampUtc,
+  }) => null;
+  String? tryOpenProject(String projectId, String timestampUtc) => null;
+  String? tryRenameProject(
+    String projectId,
+    String nextTitle,
+    String timestampUtc,
+  ) => null;
+  String? tryDuplicateProject({
+    required String sourceId,
+    required String newId,
+    required String newTitle,
+    required String timestampUtc,
+  }) => null;
+  String? trySetProjectArchived(
+    String projectId,
+    bool archived,
+    String timestampUtc,
+  ) => null;
+  String? tryDeleteProject(String projectId) => null;
+  String? tryRecoverProject(String projectId, String timestampUtc) => null;
 }

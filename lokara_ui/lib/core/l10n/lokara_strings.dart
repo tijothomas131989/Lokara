@@ -41,4 +41,13 @@ class LokaraStrings {
       _isEs ? 'Error del Núcleo Nativo' : 'Native Runtime Error';
   String get cancelLabel => _isEs ? 'Cancelar' : 'Cancel';
   String get retryLabel => _isEs ? 'Reintentar' : 'Retry';
+
+  String get renameLabel => _isEs ? 'Renombrar' : 'Rename';
+  String get duplicateLabel => _isEs ? 'Duplicar' : 'Duplicate';
+  String get archiveLabel => _isEs ? 'Archivar' : 'Archive';
+  String get unarchiveLabel => _isEs ? 'Desarchivar' : 'Unarchive';
+  String get deleteLabel => _isEs ? 'Eliminar' : 'Delete';
+  String get recoverLabel => _isEs ? 'Recuperar Proyecto' : 'Recover Project';
+  String get showArchivedLabel =>
+      _isEs ? 'Mostrar archivados' : 'Show Archived';
 }

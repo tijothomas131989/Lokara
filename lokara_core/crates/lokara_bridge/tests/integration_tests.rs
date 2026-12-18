@@ -254,11 +254,14 @@ fn connected_territories_chunk_lru_physics_camera_and_stl_pipeline() {
 fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
     use lokara_bridge::ffi::{
         lokara_begin_task, lokara_benchmark_ffi, lokara_cancel_task, lokara_create_project,
+        lokara_create_project_with_tier, lokara_delete_project, lokara_duplicate_project,
         lokara_free_string, lokara_get_architecture_decisions, lokara_get_build_info,
         lokara_get_logging_policy, lokara_get_probe_mesh, lokara_get_product_spec,
-        lokara_get_tech_investigations, lokara_init, lokara_list_world_rules, lokara_load_ui_state,
-        lokara_notify_lifecycle_event, lokara_ping, lokara_plan_story, lokara_poll_task_progress,
-        lokara_run_diagnostics, lokara_save_ui_state,
+        lokara_get_tech_investigations, lokara_init, lokara_list_projects, lokara_list_world_rules,
+        lokara_load_ui_state, lokara_notify_lifecycle_event, lokara_open_project, lokara_ping,
+        lokara_plan_story, lokara_poll_task_progress, lokara_recover_project,
+        lokara_rename_project, lokara_run_diagnostics, lokara_save_ui_state,
+        lokara_set_project_archived,
     };
     use std::ffi::{CStr, CString};
 
@@ -383,6 +386,92 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         let life_json = CStr::from_ptr(life_ptr).to_string_lossy().into_owned();
         lokara_free_string(life_ptr);
         assert!(life_json.contains("lifecycle_ack:paused"));
+
+        // Phase 2.1 Project Lifecycle FFI round-trip
+        let c_p2 = CString::new("ffi_proj_2").unwrap();
+        let c_p2_title = CString::new("Glacier Crest").unwrap();
+        let c_tier = CString::new("advanced").unwrap();
+        let c2_ptr = lokara_create_project_with_tier(
+            c_p2.as_ptr(),
+            c_p2_title.as_ptr(),
+            c_desc.as_ptr(),
+            5555,
+            c_tier.as_ptr(),
+            c_ts.as_ptr(),
+        );
+        let c2_json = CStr::from_ptr(c2_ptr).to_string_lossy().into_owned();
+        lokara_free_string(c2_ptr);
+        assert!(c2_json.contains("\"quality_tier\":\"advanced\""));
+        assert!(c2_json.contains("\"storage_bytes\":"));
+
+        let c_renamed = CString::new("Glacier Crest Renamed").unwrap();
+        let ren_ptr = lokara_rename_project(c_p2.as_ptr(), c_renamed.as_ptr(), c_ts.as_ptr());
+        let ren_json = CStr::from_ptr(ren_ptr).to_string_lossy().into_owned();
+        lokara_free_string(ren_ptr);
+        assert!(ren_json.contains("Glacier Crest Renamed"));
+
+        let c_dup = CString::new("ffi_proj_2_dup").unwrap();
+        let c_dup_title = CString::new("Glacier Copy").unwrap();
+        let dup_ptr = lokara_duplicate_project(
+            c_p2.as_ptr(),
+            c_dup.as_ptr(),
+            c_dup_title.as_ptr(),
+            c_ts.as_ptr(),
+        );
+        let dup_json = CStr::from_ptr(dup_ptr).to_string_lossy().into_owned();
+        lokara_free_string(dup_ptr);
+        assert!(dup_json.contains("\"project_id\":\"ffi_proj_2_dup\""));
+
+        let arch_p_ptr = lokara_set_project_archived(c_dup.as_ptr(), true, c_ts.as_ptr());
+        let arch_p_json = CStr::from_ptr(arch_p_ptr).to_string_lossy().into_owned();
+        lokara_free_string(arch_p_ptr);
+        assert!(arch_p_json.contains("\"archived\":true"));
+
+        let open_ptr = lokara_open_project(c_p2.as_ptr(), c_ts.as_ptr());
+        let open_json = CStr::from_ptr(open_ptr).to_string_lossy().into_owned();
+        lokara_free_string(open_ptr);
+        assert!(open_json.contains("\"ok\":true"));
+
+        // Corrupt primary manifest and recover via FFI
+        fs::write(
+            dir.join("projects").join("ffi_proj_2").join("project.json"),
+            "{broken",
+        )
+        .unwrap();
+        let list_ptr = lokara_list_projects();
+        let list_json = CStr::from_ptr(list_ptr).to_string_lossy().into_owned();
+        lokara_free_string(list_ptr);
+        assert!(list_json.contains("\"status\":\"needs_recovery\""));
+
+        let rec_ptr = lokara_recover_project(c_p2.as_ptr(), c_ts.as_ptr());
+        let rec_json = CStr::from_ptr(rec_ptr).to_string_lossy().into_owned();
+        lokara_free_string(rec_ptr);
+        assert!(rec_json.contains("\"status\":\"ok\""));
+
+        // Delete duplicated project cleanly
+        let del_ptr = lokara_delete_project(c_dup.as_ptr());
+        let del_json = CStr::from_ptr(del_ptr).to_string_lossy().into_owned();
+        lokara_free_string(del_ptr);
+        assert!(del_json.contains("\"ok\":true"));
+        assert!(!dir.join("projects").join("ffi_proj_2_dup").exists());
+
+        // Unsupported schema version detection
+        let future_dir = dir.join("projects").join("future_proj");
+        fs::create_dir_all(&future_dir).unwrap();
+        fs::write(
+            future_dir.join("project.json"),
+            r#"{"schema_version":99,"project_id":"future_proj","title":"Future"}"#,
+        )
+        .unwrap();
+        let list2_ptr = lokara_list_projects();
+        let list2_json = CStr::from_ptr(list2_ptr).to_string_lossy().into_owned();
+        lokara_free_string(list2_ptr);
+        assert!(list2_json.contains("\"status\":\"unsupported_version\""));
+        let c_fut = CString::new("future_proj").unwrap();
+        let open_fut_ptr = lokara_open_project(c_fut.as_ptr(), c_ts.as_ptr());
+        let open_fut_json = CStr::from_ptr(open_fut_ptr).to_string_lossy().into_owned();
+        lokara_free_string(open_fut_ptr);
+        assert!(open_fut_json.contains("ERR_UNSUPPORTED_PROJECT_VERSION"));
     }
 
     let _ = fs::remove_dir_all(&dir);

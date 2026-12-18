@@ -15,7 +15,9 @@ use lokara_domain::director_contract::{
     CURRENT_DIRECTOR_SCHEMA_VERSION,
 };
 use lokara_domain::logic::{parse_world_logic_markdown, RuleConflict, RuleRegistry, WorldRule};
-use lokara_domain::project::{ProjectManifest, QualityTier};
+use lokara_domain::project::{
+    validate_project_id, ProjectHealthStatus, ProjectInventoryItem, ProjectManifest, QualityTier,
+};
 use lokara_engine::{generate_vertical_slice_scene, SceneGraph};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
@@ -25,6 +27,16 @@ use thiserror::Error;
 pub enum AppError {
     #[error("project error: {0}")]
     Project(String),
+    #[error(
+        "project '{project_id}' uses unsupported schema v{found} (max supported v{max_supported})"
+    )]
+    UnsupportedProjectVersion {
+        project_id: String,
+        found: u32,
+        max_supported: u32,
+    },
+    #[error("project '{project_id}' requires recovery: {reason}")]
+    NeedsRecovery { project_id: String, reason: String },
     #[error("logic error: {0}")]
     Logic(String),
     #[error("ai orchestrator error: {0}")]
@@ -40,6 +52,8 @@ impl AppError {
     pub fn error_code(&self) -> &'static str {
         match self {
             AppError::Project(_) => "ERR_PROJECT",
+            AppError::UnsupportedProjectVersion { .. } => "ERR_UNSUPPORTED_PROJECT_VERSION",
+            AppError::NeedsRecovery { .. } => "ERR_PROJECT_RECOVERY_REQUIRED",
             AppError::Logic(_) => "ERR_LOGIC",
             AppError::Ai(_) => "ERR_AI_ORCHESTRATOR",
             AppError::InsufficientMemory { .. } => "ERR_INSUFFICIENT_MEMORY",
@@ -51,7 +65,10 @@ impl AppError {
     pub fn is_recoverable(&self) -> bool {
         matches!(
             self,
-            AppError::InsufficientMemory { .. } | AppError::Cancelled | AppError::Ai(_)
+            AppError::InsufficientMemory { .. }
+                | AppError::Cancelled
+                | AppError::Ai(_)
+                | AppError::NeedsRecovery { .. }
         )
     }
 }
@@ -75,8 +92,22 @@ pub trait ProjectRepository: Send + Sync {
     fn save_manifest(&self, manifest: &ProjectManifest) -> Result<(), AppError>;
     fn load_manifest(&self, project_id: &str) -> Result<ProjectManifest, AppError>;
     fn list_manifests(&self) -> Result<Vec<ProjectManifest>, AppError>;
+    fn inspect_inventory(&self) -> Result<Vec<ProjectInventoryItem>, AppError>;
     fn save_scene(&self, scene: &SceneGraph) -> Result<(), AppError>;
     fn load_scene(&self, project_id: &str) -> Result<SceneGraph, AppError>;
+    fn compute_storage_bytes(&self, project_id: &str) -> Result<u64, AppError>;
+    fn delete_project(&self, project_id: &str) -> Result<(), AppError>;
+    fn duplicate_project_files(
+        &self,
+        source_id: &str,
+        dest_manifest: &ProjectManifest,
+        dest_scene: &SceneGraph,
+    ) -> Result<(), AppError>;
+    fn recover_project(
+        &self,
+        project_id: &str,
+        timestamp_utc: &str,
+    ) -> Result<ProjectInventoryItem, AppError>;
 }
 
 pub trait LogicRepository: Send + Sync {
@@ -128,8 +159,30 @@ impl<R: ProjectRepository> ProjectUseCases<R> {
         seed: u64,
         timestamp_utc: &str,
     ) -> Result<ProjectManifest, AppError> {
-        let manifest = ProjectManifest::new(project_id, title, description, seed, timestamp_utc)
-            .map_err(|e| AppError::Project(e.to_string()))?;
+        self.create_project_with_tier(
+            project_id,
+            title,
+            description,
+            seed,
+            QualityTier::Balanced,
+            timestamp_utc,
+        )
+    }
+
+    pub fn create_project_with_tier(
+        &self,
+        project_id: &str,
+        title: &str,
+        description: &str,
+        seed: u64,
+        quality_tier: QualityTier,
+        timestamp_utc: &str,
+    ) -> Result<ProjectManifest, AppError> {
+        validate_project_id(project_id).map_err(|e| AppError::Project(e.to_string()))?;
+        let mut manifest =
+            ProjectManifest::new(project_id, title, description, seed, timestamp_utc)
+                .map_err(|e| AppError::Project(e.to_string()))?;
+        manifest.quality_tier = quality_tier;
         manifest
             .validate()
             .map_err(|e| AppError::Project(e.to_string()))?;
@@ -151,8 +204,118 @@ impl<R: ProjectRepository> ProjectUseCases<R> {
         Ok((manifest, scene))
     }
 
+    pub fn open_project_and_touch(
+        &self,
+        project_id: &str,
+        timestamp_utc: &str,
+    ) -> Result<(ProjectInventoryItem, SceneGraph), AppError> {
+        let mut manifest = self.repo.load_manifest(project_id)?;
+        manifest.mark_opened(timestamp_utc);
+        self.repo.save_manifest(&manifest)?;
+        let scene = self.repo.load_scene(project_id)?;
+        let storage_bytes = self.repo.compute_storage_bytes(project_id)?;
+        Ok((
+            ProjectInventoryItem {
+                project_id: manifest.project_id.clone(),
+                status: ProjectHealthStatus::Ok,
+                node_count: scene.nodes.len(),
+                storage_bytes,
+                manifest: Some(manifest.clone()),
+                detected_schema_version: Some(manifest.schema_version),
+                has_backup_snapshot: true,
+                diagnostic_message: None,
+            },
+            scene,
+        ))
+    }
+
+    pub fn rename_project(
+        &self,
+        project_id: &str,
+        next_title: &str,
+        timestamp_utc: &str,
+    ) -> Result<ProjectInventoryItem, AppError> {
+        let mut manifest = self.repo.load_manifest(project_id)?;
+        manifest
+            .rename(next_title, timestamp_utc)
+            .map_err(|e| AppError::Project(e.to_string()))?;
+        self.repo.save_manifest(&manifest)?;
+        self.inventory_item_for(manifest)
+    }
+
+    pub fn duplicate_project(
+        &self,
+        source_id: &str,
+        new_id: &str,
+        new_title: &str,
+        timestamp_utc: &str,
+    ) -> Result<ProjectInventoryItem, AppError> {
+        validate_project_id(new_id).map_err(|e| AppError::Project(e.to_string()))?;
+        let src_manifest = self.repo.load_manifest(source_id)?;
+        let dest_manifest = src_manifest
+            .duplicate_as(new_id, new_title, timestamp_utc)
+            .map_err(|e| AppError::Project(e.to_string()))?;
+        let mut dest_scene = self.repo.load_scene(source_id)?;
+        dest_scene.project_id = new_id.to_string();
+        self.repo
+            .duplicate_project_files(source_id, &dest_manifest, &dest_scene)?;
+        self.inventory_item_for(dest_manifest)
+    }
+
+    pub fn set_archived(
+        &self,
+        project_id: &str,
+        archived: bool,
+        timestamp_utc: &str,
+    ) -> Result<ProjectInventoryItem, AppError> {
+        let mut manifest = self.repo.load_manifest(project_id)?;
+        manifest.set_archived(archived, timestamp_utc);
+        self.repo.save_manifest(&manifest)?;
+        self.inventory_item_for(manifest)
+    }
+
+    pub fn delete_project(&self, project_id: &str) -> Result<(), AppError> {
+        validate_project_id(project_id).map_err(|e| AppError::Project(e.to_string()))?;
+        self.repo.delete_project(project_id)
+    }
+
+    pub fn recover_project(
+        &self,
+        project_id: &str,
+        timestamp_utc: &str,
+    ) -> Result<ProjectInventoryItem, AppError> {
+        validate_project_id(project_id).map_err(|e| AppError::Project(e.to_string()))?;
+        self.repo.recover_project(project_id, timestamp_utc)
+    }
+
+    pub fn inspect_inventory(&self) -> Result<Vec<ProjectInventoryItem>, AppError> {
+        self.repo.inspect_inventory()
+    }
+
     pub fn list_projects(&self) -> Result<Vec<ProjectManifest>, AppError> {
         self.repo.list_manifests()
+    }
+
+    fn inventory_item_for(
+        &self,
+        manifest: ProjectManifest,
+    ) -> Result<ProjectInventoryItem, AppError> {
+        let node_count = self
+            .repo
+            .load_scene(&manifest.project_id)
+            .map(|s| s.nodes.len())
+            .unwrap_or(0);
+        let storage_bytes = self.repo.compute_storage_bytes(&manifest.project_id)?;
+        Ok(ProjectInventoryItem {
+            project_id: manifest.project_id.clone(),
+            status: ProjectHealthStatus::Ok,
+            detected_schema_version: Some(manifest.schema_version),
+            storage_bytes,
+            node_count,
+            has_backup_snapshot: true,
+            diagnostic_message: None,
+            manifest: Some(manifest),
+        })
     }
 }
 

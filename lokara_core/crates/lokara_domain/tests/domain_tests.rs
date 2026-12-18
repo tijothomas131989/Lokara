@@ -318,3 +318,36 @@ fn ui_session_state_validates_project_id_and_tab_bounds() {
     };
     assert!(bad_pid.validate().is_err());
 }
+
+#[test]
+fn project_manifest_rename_duplicate_archive_and_id_validation_work() {
+    use lokara_domain::project::{validate_project_id, ProjectManifest};
+
+    assert!(validate_project_id("mountain_valley_01").is_ok());
+    assert!(validate_project_id("sub/folder").is_err());
+    assert!(validate_project_id(".hidden").is_err());
+
+    let mut m = ProjectManifest::new(
+        "proj_alpha",
+        "Alpha Valley",
+        "Test world",
+        777,
+        "2026-12-18T11:00:00Z",
+    )
+    .unwrap();
+    assert!(m.rename("   ", "2026-12-18T11:01:00Z").is_err());
+    m.rename("Beta Valley", "2026-12-18T11:01:00Z").unwrap();
+    assert_eq!(m.title, "Beta Valley");
+    assert_eq!(m.revision, 2);
+
+    m.set_archived(true, "2026-12-18T11:02:00Z");
+    assert!(m.archived);
+
+    let dup = m
+        .duplicate_as("proj_beta", "Beta Valley (Copy)", "2026-12-18T11:03:00Z")
+        .unwrap();
+    assert_eq!(dup.project_id, "proj_beta");
+    assert_eq!(dup.revision, 1);
+    assert!(!dup.archived);
+    assert_eq!(dup.deterministic_seed, 777);
+}

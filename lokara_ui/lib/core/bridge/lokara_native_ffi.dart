@@ -63,6 +63,67 @@ typedef _LokaraLifecycleDart = ffi.Pointer<ffi.Char> Function(
   bool,
 );
 
+typedef _LokaraTwoStrNative = ffi.Pointer<ffi.Char> Function(
+  ffi.Pointer<ffi.Char>,
+  ffi.Pointer<ffi.Char>,
+);
+typedef _LokaraTwoStrDart = ffi.Pointer<ffi.Char> Function(
+  ffi.Pointer<ffi.Char>,
+  ffi.Pointer<ffi.Char>,
+);
+
+typedef _LokaraThreeStrNative = ffi.Pointer<ffi.Char> Function(
+  ffi.Pointer<ffi.Char>,
+  ffi.Pointer<ffi.Char>,
+  ffi.Pointer<ffi.Char>,
+);
+typedef _LokaraThreeStrDart = ffi.Pointer<ffi.Char> Function(
+  ffi.Pointer<ffi.Char>,
+  ffi.Pointer<ffi.Char>,
+  ffi.Pointer<ffi.Char>,
+);
+
+typedef _LokaraFourStrNative = ffi.Pointer<ffi.Char> Function(
+  ffi.Pointer<ffi.Char>,
+  ffi.Pointer<ffi.Char>,
+  ffi.Pointer<ffi.Char>,
+  ffi.Pointer<ffi.Char>,
+);
+typedef _LokaraFourStrDart = ffi.Pointer<ffi.Char> Function(
+  ffi.Pointer<ffi.Char>,
+  ffi.Pointer<ffi.Char>,
+  ffi.Pointer<ffi.Char>,
+  ffi.Pointer<ffi.Char>,
+);
+
+typedef _LokaraArchiveProjNative = ffi.Pointer<ffi.Char> Function(
+  ffi.Pointer<ffi.Char>,
+  ffi.Bool,
+  ffi.Pointer<ffi.Char>,
+);
+typedef _LokaraArchiveProjDart = ffi.Pointer<ffi.Char> Function(
+  ffi.Pointer<ffi.Char>,
+  bool,
+  ffi.Pointer<ffi.Char>,
+);
+
+typedef _LokaraCreateProjTierNative = ffi.Pointer<ffi.Char> Function(
+  ffi.Pointer<ffi.Char>,
+  ffi.Pointer<ffi.Char>,
+  ffi.Pointer<ffi.Char>,
+  ffi.Uint64,
+  ffi.Pointer<ffi.Char>,
+  ffi.Pointer<ffi.Char>,
+);
+typedef _LokaraCreateProjTierDart = ffi.Pointer<ffi.Char> Function(
+  ffi.Pointer<ffi.Char>,
+  ffi.Pointer<ffi.Char>,
+  ffi.Pointer<ffi.Char>,
+  int,
+  ffi.Pointer<ffi.Char>,
+  ffi.Pointer<ffi.Char>,
+);
+
 typedef _LokaraFreeNative = ffi.Void Function(ffi.Pointer<ffi.Char>);
 typedef _LokaraFreeDart = void Function(ffi.Pointer<ffi.Char>);
 
@@ -136,6 +197,39 @@ class LokaraNativeBridge {
           .lookupFunction<_LokaraLifecycleNative, _LokaraLifecycleDart>(
             'lokara_notify_lifecycle_event',
           );
+      _listProjects = _lib!
+          .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+            'lokara_list_projects',
+          );
+      _createProjectWithTier = _lib!
+          .lookupFunction<
+            _LokaraCreateProjTierNative,
+            _LokaraCreateProjTierDart
+          >('lokara_create_project_with_tier');
+      _openProject = _lib!
+          .lookupFunction<_LokaraTwoStrNative, _LokaraTwoStrDart>(
+            'lokara_open_project',
+          );
+      _renameProject = _lib!
+          .lookupFunction<_LokaraThreeStrNative, _LokaraThreeStrDart>(
+            'lokara_rename_project',
+          );
+      _duplicateProject = _lib!
+          .lookupFunction<_LokaraFourStrNative, _LokaraFourStrDart>(
+            'lokara_duplicate_project',
+          );
+      _archiveProject = _lib!
+          .lookupFunction<_LokaraArchiveProjNative, _LokaraArchiveProjDart>(
+            'lokara_set_project_archived',
+          );
+      _deleteProject = _lib!
+          .lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
+            'lokara_delete_project',
+          );
+      _recoverProject = _lib!
+          .lookupFunction<_LokaraTwoStrNative, _LokaraTwoStrDart>(
+            'lokara_recover_project',
+          );
       _free = _lib!.lookupFunction<_LokaraFreeNative, _LokaraFreeDart>(
         'lokara_free_string',
       );
@@ -164,6 +258,14 @@ class LokaraNativeBridge {
   _LokaraOneStrDart? _saveUiState;
   _LokaraNoArgDart? _loadUiState;
   _LokaraLifecycleDart? _notifyLifecycle;
+  _LokaraNoArgDart? _listProjects;
+  _LokaraCreateProjTierDart? _createProjectWithTier;
+  _LokaraTwoStrDart? _openProject;
+  _LokaraThreeStrDart? _renameProject;
+  _LokaraFourStrDart? _duplicateProject;
+  _LokaraArchiveProjDart? _archiveProject;
+  _LokaraOneStrDart? _deleteProject;
+  _LokaraTwoStrDart? _recoverProject;
   _LokaraFreeDart? _free;
 
   bool get isNativeLoaded => _lib != null;
@@ -352,6 +454,125 @@ class LokaraNativeBridge {
       return _consumeUtf8(fn(ptr, memoryPressure));
     } finally {
       _freeAlloc(ptr);
+    }
+  }
+
+  String? tryListProjects() {
+    final fn = _listProjects;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryCreateProjectWithTier({
+    required String projectId,
+    required String title,
+    required String description,
+    required int seed,
+    required String qualityTier,
+    required String timestampUtc,
+  }) {
+    final fn = _createProjectWithTier;
+    if (fn == null) return null;
+    final pId = _allocUtf8(projectId);
+    final pTitle = _allocUtf8(title);
+    final pDesc = _allocUtf8(description);
+    final pTier = _allocUtf8(qualityTier);
+    final pTs = _allocUtf8(timestampUtc);
+    try {
+      return _consumeUtf8(fn(pId, pTitle, pDesc, seed, pTier, pTs));
+    } finally {
+      _freeAlloc(pId);
+      _freeAlloc(pTitle);
+      _freeAlloc(pDesc);
+      _freeAlloc(pTier);
+      _freeAlloc(pTs);
+    }
+  }
+
+  String? tryOpenProject(String projectId, String timestampUtc) =>
+      _callTwoStr(_openProject, projectId, timestampUtc);
+
+  String? tryRenameProject(
+    String projectId,
+    String nextTitle,
+    String timestampUtc,
+  ) {
+    final fn = _renameProject;
+    if (fn == null) return null;
+    final p1 = _allocUtf8(projectId);
+    final p2 = _allocUtf8(nextTitle);
+    final p3 = _allocUtf8(timestampUtc);
+    try {
+      return _consumeUtf8(fn(p1, p2, p3));
+    } finally {
+      _freeAlloc(p1);
+      _freeAlloc(p2);
+      _freeAlloc(p3);
+    }
+  }
+
+  String? tryDuplicateProject({
+    required String sourceId,
+    required String newId,
+    required String newTitle,
+    required String timestampUtc,
+  }) {
+    final fn = _duplicateProject;
+    if (fn == null) return null;
+    final p1 = _allocUtf8(sourceId);
+    final p2 = _allocUtf8(newId);
+    final p3 = _allocUtf8(newTitle);
+    final p4 = _allocUtf8(timestampUtc);
+    try {
+      return _consumeUtf8(fn(p1, p2, p3, p4));
+    } finally {
+      _freeAlloc(p1);
+      _freeAlloc(p2);
+      _freeAlloc(p3);
+      _freeAlloc(p4);
+    }
+  }
+
+  String? trySetProjectArchived(
+    String projectId,
+    bool archived,
+    String timestampUtc,
+  ) {
+    final fn = _archiveProject;
+    if (fn == null) return null;
+    final p1 = _allocUtf8(projectId);
+    final p2 = _allocUtf8(timestampUtc);
+    try {
+      return _consumeUtf8(fn(p1, archived, p2));
+    } finally {
+      _freeAlloc(p1);
+      _freeAlloc(p2);
+    }
+  }
+
+  String? tryDeleteProject(String projectId) {
+    final fn = _deleteProject;
+    if (fn == null) return null;
+    final p1 = _allocUtf8(projectId);
+    try {
+      return _consumeUtf8(fn(p1));
+    } finally {
+      _freeAlloc(p1);
+    }
+  }
+
+  String? tryRecoverProject(String projectId, String timestampUtc) =>
+      _callTwoStr(_recoverProject, projectId, timestampUtc);
+
+  String? _callTwoStr(_LokaraTwoStrDart? fn, String a, String b) {
+    if (fn == null) return null;
+    final p1 = _allocUtf8(a);
+    final p2 = _allocUtf8(b);
+    try {
+      return _consumeUtf8(fn(p1, p2));
+    } finally {
+      _freeAlloc(p1);
+      _freeAlloc(p2);
     }
   }
 

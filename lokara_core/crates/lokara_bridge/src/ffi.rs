@@ -118,6 +118,224 @@ pub unsafe extern "C" fn lokara_create_project(
     }
 }
 
+/// Lists all discovered projects with health status, schema version, and byte footprint (`2.1`).
+#[no_mangle]
+pub extern "C" fn lokara_list_projects() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.list_projects())
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_list_projects"),
+    }
+}
+
+/// Creates a versioned project with explicit quality tier (`2.1.1`).
+///
+/// # Safety
+/// All C string pointers must be valid null-terminated UTF-8 strings.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_create_project_with_tier(
+    project_id: *const c_char,
+    title: *const c_char,
+    description: *const c_char,
+    seed: u64,
+    quality_tier: *const c_char,
+    timestamp_utc: *const c_char,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let pid = read_c_str(project_id)?;
+        let ttl = read_c_str(title)?;
+        let desc = read_c_str(description)?;
+        let tier = read_c_str(quality_tier)?;
+        let ts = read_c_str(timestamp_utc)?;
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.create_project_with_tier(&pid, &ttl, &desc, seed, &tier, &ts))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_create_project_with_tier"),
+    }
+}
+
+/// Opens a project, updates `last_opened_utc`, and checks version compatibility (`2.1.2`/`2.1.9`).
+///
+/// # Safety
+/// `project_id` and `timestamp_utc` must be valid null-terminated UTF-8 C strings.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_open_project(
+    project_id: *const c_char,
+    timestamp_utc: *const c_char,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let pid = read_c_str(project_id)?;
+        let ts = read_c_str(timestamp_utc)?;
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.open_project_and_touch(&pid, &ts))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_open_project"),
+    }
+}
+
+/// Renames a project and bumps revision atomically (`2.1.3`).
+///
+/// # Safety
+/// All C string pointers must be valid null-terminated UTF-8 C strings.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_rename_project(
+    project_id: *const c_char,
+    next_title: *const c_char,
+    timestamp_utc: *const c_char,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let pid = read_c_str(project_id)?;
+        let ttl = read_c_str(next_title)?;
+        let ts = read_c_str(timestamp_utc)?;
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.rename_project(&pid, &ttl, &ts))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_rename_project"),
+    }
+}
+
+/// Duplicates an existing project into a new ID cleanly (`2.1.4`).
+///
+/// # Safety
+/// All C string pointers must be valid null-terminated UTF-8 C strings.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_duplicate_project(
+    source_id: *const c_char,
+    new_id: *const c_char,
+    new_title: *const c_char,
+    timestamp_utc: *const c_char,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let src = read_c_str(source_id)?;
+        let dst = read_c_str(new_id)?;
+        let ttl = read_c_str(new_title)?;
+        let ts = read_c_str(timestamp_utc)?;
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.duplicate_project(&src, &dst, &ttl, &ts))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_duplicate_project"),
+    }
+}
+
+/// Archives or unarchives a project atomically (`2.1.5`).
+///
+/// # Safety
+/// `project_id` and `timestamp_utc` must be valid null-terminated UTF-8 C strings.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_set_project_archived(
+    project_id: *const c_char,
+    archived: bool,
+    timestamp_utc: *const c_char,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let pid = read_c_str(project_id)?;
+        let ts = read_c_str(timestamp_utc)?;
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.set_project_archived(&pid, archived, &ts))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_set_project_archived"),
+    }
+}
+
+/// Permanently deletes a project directory (`2.1.6`).
+///
+/// # Safety
+/// `project_id` must be a valid null-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_delete_project(project_id: *const c_char) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let pid = read_c_str(project_id)?;
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.delete_project(&pid))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_delete_project"),
+    }
+}
+
+/// Recovers a corrupted project from `.bak` snapshot or deterministic rebuild (`2.1.10`).
+///
+/// # Safety
+/// `project_id` and `timestamp_utc` must be valid null-terminated UTF-8 C strings.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_recover_project(
+    project_id: *const c_char,
+    timestamp_utc: *const c_char,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let pid = read_c_str(project_id)?;
+        let ts = read_c_str(timestamp_utc)?;
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.recover_project(&pid, &ts))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_recover_project"),
+    }
+}
+
 /// Plans a story into a validated `ProductionPlan` JSON DTO.
 ///
 /// # Safety

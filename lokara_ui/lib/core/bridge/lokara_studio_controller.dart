@@ -29,6 +29,7 @@ class LokaraStudioController extends ChangeNotifier {
       qualityTier: LokaraQualityTier.balanced,
       lastOpenedUtc: '2026-12-17T22:50:00Z',
       nodeCount: 11,
+      storageBytes: 4280,
     ),
   ];
 
@@ -113,6 +114,7 @@ class LokaraStudioController extends ChangeNotifier {
   bool _lowMemoryWarningActive = false;
   int _memoryPressureLevel = 0;
   String _lastLifecycleEvent = 'created';
+  bool _showArchivedProjects = false;
   String? _probeEncodeSummary;
   bool _phase02ProbesRunning = false;
   Locale _locale = const Locale('en');
@@ -120,6 +122,19 @@ class LokaraStudioController extends ChangeNotifier {
   String? _lastExportMessage;
 
   List<LokaraProjectSummary> get projects => List.unmodifiable(_projects);
+  List<LokaraProjectSummary> get visibleProjects => _projects
+      .where(
+        (p) =>
+            p.healthStatus == LokaraProjectHealthStatus.ok &&
+            (_showArchivedProjects || !p.archived),
+      )
+      .toList(growable: false);
+  List<LokaraProjectSummary> get issueProjects => _projects
+      .where((p) => p.healthStatus != LokaraProjectHealthStatus.ok)
+      .toList(growable: false);
+  bool get showArchivedProjects => _showArchivedProjects;
+  bool get hasHealthyProjects =>
+      _projects.any((p) => p.healthStatus == LokaraProjectHealthStatus.ok);
   List<LokaraWorldRuleItem> get rules => List.unmodifiable(_rules);
   String get activeProjectId => _activeProjectId;
   bool get diagnosticsRunning => _diagnosticsRunning;
@@ -154,10 +169,26 @@ class LokaraStudioController extends ChangeNotifier {
   LokaraDiagnosticsReport? get diagnosticsReport => _diagnosticsReport;
   String? get lastExportMessage => _lastExportMessage;
 
-  LokaraProjectSummary get activeProject => _projects.firstWhere(
-    (p) => p.projectId == _activeProjectId,
-    orElse: () => _projects.first,
-  );
+  LokaraProjectSummary get activeProject {
+    final healthy = _projects.where(
+      (p) => p.healthStatus == LokaraProjectHealthStatus.ok,
+    );
+    return healthy.firstWhere(
+      (p) => p.projectId == _activeProjectId,
+      orElse: () => healthy.isNotEmpty
+          ? healthy.first
+          : const LokaraProjectSummary(
+              projectId: 'none',
+              title: 'No Active World',
+              description: 'Create or recover a project to open the 3D studio.',
+              seed: 98765,
+              revision: 1,
+              qualityTier: LokaraQualityTier.balanced,
+              lastOpenedUtc: '',
+              nodeCount: 0,
+            ),
+    );
+  }
 
   /// Initializes Rust FFI singleton + Phase 0.1 product spec asynchronously after Frame 1.
   Future<void> initializeRuntime() async {
@@ -309,6 +340,9 @@ class LokaraStudioController extends ChangeNotifier {
       }
     }
 
+    // Sync persisted projects & health status from Rust FileProjectRepository (Phase 2.1).
+    refreshProjectsFromNative(notify: false);
+
     // Restore Phase 1.4 safe UI session state (project identity, last safe tab, theme, locale).
     final uiRaw = bridge.tryLoadUiState();
     final uiDecoded = _decodeBridgeResponse(uiRaw);
@@ -347,9 +381,114 @@ class LokaraStudioController extends ChangeNotifier {
     return null;
   }
 
+  void toggleShowArchivedProjects() {
+    _showArchivedProjects = !_showArchivedProjects;
+    notifyListeners();
+  }
+
+  void refreshProjectsFromNative({bool notify = true}) {
+    final bridge = LokaraNativeBridge.instance;
+    if (!_nativeConnected || !bridge.isNativeLoaded) return;
+    final decoded = _decodeBridgeResponse(bridge.tryListProjects());
+    if (decoded != null &&
+        decoded['ok'] == true &&
+        decoded['data'] is List<dynamic>) {
+      final list = <LokaraProjectSummary>[];
+      for (final raw in decoded['data'] as List<dynamic>) {
+        if (raw is Map<String, dynamic>) {
+          list.add(LokaraProjectSummary.fromInventoryJson(raw));
+        }
+      }
+      _projects
+        ..clear()
+        ..addAll(list);
+      if (!_projects.any(
+            (p) =>
+                p.projectId == _activeProjectId &&
+                p.healthStatus == LokaraProjectHealthStatus.ok,
+          ) &&
+          hasHealthyProjects) {
+        _activeProjectId = activeProject.projectId;
+      }
+      if (notify) notifyListeners();
+    }
+  }
+
   void selectProject(String projectId) {
+    openProject(projectId);
+  }
+
+  void openProject(String projectId) {
+    final nowUtc = DateTime.now().toUtc().toIso8601String();
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryOpenProject(projectId, nowUtc),
+      );
+      if (resp != null && resp['ok'] != true) {
+        _structuredError = LokaraBridgeError.fromBridgeResponse(resp);
+        _lastBridgeError =
+            '[${_structuredError!.code}] ${_structuredError!.message}';
+        notifyListeners();
+        return;
+      }
+      if (resp != null && resp['ok'] == true) {
+        _structuredError = null;
+        _lastBridgeError = null;
+        final data = resp['data'];
+        if (data is List &&
+            data.isNotEmpty &&
+            data.first is Map<String, dynamic>) {
+          final updated = LokaraProjectSummary.fromInventoryJson(
+            data.first as Map<String, dynamic>,
+          );
+          _upsertProject(updated);
+        }
+      }
+    } else {
+      final idx = _projects.indexWhere((p) => p.projectId == projectId);
+      if (idx != -1) {
+        if (_projects[idx].healthStatus ==
+            LokaraProjectHealthStatus.unsupportedVersion) {
+          _structuredError = LokaraBridgeError(
+            code: 'ERR_UNSUPPORTED_PROJECT_VERSION',
+            message:
+                _projects[idx].diagnosticMessage ??
+                'Unsupported project schema version.',
+            recoverable: false,
+          );
+          _lastBridgeError =
+              '[${_structuredError!.code}] ${_structuredError!.message}';
+          notifyListeners();
+          return;
+        }
+        if (_projects[idx].healthStatus ==
+            LokaraProjectHealthStatus.needsRecovery) {
+          _structuredError = LokaraBridgeError(
+            code: 'ERR_PROJECT_RECOVERY_REQUIRED',
+            message:
+                _projects[idx].diagnosticMessage ??
+                'Project manifest corrupted; run recovery.',
+            recoverable: true,
+          );
+          _lastBridgeError =
+              '[${_structuredError!.code}] ${_structuredError!.message}';
+          notifyListeners();
+          return;
+        }
+        _projects[idx] = _projects[idx].copyWith(lastOpenedUtc: nowUtc);
+      }
+    }
     _activeProjectId = projectId;
     notifyListeners();
+  }
+
+  void _upsertProject(LokaraProjectSummary entry) {
+    final idx = _projects.indexWhere((p) => p.projectId == entry.projectId);
+    if (idx >= 0) {
+      _projects[idx] = entry;
+    } else {
+      _projects.insert(0, entry);
+    }
   }
 
   void setLocale(Locale next) {
@@ -500,11 +639,12 @@ class LokaraStudioController extends ChangeNotifier {
 
     if (_nativeConnected) {
       final resp = _decodeBridgeResponse(
-        LokaraNativeBridge.instance.tryCreateProject(
+        LokaraNativeBridge.instance.tryCreateProjectWithTier(
           projectId: id,
           title: cleanTitle,
           description: desc,
           seed: seed,
+          qualityTier: quality.wireName,
           timestampUtc: nowUtc,
         ),
       );
@@ -512,9 +652,20 @@ class LokaraStudioController extends ChangeNotifier {
         _structuredError = LokaraBridgeError.fromBridgeResponse(resp);
         _lastBridgeError =
             '[${_structuredError!.code}] ${_structuredError!.message}';
-      } else {
-        _structuredError = null;
-        _lastBridgeError = null;
+        notifyListeners();
+        return;
+      }
+      _structuredError = null;
+      _lastBridgeError = null;
+      if (resp != null && resp['data'] is Map<String, dynamic>) {
+        _upsertProject(
+          LokaraProjectSummary.fromInventoryJson(
+            resp['data'] as Map<String, dynamic>,
+          ),
+        );
+        _activeProjectId = id;
+        notifyListeners();
+        return;
       }
     }
 
@@ -529,9 +680,205 @@ class LokaraStudioController extends ChangeNotifier {
         qualityTier: quality,
         lastOpenedUtc: nowUtc,
         nodeCount: 11,
+        storageBytes: 4280,
       ),
     );
     _activeProjectId = id;
+    notifyListeners();
+  }
+
+  /// Renames an existing project cleanly (`2.1.3`).
+  bool renameProject(String projectId, String nextTitle) {
+    final clean = nextTitle.trim();
+    if (clean.isEmpty || clean.length > 120) return false;
+    final nowUtc = DateTime.now().toUtc().toIso8601String();
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryRenameProject(projectId, clean, nowUtc),
+      );
+      if (resp != null && resp['ok'] != true) {
+        _structuredError = LokaraBridgeError.fromBridgeResponse(resp);
+        _lastBridgeError =
+            '[${_structuredError!.code}] ${_structuredError!.message}';
+        notifyListeners();
+        return false;
+      }
+      if (resp != null && resp['data'] is Map<String, dynamic>) {
+        _upsertProject(
+          LokaraProjectSummary.fromInventoryJson(
+            resp['data'] as Map<String, dynamic>,
+          ),
+        );
+      }
+    } else {
+      final idx = _projects.indexWhere((p) => p.projectId == projectId);
+      if (idx == -1) return false;
+      _projects[idx] = _projects[idx].copyWith(
+        title: clean,
+        revision: _projects[idx].revision + 1,
+        lastOpenedUtc: nowUtc,
+      );
+    }
+    notifyListeners();
+    return true;
+  }
+
+  /// Duplicates an existing project cleanly (`2.1.4`).
+  void duplicateProject(String sourceId) {
+    final idx = _projects.indexWhere((p) => p.projectId == sourceId);
+    if (idx == -1) return;
+    final src = _projects[idx];
+    final newId =
+        '${sourceId}_copy_${DateTime.now().millisecondsSinceEpoch.toRadixString(36)}';
+    final newTitle = '${src.title} (Copy)';
+    final nowUtc = DateTime.now().toUtc().toIso8601String();
+
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryDuplicateProject(
+          sourceId: sourceId,
+          newId: newId,
+          newTitle: newTitle,
+          timestampUtc: nowUtc,
+        ),
+      );
+      if (resp != null && resp['ok'] != true) {
+        _structuredError = LokaraBridgeError.fromBridgeResponse(resp);
+        _lastBridgeError =
+            '[${_structuredError!.code}] ${_structuredError!.message}';
+        notifyListeners();
+        return;
+      }
+      if (resp != null && resp['data'] is Map<String, dynamic>) {
+        _upsertProject(
+          LokaraProjectSummary.fromInventoryJson(
+            resp['data'] as Map<String, dynamic>,
+          ),
+        );
+        _activeProjectId = newId;
+        notifyListeners();
+        return;
+      }
+    }
+
+    _projects.insert(
+      0,
+      LokaraProjectSummary(
+        projectId: newId,
+        title: newTitle,
+        description: src.description,
+        seed: src.seed,
+        revision: 1,
+        qualityTier: src.qualityTier,
+        lastOpenedUtc: nowUtc,
+        nodeCount: src.nodeCount,
+        storageBytes: src.storageBytes,
+      ),
+    );
+    _activeProjectId = newId;
+    notifyListeners();
+  }
+
+  /// Archives or unarchives a project (`2.1.5`).
+  void setProjectArchived(String projectId, bool archived) {
+    final nowUtc = DateTime.now().toUtc().toIso8601String();
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.trySetProjectArchived(
+          projectId,
+          archived,
+          nowUtc,
+        ),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        _upsertProject(
+          LokaraProjectSummary.fromInventoryJson(
+            resp['data'] as Map<String, dynamic>,
+          ),
+        );
+      }
+    } else {
+      final idx = _projects.indexWhere((p) => p.projectId == projectId);
+      if (idx == -1) return;
+      _projects[idx] = _projects[idx].copyWith(
+        archived: archived,
+        revision: _projects[idx].revision + 1,
+        lastOpenedUtc: nowUtc,
+      );
+    }
+    notifyListeners();
+  }
+
+  /// Permanently deletes a project after explicit user confirmation (`2.1.6`).
+  void deleteProject(String projectId) {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryDeleteProject(projectId),
+      );
+      if (resp != null && resp['ok'] != true) {
+        _structuredError = LokaraBridgeError.fromBridgeResponse(resp);
+        _lastBridgeError =
+            '[${_structuredError!.code}] ${_structuredError!.message}';
+        notifyListeners();
+        return;
+      }
+    }
+    _projects.removeWhere((p) => p.projectId == projectId);
+    if (_activeProjectId == projectId) {
+      _activeProjectId = hasHealthyProjects ? activeProject.projectId : 'none';
+    }
+    notifyListeners();
+  }
+
+  /// Recovers a corrupted project from `.bak` snapshot or deterministic rebuild (`2.1.10`).
+  void recoverProject(String projectId) {
+    final nowUtc = DateTime.now().toUtc().toIso8601String();
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryRecoverProject(projectId, nowUtc),
+      );
+      if (resp != null && resp['ok'] != true) {
+        _structuredError = LokaraBridgeError.fromBridgeResponse(resp);
+        _lastBridgeError =
+            '[${_structuredError!.code}] ${_structuredError!.message}';
+        notifyListeners();
+        return;
+      }
+      if (resp != null && resp['data'] is Map<String, dynamic>) {
+        _upsertProject(
+          LokaraProjectSummary.fromInventoryJson(
+            resp['data'] as Map<String, dynamic>,
+          ),
+        );
+      }
+    } else {
+      final idx = _projects.indexWhere((p) => p.projectId == projectId);
+      if (idx == -1) return;
+      _projects[idx] = LokaraProjectSummary(
+        projectId: projectId,
+        title: _projects[idx].title.startsWith('proj_')
+            ? 'Recovered World'
+            : _projects[idx].title,
+        description: 'Recovered from backup snapshot safely.',
+        seed: _projects[idx].seed,
+        revision: _projects[idx].revision + 1,
+        qualityTier: _projects[idx].qualityTier,
+        lastOpenedUtc: nowUtc,
+        nodeCount: 11,
+        storageBytes: 4280,
+      );
+    }
+    _structuredError = null;
+    _lastBridgeError = null;
+    _activeProjectId = projectId;
+    notifyListeners();
+  }
+
+  /// Test helper / local diagnostics helper to register an external project inventory item.
+  void registerExternalProjectIssue(LokaraProjectSummary entry) {
+    _upsertProject(entry);
     notifyListeners();
   }
 

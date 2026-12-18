@@ -7,6 +7,7 @@ import 'package:lokara_ui/core/bridge/lokara_studio_controller.dart';
 import 'package:lokara_ui/core/design_system/theme/lokara_theme_engine.dart';
 import 'package:lokara_ui/core/design_system/widgets/lokara_feedback.dart';
 import 'package:lokara_ui/features/diagnostics/diagnostics_screen.dart';
+import 'package:lokara_ui/features/projects/projects_screen.dart';
 import 'package:lokara_ui/features/settings/settings_screen.dart';
 
 void main() {
@@ -516,6 +517,160 @@ void main() {
           );
       await tester.pumpAndSettle();
       expect(find.text('Mem: LOW (15)'), findsOneWidget);
+    },
+  );
+
+  test('Phase 2.1 project lifecycle DTO, rename, duplicate, archive, version guard, and recovery work', () {
+    final parsed = LokaraProjectSummary.fromInventoryJson({
+      'project_id': 'bad_proj',
+      'status': 'unsupported_version',
+      'manifest': null,
+      'detected_schema_version': 99,
+      'storage_bytes': 8192,
+      'node_count': 0,
+      'has_backup_snapshot': false,
+      'diagnostic_message': 'Unsupported project schema v99',
+    });
+    expect(parsed.healthStatus, LokaraProjectHealthStatus.unsupportedVersion);
+    expect(parsed.formattedStorageSize, '8.0 KB');
+    expect(parsed.detectedSchemaVersion, 99);
+
+    final ctrl = LokaraStudioController();
+    ctrl.createProject(
+      title: 'Glacier Basin',
+      description: 'Frozen ridge',
+      quality: LokaraQualityTier.advanced,
+    );
+    final glacierId = ctrl.activeProjectId;
+    expect(ctrl.activeProject.qualityTier, LokaraQualityTier.advanced);
+
+    expect(ctrl.renameProject(glacierId, '  '), isFalse);
+    expect(ctrl.renameProject(glacierId, 'Emerald Basin'), isTrue);
+    expect(ctrl.activeProject.title, 'Emerald Basin');
+    expect(ctrl.activeProject.revision, 2);
+
+    ctrl.duplicateProject(glacierId);
+    expect(ctrl.activeProject.title, 'Emerald Basin (Copy)');
+
+    final copyId = ctrl.activeProjectId;
+    ctrl.setProjectArchived(copyId, true);
+    expect(ctrl.visibleProjects.any((p) => p.projectId == copyId), isFalse);
+    ctrl.toggleShowArchivedProjects();
+    expect(ctrl.visibleProjects.any((p) => p.projectId == copyId), isTrue);
+
+    ctrl.registerExternalProjectIssue(parsed);
+    expect(ctrl.issueProjects.length, 1);
+    ctrl.openProject('bad_proj');
+    expect(ctrl.structuredError?.code, 'ERR_UNSUPPORTED_PROJECT_VERSION');
+
+    final damaged = const LokaraProjectSummary(
+      projectId: 'corrupt_proj',
+      title: 'corrupt_proj',
+      description: 'Corrupted manifest',
+      seed: 777,
+      revision: 1,
+      qualityTier: LokaraQualityTier.balanced,
+      lastOpenedUtc: '2026-12-18T11:00:00Z',
+      nodeCount: 0,
+      healthStatus: LokaraProjectHealthStatus.needsRecovery,
+      hasBackupSnapshot: true,
+      diagnosticMessage: 'Backup snapshot available.',
+    );
+    ctrl.registerExternalProjectIssue(damaged);
+    ctrl.recoverProject('corrupt_proj');
+    expect(
+      ctrl.issueProjects.any((p) => p.projectId == 'corrupt_proj'),
+      isFalse,
+    );
+    expect(ctrl.activeProjectId, 'corrupt_proj');
+
+    ctrl.deleteProject('corrupt_proj');
+    expect(ctrl.projects.any((p) => p.projectId == 'corrupt_proj'), isFalse);
+    ctrl.dispose();
+  });
+
+  testWidgets(
+    'Phase 2.1 ProjectsHomeScreen renders storage, last-opened, recovery, rename & confirmed delete',
+    (tester) async {
+      final ctrl = LokaraStudioController();
+      ctrl.registerExternalProjectIssue(
+        const LokaraProjectSummary(
+          projectId: 'broken_scene',
+          title: 'broken_scene',
+          description: 'Corrupted primary manifest',
+          seed: 42,
+          revision: 1,
+          qualityTier: LokaraQualityTier.balanced,
+          lastOpenedUtc: '2026-12-18T11:00:00Z',
+          nodeCount: 0,
+          storageBytes: 2048,
+          healthStatus: LokaraProjectHealthStatus.needsRecovery,
+          hasBackupSnapshot: true,
+          diagnosticMessage: 'Primary project.json damaged; snapshot ready.',
+        ),
+      );
+      addTearDown(ctrl.dispose);
+
+      final themeCtrl = LokaraThemeController();
+      addTearDown(themeCtrl.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LokaraThemeFactory.buildThemeData(
+            family: themeCtrl.family,
+            mode: themeCtrl.mode,
+          ),
+          home: Scaffold(
+            body: ListenableBuilder(
+              listenable: ctrl,
+              builder: (_, _) => ProjectsHomeScreen(
+                controller: ctrl,
+                onOpenEditor: () {},
+                onOpenCreate: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Verify storage & recovery banner render cleanly
+      expect(find.text('Size: 4.2 KB'), findsOneWidget);
+      expect(find.text('Recover Project'), findsOneWidget);
+
+      await tester.tap(find.text('Recover Project'));
+      await tester.pumpAndSettle();
+      expect(find.text('Recover Project'), findsNothing);
+
+      // Rename via card popup menu
+      final menuFinder = find.byTooltip(
+        'Actions for Mountain Valley Waterfall',
+      );
+      await tester.ensureVisible(menuFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(menuFinder);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Rename'));
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), 'Renamed Valley');
+      await tester.tap(find.widgetWithText(FilledButton, 'Rename'));
+      await tester.pumpAndSettle();
+      expect(find.text('Renamed Valley'), findsWidgets);
+
+      // Delete requires LokaraConfirmDialog confirmation
+      final renamedMenu = find.byTooltip('Actions for Renamed Valley');
+      await tester.ensureVisible(renamedMenu);
+      await tester.pumpAndSettle();
+      await tester.tap(renamedMenu);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Delete'));
+      await tester.pumpAndSettle();
+
+      expect(find.text('Delete "Renamed Valley"?'), findsOneWidget);
+      await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+      await tester.pumpAndSettle();
+      expect(find.text('Renamed Valley'), findsNothing);
     },
   );
 }

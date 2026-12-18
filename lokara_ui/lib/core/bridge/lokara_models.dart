@@ -1,13 +1,38 @@
 import 'package:flutter/foundation.dart';
 
 enum LokaraQualityTier {
-  simplified('Simplified', 'Fast preview, minimal RAM'),
-  balanced('Balanced', 'Default for modern mobile devices'),
-  advanced('Advanced', 'High detail when hardware budget allows');
+  simplified('Simplified', 'Fast preview, minimal RAM', 'simplified'),
+  balanced('Balanced', 'Default for modern mobile devices', 'balanced'),
+  advanced('Advanced', 'High detail when hardware budget allows', 'advanced');
 
-  const LokaraQualityTier(this.label, this.description);
+  const LokaraQualityTier(this.label, this.description, this.wireName);
   final String label;
   final String description;
+  final String wireName;
+
+  static LokaraQualityTier fromWireName(String? raw) {
+    return LokaraQualityTier.values.firstWhere(
+      (t) => t.wireName == raw,
+      orElse: () => LokaraQualityTier.balanced,
+    );
+  }
+}
+
+enum LokaraProjectHealthStatus {
+  ok('OK'),
+  needsRecovery('NEEDS RECOVERY'),
+  unsupportedVersion('UNSUPPORTED VERSION');
+
+  const LokaraProjectHealthStatus(this.label);
+  final String label;
+
+  static LokaraProjectHealthStatus fromWireName(String? raw) {
+    return switch (raw) {
+      'needs_recovery' => LokaraProjectHealthStatus.needsRecovery,
+      'unsupported_version' => LokaraProjectHealthStatus.unsupportedVersion,
+      _ => LokaraProjectHealthStatus.ok,
+    };
+  }
 }
 
 enum LokaraSubsystemStatus {
@@ -44,6 +69,12 @@ class LokaraProjectSummary {
     required this.qualityTier,
     required this.lastOpenedUtc,
     required this.nodeCount,
+    this.archived = false,
+    this.storageBytes = 0,
+    this.healthStatus = LokaraProjectHealthStatus.ok,
+    this.detectedSchemaVersion = 1,
+    this.hasBackupSnapshot = false,
+    this.diagnosticMessage,
   });
 
   final String projectId;
@@ -54,6 +85,90 @@ class LokaraProjectSummary {
   final LokaraQualityTier qualityTier;
   final String lastOpenedUtc;
   final int nodeCount;
+  final bool archived;
+  final int storageBytes;
+  final LokaraProjectHealthStatus healthStatus;
+  final int detectedSchemaVersion;
+  final bool hasBackupSnapshot;
+  final String? diagnosticMessage;
+
+  String get formattedStorageSize {
+    if (storageBytes < 1024) return '$storageBytes B';
+    if (storageBytes < 1024 * 1024) {
+      return '${(storageBytes / 1024).toStringAsFixed(1)} KB';
+    }
+    return '${(storageBytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+  }
+
+  String get formattedLastOpened {
+    if (lastOpenedUtc.length >= 16) {
+      return '${lastOpenedUtc.substring(0, 10)} ${lastOpenedUtc.substring(11, 16)} UTC';
+    }
+    return lastOpenedUtc;
+  }
+
+  LokaraProjectSummary copyWith({
+    String? title,
+    String? description,
+    int? revision,
+    LokaraQualityTier? qualityTier,
+    String? lastOpenedUtc,
+    int? nodeCount,
+    bool? archived,
+    int? storageBytes,
+    LokaraProjectHealthStatus? healthStatus,
+    int? detectedSchemaVersion,
+    bool? hasBackupSnapshot,
+    String? diagnosticMessage,
+  }) {
+    return LokaraProjectSummary(
+      projectId: projectId,
+      title: title ?? this.title,
+      description: description ?? this.description,
+      seed: seed,
+      revision: revision ?? this.revision,
+      qualityTier: qualityTier ?? this.qualityTier,
+      lastOpenedUtc: lastOpenedUtc ?? this.lastOpenedUtc,
+      nodeCount: nodeCount ?? this.nodeCount,
+      archived: archived ?? this.archived,
+      storageBytes: storageBytes ?? this.storageBytes,
+      healthStatus: healthStatus ?? this.healthStatus,
+      detectedSchemaVersion:
+          detectedSchemaVersion ?? this.detectedSchemaVersion,
+      hasBackupSnapshot: hasBackupSnapshot ?? this.hasBackupSnapshot,
+      diagnosticMessage: diagnosticMessage ?? this.diagnosticMessage,
+    );
+  }
+
+  factory LokaraProjectSummary.fromInventoryJson(Map<String, dynamic> json) {
+    final pid = (json['project_id'] as String?) ?? 'unknown';
+    final status = LokaraProjectHealthStatus.fromWireName(
+      json['status'] as String?,
+    );
+    final m = json['manifest'] as Map<String, dynamic>?;
+    return LokaraProjectSummary(
+      projectId: pid,
+      title: (m?['title'] as String?) ?? pid,
+      description:
+          (m?['description'] as String?) ??
+          (json['diagnostic_message'] as String?) ??
+          'Requires attention',
+      seed: (m?['deterministic_seed'] as num?)?.toInt() ?? 98765,
+      revision: (m?['revision'] as num?)?.toInt() ?? 1,
+      qualityTier: LokaraQualityTier.fromWireName(
+        m?['quality_tier'] as String?,
+      ),
+      lastOpenedUtc: (m?['last_opened_utc'] as String?) ?? 'Unknown',
+      nodeCount: (json['node_count'] as num?)?.toInt() ?? 0,
+      archived: (m?['archived'] as bool?) ?? false,
+      storageBytes: (json['storage_bytes'] as num?)?.toInt() ?? 0,
+      healthStatus: status,
+      detectedSchemaVersion:
+          (json['detected_schema_version'] as num?)?.toInt() ?? 1,
+      hasBackupSnapshot: (json['has_backup_snapshot'] as bool?) ?? false,
+      diagnosticMessage: json['diagnostic_message'] as String?,
+    );
+  }
 }
 
 @immutable

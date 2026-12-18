@@ -24,7 +24,7 @@ use lokara_domain::geometry::generate_cube;
 use lokara_domain::lifecycle::UiSessionState;
 use lokara_domain::logic::{RuleConflict, WorldRule};
 use lokara_domain::product_spec::ProductScopeSpec;
-use lokara_domain::project::ProjectManifest;
+use lokara_domain::project::{ProjectInventoryItem, ProjectManifest, QualityTier};
 use lokara_domain::tech_investigations::TechInvestigationSpec;
 use lokara_engine::{generate_mountain_valley_terrain, sample_terrain_height, SceneGraph};
 use lokara_renderer::{FilamentRendererAdapter, FilamentViewportState};
@@ -123,7 +123,23 @@ pub struct ProbeMeshDto {
 impl LokaraRuntimeFacade {
     pub fn initialize(app_data_root: impl Into<PathBuf>, free_ram_mb: u64) -> Self {
         let root: PathBuf = app_data_root.into();
-        let project_repo = Arc::new(FileProjectRepository::new(root.join("projects")));
+        let projects_root = root.join("projects");
+        let project_repo = Arc::new(FileProjectRepository::new(&projects_root));
+        let projects = ProjectUseCases::new(project_repo);
+        // Seed default Mountain Valley project strictly on initial workspace creation
+        // so users never lose deliberate deletes on subsequent restarts.
+        let seeded_marker = projects_root.join(".seeded");
+        if !seeded_marker.exists() {
+            let _ = projects.create_project_with_tier(
+                "mountain_valley_01",
+                "Mountain Valley Waterfall",
+                "Traveller crossing a mountain forest, reaching a waterfall and seeing a deer near the river.",
+                98765,
+                QualityTier::Balanced,
+                "2026-12-17T22:50:00Z",
+            );
+            let _ = std::fs::write(&seeded_marker, b"1");
+        }
         let logic_repo = Arc::new(FileLogicRepository::new(root.join("logic")));
         let _ = logic_repo.ensure_seed_initialized(WORLD_LOGIC_SEED_MD);
         let runtime = Arc::new(OfflineSafeModelRuntime::new(free_ram_mb));
@@ -138,7 +154,7 @@ impl LokaraRuntimeFacade {
         );
 
         Self {
-            projects: ProjectUseCases::new(project_repo),
+            projects,
             logic: LogicUseCases::new(logic_repo.clone()),
             logic_repo,
             ui_session: FileUiSessionStore::new(root.join("session")),
@@ -384,8 +400,127 @@ impl LokaraRuntimeFacade {
         }
     }
 
-    pub fn list_projects(&self) -> BridgeResponse<Vec<ProjectManifest>> {
-        match self.projects.list_projects() {
+    pub fn open_project_and_touch(
+        &self,
+        project_id: &str,
+        timestamp_utc: &str,
+    ) -> BridgeResponse<(ProjectInventoryItem, SceneGraph)> {
+        match self
+            .projects
+            .open_project_and_touch(project_id, timestamp_utc)
+        {
+            Ok((item, s)) => {
+                if let Some(ref m) = item.manifest {
+                    let _ = self.renderer.submit_scene(&s, m.quality_tier);
+                }
+                BridgeResponse::success((item, s))
+            }
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    pub fn create_project_with_tier(
+        &self,
+        project_id: &str,
+        title: &str,
+        description: &str,
+        seed: u64,
+        quality_tier: &str,
+        timestamp_utc: &str,
+    ) -> BridgeResponse<ProjectInventoryItem> {
+        let tier = match quality_tier {
+            "simplified" => QualityTier::Simplified,
+            "advanced" => QualityTier::Advanced,
+            _ => QualityTier::Balanced,
+        };
+        match self.projects.create_project_with_tier(
+            project_id,
+            title,
+            description,
+            seed,
+            tier,
+            timestamp_utc,
+        ) {
+            Ok(_) => match self.projects.inspect_inventory() {
+                Ok(mut items) => {
+                    if let Some(pos) = items.iter().position(|i| i.project_id == project_id) {
+                        BridgeResponse::success(items.swap_remove(pos))
+                    } else {
+                        BridgeResponse::failure("created project missing from inventory")
+                    }
+                }
+                Err(e) => BridgeResponse::from_app_error(e),
+            },
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    pub fn rename_project(
+        &self,
+        project_id: &str,
+        next_title: &str,
+        timestamp_utc: &str,
+    ) -> BridgeResponse<ProjectInventoryItem> {
+        match self
+            .projects
+            .rename_project(project_id, next_title, timestamp_utc)
+        {
+            Ok(item) => BridgeResponse::success(item),
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    pub fn duplicate_project(
+        &self,
+        source_id: &str,
+        new_id: &str,
+        new_title: &str,
+        timestamp_utc: &str,
+    ) -> BridgeResponse<ProjectInventoryItem> {
+        match self
+            .projects
+            .duplicate_project(source_id, new_id, new_title, timestamp_utc)
+        {
+            Ok(item) => BridgeResponse::success(item),
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    pub fn set_project_archived(
+        &self,
+        project_id: &str,
+        archived: bool,
+        timestamp_utc: &str,
+    ) -> BridgeResponse<ProjectInventoryItem> {
+        match self
+            .projects
+            .set_archived(project_id, archived, timestamp_utc)
+        {
+            Ok(item) => BridgeResponse::success(item),
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    pub fn delete_project(&self, project_id: &str) -> BridgeResponse<String> {
+        match self.projects.delete_project(project_id) {
+            Ok(()) => BridgeResponse::success(project_id.to_string()),
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    pub fn recover_project(
+        &self,
+        project_id: &str,
+        timestamp_utc: &str,
+    ) -> BridgeResponse<ProjectInventoryItem> {
+        match self.projects.recover_project(project_id, timestamp_utc) {
+            Ok(item) => BridgeResponse::success(item),
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    pub fn list_projects(&self) -> BridgeResponse<Vec<ProjectInventoryItem>> {
+        match self.projects.inspect_inventory() {
             Ok(list) => BridgeResponse::success(list),
             Err(e) => BridgeResponse::from_app_error(e),
         }

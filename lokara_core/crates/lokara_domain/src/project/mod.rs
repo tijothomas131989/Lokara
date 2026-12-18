@@ -11,6 +11,8 @@ pub enum ProjectDomainError {
     InvalidTitle,
     #[error("unsupported project schema version {found} (max supported: {max_supported})")]
     UnsupportedSchemaVersion { found: u32, max_supported: u32 },
+    #[error("unsafe project id rejected: {0}")]
+    InvalidProjectId(String),
     #[error("unsafe relative path rejected (path traversal or absolute path): {0}")]
     UnsafePath(String),
     #[error("invalid manifest checksum")]
@@ -82,6 +84,7 @@ impl ProjectManifest {
     }
 
     pub fn validate(&self) -> Result<(), ProjectDomainError> {
+        validate_project_id(&self.project_id)?;
         if self.schema_version == 0 || self.schema_version > CURRENT_PROJECT_SCHEMA_VERSION {
             return Err(ProjectDomainError::UnsupportedSchemaVersion {
                 found: self.schema_version,
@@ -93,6 +96,90 @@ impl ProjectManifest {
         }
         Ok(())
     }
+
+    pub fn rename(
+        &mut self,
+        next_title: impl Into<String>,
+        timestamp_utc: impl Into<String>,
+    ) -> Result<(), ProjectDomainError> {
+        let clean = next_title.into().trim().to_string();
+        if clean.is_empty() || clean.chars().count() > 120 {
+            return Err(ProjectDomainError::InvalidTitle);
+        }
+        self.title = clean;
+        self.revision = self.revision.saturating_add(1);
+        self.last_opened_utc = timestamp_utc.into();
+        Ok(())
+    }
+
+    pub fn duplicate_as(
+        &self,
+        new_id: impl Into<String>,
+        new_title: impl Into<String>,
+        timestamp_utc: impl Into<String>,
+    ) -> Result<Self, ProjectDomainError> {
+        let id = new_id.into();
+        validate_project_id(&id)?;
+        let clean_title = new_title.into().trim().to_string();
+        if clean_title.is_empty() || clean_title.chars().count() > 120 {
+            return Err(ProjectDomainError::InvalidTitle);
+        }
+        let ts = timestamp_utc.into();
+        Ok(Self {
+            schema_version: CURRENT_PROJECT_SCHEMA_VERSION,
+            project_id: id,
+            title: clean_title,
+            description: self.description.clone(),
+            revision: 1,
+            deterministic_seed: self.deterministic_seed,
+            engine_version: env!("CARGO_PKG_VERSION").to_string(),
+            generator_version: self.generator_version.clone(),
+            quality_tier: self.quality_tier,
+            primary_output: self.primary_output,
+            created_utc: ts.clone(),
+            last_opened_utc: ts,
+            archived: false,
+        })
+    }
+
+    pub fn set_archived(&mut self, archived: bool, timestamp_utc: impl Into<String>) {
+        self.archived = archived;
+        self.revision = self.revision.saturating_add(1);
+        self.last_opened_utc = timestamp_utc.into();
+    }
+
+    pub fn mark_opened(&mut self, timestamp_utc: impl Into<String>) {
+        self.last_opened_utc = timestamp_utc.into();
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProjectHealthStatus {
+    Ok,
+    NeedsRecovery,
+    UnsupportedVersion,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProjectInventoryItem {
+    pub project_id: String,
+    pub status: ProjectHealthStatus,
+    pub manifest: Option<ProjectManifest>,
+    pub detected_schema_version: Option<u32>,
+    pub storage_bytes: u64,
+    pub node_count: usize,
+    pub has_backup_snapshot: bool,
+    pub diagnostic_message: Option<String>,
+}
+
+/// Validates that a project folder ID is a safe single path segment without traversal.
+pub fn validate_project_id(project_id: &str) -> Result<(), ProjectDomainError> {
+    validate_safe_relative_path(project_id)?;
+    if project_id.contains('/') || project_id.contains('\\') || project_id.starts_with('.') {
+        return Err(ProjectDomainError::InvalidProjectId(project_id.to_string()));
+    }
+    Ok(())
 }
 
 /// Validates that an asset or project-relative path cannot escape its root directory.

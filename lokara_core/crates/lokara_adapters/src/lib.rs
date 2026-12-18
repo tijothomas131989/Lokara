@@ -15,8 +15,11 @@ use lokara_domain::diagnostics_model::{
 use lokara_domain::geometry::{MeshBuffer, PrintValidationReport};
 use lokara_domain::lifecycle::UiSessionState;
 use lokara_domain::logic::parse_world_logic_markdown;
-use lokara_domain::project::{validate_safe_relative_path, ProjectManifest};
-use lokara_engine::SceneGraph;
+use lokara_domain::project::{
+    validate_project_id, ProjectDomainError, ProjectHealthStatus, ProjectInventoryItem,
+    ProjectManifest, CURRENT_PROJECT_SCHEMA_VERSION,
+};
+use lokara_engine::{generate_vertical_slice_scene, SceneGraph};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -72,8 +75,31 @@ impl FileProjectRepository {
     }
 
     fn project_dir(&self, project_id: &str) -> Result<PathBuf, AppError> {
-        validate_safe_relative_path(project_id).map_err(|e| AppError::Project(e.to_string()))?;
+        validate_project_id(project_id).map_err(|e| AppError::Project(e.to_string()))?;
         Ok(self.root_dir.join(project_id))
+    }
+
+    fn dir_size_recursive(path: &Path) -> u64 {
+        let mut total = 0u64;
+        if let Ok(entries) = fs::read_dir(path) {
+            for entry in entries.flatten() {
+                let p = entry.path();
+                if p.is_dir() {
+                    total = total.saturating_add(Self::dir_size_recursive(&p));
+                } else if let Ok(meta) = entry.metadata() {
+                    total = total.saturating_add(meta.len());
+                }
+            }
+        }
+        total
+    }
+
+    /// Detects schema version even when full `ProjectManifest` fails deserialization due to newer fields.
+    fn peek_schema_version(raw: &str) -> Option<u32> {
+        let v: serde_json::Value = serde_json::from_str(raw).ok()?;
+        v.get("schema_version")
+            .and_then(|s| s.as_u64())
+            .map(|n| n.min(u32::MAX as u64) as u32)
     }
 
     /// Recovers `project.json` from `history/project.json.bak` if primary manifest is missing/corrupt.
@@ -83,12 +109,28 @@ impl FileProjectRepository {
     ) -> Result<ProjectManifest, AppError> {
         let dir = self.project_dir(project_id)?;
         let bak = dir.join("history").join("project.json.bak");
-        let raw = fs::read_to_string(&bak).map_err(|e| AppError::Project(e.to_string()))?;
+        let raw = fs::read_to_string(&bak).map_err(|e| AppError::NeedsRecovery {
+            project_id: project_id.to_string(),
+            reason: e.to_string(),
+        })?;
+        if let Some(ver) = Self::peek_schema_version(&raw) {
+            if ver == 0 || ver > CURRENT_PROJECT_SCHEMA_VERSION {
+                return Err(AppError::UnsupportedProjectVersion {
+                    project_id: project_id.to_string(),
+                    found: ver,
+                    max_supported: CURRENT_PROJECT_SCHEMA_VERSION,
+                });
+            }
+        }
         let manifest: ProjectManifest =
-            serde_json::from_str(&raw).map_err(|e| AppError::Project(e.to_string()))?;
-        manifest
-            .validate()
-            .map_err(|e| AppError::Project(e.to_string()))?;
+            serde_json::from_str(&raw).map_err(|e| AppError::NeedsRecovery {
+                project_id: project_id.to_string(),
+                reason: e.to_string(),
+            })?;
+        manifest.validate().map_err(|e| AppError::NeedsRecovery {
+            project_id: project_id.to_string(),
+            reason: e.to_string(),
+        })?;
         Ok(manifest)
     }
 }
@@ -113,13 +155,32 @@ impl ProjectRepository for FileProjectRepository {
         let dir = self.project_dir(project_id)?;
         let manifest_path = dir.join("project.json");
         match fs::read_to_string(&manifest_path) {
-            Ok(raw) => match serde_json::from_str::<ProjectManifest>(&raw) {
-                Ok(m) => {
-                    m.validate().map_err(|e| AppError::Project(e.to_string()))?;
-                    Ok(m)
+            Ok(raw) => {
+                if let Some(ver) = Self::peek_schema_version(&raw) {
+                    if ver == 0 || ver > CURRENT_PROJECT_SCHEMA_VERSION {
+                        return Err(AppError::UnsupportedProjectVersion {
+                            project_id: project_id.to_string(),
+                            found: ver,
+                            max_supported: CURRENT_PROJECT_SCHEMA_VERSION,
+                        });
+                    }
                 }
-                Err(_) => self.recover_manifest_from_snapshot(project_id),
-            },
+                match serde_json::from_str::<ProjectManifest>(&raw) {
+                    Ok(m) => match m.validate() {
+                        Ok(()) => Ok(m),
+                        Err(ProjectDomainError::UnsupportedSchemaVersion {
+                            found,
+                            max_supported,
+                        }) => Err(AppError::UnsupportedProjectVersion {
+                            project_id: project_id.to_string(),
+                            found,
+                            max_supported,
+                        }),
+                        Err(_) => self.recover_manifest_from_snapshot(project_id),
+                    },
+                    Err(_) => self.recover_manifest_from_snapshot(project_id),
+                }
+            }
             Err(_) => self.recover_manifest_from_snapshot(project_id),
         }
     }
@@ -143,6 +204,96 @@ impl ProjectRepository for FileProjectRepository {
         Ok(list)
     }
 
+    fn inspect_inventory(&self) -> Result<Vec<ProjectInventoryItem>, AppError> {
+        if !self.root_dir.exists() {
+            return Ok(Vec::new());
+        }
+        let mut items = Vec::new();
+        let entries = fs::read_dir(&self.root_dir).map_err(|e| AppError::Project(e.to_string()))?;
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if !path.is_dir() {
+                continue;
+            }
+            let Some(name) = entry.file_name().to_str().map(|s| s.to_string()) else {
+                continue;
+            };
+            if validate_project_id(&name).is_err() {
+                continue;
+            }
+            let storage_bytes = Self::dir_size_recursive(&path);
+            let bak_exists = path.join("history").join("project.json.bak").exists();
+            let node_count = self.load_scene(&name).map(|s| s.nodes.len()).unwrap_or(0);
+            let raw_primary = fs::read_to_string(path.join("project.json")).ok();
+            let detected_ver = raw_primary.as_deref().and_then(Self::peek_schema_version);
+
+            match raw_primary
+                .as_deref()
+                .and_then(|r| serde_json::from_str::<ProjectManifest>(r).ok())
+            {
+                Some(m) if m.validate().is_ok() => {
+                    items.push(ProjectInventoryItem {
+                        project_id: name,
+                        status: ProjectHealthStatus::Ok,
+                        detected_schema_version: Some(m.schema_version),
+                        storage_bytes,
+                        node_count,
+                        has_backup_snapshot: bak_exists,
+                        diagnostic_message: None,
+                        manifest: Some(m),
+                    });
+                }
+                _ => {
+                    if let Some(ver) = detected_ver {
+                        if ver == 0 || ver > CURRENT_PROJECT_SCHEMA_VERSION {
+                            items.push(ProjectInventoryItem {
+                                project_id: name,
+                                status: ProjectHealthStatus::UnsupportedVersion,
+                                manifest: None,
+                                detected_schema_version: Some(ver),
+                                storage_bytes,
+                                node_count,
+                                has_backup_snapshot: bak_exists,
+                                diagnostic_message: Some(format!(
+                                    "Unsupported project schema v{ver} (max supported v{CURRENT_PROJECT_SCHEMA_VERSION}). Update LOKARA to open safely."
+                                )),
+                            });
+                            continue;
+                        }
+                    }
+                    items.push(ProjectInventoryItem {
+                        project_id: name,
+                        status: ProjectHealthStatus::NeedsRecovery,
+                        manifest: None,
+                        detected_schema_version: detected_ver,
+                        storage_bytes,
+                        node_count,
+                        has_backup_snapshot: bak_exists,
+                        diagnostic_message: Some(if bak_exists {
+                            "Primary project.json missing or corrupted; backup snapshot is available for recovery.".into()
+                        } else {
+                            "Primary project.json damaged with no backup; deterministic seed recovery available.".into()
+                        }),
+                    });
+                }
+            }
+        }
+        items.sort_by(|a, b| {
+            let a_ts = a
+                .manifest
+                .as_ref()
+                .map(|m| m.last_opened_utc.as_str())
+                .unwrap_or("");
+            let b_ts = b
+                .manifest
+                .as_ref()
+                .map(|m| m.last_opened_utc.as_str())
+                .unwrap_or("");
+            b_ts.cmp(a_ts)
+        });
+        Ok(items)
+    }
+
     fn save_scene(&self, scene: &SceneGraph) -> Result<(), AppError> {
         let dir = self.project_dir(&scene.project_id)?;
         let history = dir.join("history");
@@ -156,8 +307,109 @@ impl ProjectRepository for FileProjectRepository {
     fn load_scene(&self, project_id: &str) -> Result<SceneGraph, AppError> {
         let dir = self.project_dir(project_id)?;
         let scene_path = dir.join("world").join("scene_graph.json");
-        let raw = fs::read_to_string(&scene_path).map_err(|e| AppError::Project(e.to_string()))?;
-        serde_json::from_str(&raw).map_err(|e| AppError::Project(e.to_string()))
+        match fs::read_to_string(&scene_path)
+            .ok()
+            .and_then(|r| serde_json::from_str::<SceneGraph>(&r).ok())
+        {
+            Some(scene) => Ok(scene),
+            None => {
+                let bak = dir.join("history").join("scene_graph.json.bak");
+                let raw = fs::read_to_string(&bak).map_err(|e| AppError::Project(e.to_string()))?;
+                serde_json::from_str(&raw).map_err(|e| AppError::Project(e.to_string()))
+            }
+        }
+    }
+
+    fn compute_storage_bytes(&self, project_id: &str) -> Result<u64, AppError> {
+        let dir = self.project_dir(project_id)?;
+        Ok(Self::dir_size_recursive(&dir))
+    }
+
+    fn delete_project(&self, project_id: &str) -> Result<(), AppError> {
+        let dir = self.project_dir(project_id)?;
+        if dir.exists() {
+            fs::remove_dir_all(&dir).map_err(|e| AppError::Project(e.to_string()))?;
+        }
+        Ok(())
+    }
+
+    fn duplicate_project_files(
+        &self,
+        source_id: &str,
+        dest_manifest: &ProjectManifest,
+        dest_scene: &SceneGraph,
+    ) -> Result<(), AppError> {
+        let _ = self.project_dir(source_id)?;
+        let dest_dir = self.project_dir(&dest_manifest.project_id)?;
+        if dest_dir.exists() {
+            return Err(AppError::Project(format!(
+                "destination project '{}' already exists",
+                dest_manifest.project_id
+            )));
+        }
+        self.save_manifest(dest_manifest)?;
+        self.save_scene(dest_scene)?;
+        Ok(())
+    }
+
+    fn recover_project(
+        &self,
+        project_id: &str,
+        timestamp_utc: &str,
+    ) -> Result<ProjectInventoryItem, AppError> {
+        let dir = self.project_dir(project_id)?;
+        if let Ok(raw) = fs::read_to_string(dir.join("project.json")) {
+            if let Some(ver) = Self::peek_schema_version(&raw) {
+                if ver == 0 || ver > CURRENT_PROJECT_SCHEMA_VERSION {
+                    return Err(AppError::UnsupportedProjectVersion {
+                        project_id: project_id.to_string(),
+                        found: ver,
+                        max_supported: CURRENT_PROJECT_SCHEMA_VERSION,
+                    });
+                }
+            }
+        }
+
+        let mut manifest = match self.recover_manifest_from_snapshot(project_id) {
+            Ok(m) => m,
+            Err(e @ AppError::UnsupportedProjectVersion { .. }) => return Err(e),
+            Err(_) => ProjectManifest::new(
+                project_id,
+                format!("Recovered: {project_id}"),
+                "Recovered after missing or unreadable manifest snapshot.",
+                98765,
+                timestamp_utc,
+            )
+            .map_err(|e| AppError::Project(e.to_string()))?,
+        };
+        manifest.project_id = project_id.to_string();
+        manifest.mark_opened(timestamp_utc);
+        self.save_manifest(&manifest)?;
+
+        let scene = match self.load_scene(project_id) {
+            Ok(s) => s,
+            Err(_) => {
+                let rebuilt = generate_vertical_slice_scene(
+                    &manifest.project_id,
+                    manifest.deterministic_seed,
+                );
+                self.save_scene(&rebuilt)?;
+                rebuilt
+            }
+        };
+
+        let storage_bytes = Self::dir_size_recursive(&dir);
+        let bak_exists = dir.join("history").join("project.json.bak").exists();
+        Ok(ProjectInventoryItem {
+            project_id: manifest.project_id.clone(),
+            status: ProjectHealthStatus::Ok,
+            detected_schema_version: Some(manifest.schema_version),
+            storage_bytes,
+            node_count: scene.nodes.len(),
+            has_backup_snapshot: bak_exists,
+            diagnostic_message: None,
+            manifest: Some(manifest),
+        })
     }
 }
 
