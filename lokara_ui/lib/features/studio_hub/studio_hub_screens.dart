@@ -210,7 +210,7 @@ class _StudioProductionScreenState extends State<StudioProductionScreen> {
                 crossAxisCount: metrics.isMultiPane ? 2 : 1,
                 crossAxisSpacing: 14,
                 mainAxisSpacing: 14,
-                mainAxisExtent: 250,
+                mainAxisExtent: 280,
               ),
               children: [
                 LokaraCard(
