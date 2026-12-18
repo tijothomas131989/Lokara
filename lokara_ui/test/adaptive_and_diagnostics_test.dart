@@ -1465,8 +1465,16 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(catTab);
       await tester.pumpAndSettle();
-      expect(find.textContaining('(physics)'), findsOneWidget);
-      await tester.tap(find.textContaining('(physics)'));
+      final physicsCard = find.textContaining('(physics)');
+      await tester.scrollUntilVisible(
+        physicsCard,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(physicsCard);
+      await tester.pumpAndSettle();
+      expect(physicsCard, findsOneWidget);
+      await tester.tap(physicsCard);
       await tester.pumpAndSettle();
 
       // 2. Open Rule Detail screen from filtered list
@@ -1480,8 +1488,14 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(detailsBtn);
       await tester.pumpAndSettle();
-      expect(find.text('Validation & Test Results'), findsOneWidget);
       expect(find.text('Plain-Language Explanation'), findsOneWidget);
+      final evalHeading = find.text('Validation & Test Results');
+      await tester.scrollUntilVisible(
+        evalHeading,
+        250,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(evalHeading, findsOneWidget);
       await tester.pageBack();
       await tester.pumpAndSettle();
 
@@ -1489,7 +1503,7 @@ void main() {
       final editorBtn = find.text('Open Markdown Editor');
       await tester.scrollUntilVisible(
         editorBtn,
-        -200,
+        -250,
         scrollable: find.byType(Scrollable).first,
       );
       await tester.ensureVisible(editorBtn);
