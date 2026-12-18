@@ -947,9 +947,15 @@ void main() {
       await tester.tap(lightingChip);
       await tester.pumpAndSettle();
 
+      await tester.scrollUntilVisible(
+        find.text('LIGHT-001'),
+        150,
+        scrollable: mainList,
+      );
       expect(find.text('LIGHT-001'), findsOneWidget);
       expect(find.text('PHYS-001'), findsNothing);
 
+      await tester.scrollUntilVisible(addRuleBtn, -150, scrollable: mainList);
       final allChip = find.widgetWithText(ChoiceChip, 'all (11)');
       await tester.ensureVisible(allChip);
       await tester.pumpAndSettle();
@@ -1027,10 +1033,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(
-        find.text('Writable Active Copy: WORLD_LOGIC_ACTIVE.md'),
-        findsOneWidget,
+      final mainList = find.byType(Scrollable).first;
+      final activeTitle = find.text(
+        'Writable Active Copy: WORLD_LOGIC_ACTIVE.md',
       );
+      await tester.scrollUntilVisible(activeTitle, 150, scrollable: mainList);
+      expect(activeTitle, findsOneWidget);
       expect(find.text('CLEAN SEED'), findsOneWidget);
 
       // Commit a customized rule -> marks CUSTOMIZED and creates .bak recovery
