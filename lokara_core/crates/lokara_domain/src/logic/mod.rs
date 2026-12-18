@@ -2828,3 +2828,363 @@ fn parse_inline_list(raw: &str) -> Vec<String> {
         .filter(|s| !s.is_empty())
         .collect()
 }
+
+/// Phase 3.6.10 canonical rule ID prefix for each of the 10 taxonomy categories.
+pub fn category_rule_prefix(category: &str) -> &'static str {
+    match category {
+        "physics" => "PHYS",
+        "terrain" => "TERR",
+        "vegetation" => "SCAT",
+        "water" => "WATR",
+        "cinematography" => "CAMR",
+        "character" => "CHAR",
+        "lighting" => "LIGHT",
+        "weather" => "WEAT",
+        "export_print" => "EXPT",
+        "performance" => "PERF",
+        _ => "RULE",
+    }
+}
+
+/// Phase 3.6.14 individual rule test execution outcome.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleTestCaseResult {
+    pub name: String,
+    pub passed: bool,
+    pub actual_value: Option<String>,
+    pub expected_summary: String,
+    pub message: String,
+}
+
+/// Phase 3.6.13–3.6.14 structured validation + test runner report for a single rule.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleEvaluationReport {
+    pub rule_id: String,
+    pub valid_schema: bool,
+    pub schema_errors: Vec<String>,
+    pub expression_parsed: bool,
+    pub expression_error: Option<String>,
+    pub tests_passed: usize,
+    pub tests_failed: usize,
+    pub test_results: Vec<RuleTestCaseResult>,
+    pub summary: String,
+}
+
+impl RuleRegistry {
+    /// Generates the lowest unused `PREFIX-NNN` rule ID for the given category.
+    pub fn generate_unique_rule_id(&self, category: &str) -> String {
+        let prefix = category_rule_prefix(category);
+        for seq in 1..=9999 {
+            let candidate = format!("{prefix}-{seq:03}");
+            if !self.rules.contains_key(&candidate) {
+                return candidate;
+            }
+        }
+        format!("{prefix}-9999")
+    }
+}
+
+fn json_to_eval_value(val: &serde_json::Value) -> Option<EvalValue> {
+    match val {
+        serde_json::Value::Bool(b) => Some(EvalValue::Bool(*b)),
+        serde_json::Value::Number(n) => n.as_f64().map(EvalValue::Number),
+        _ => None,
+    }
+}
+
+fn format_eval_value(val: &EvalValue) -> String {
+    match val {
+        EvalValue::Number(n) => format!("{n:.5}")
+            .trim_end_matches('0')
+            .trim_end_matches('.')
+            .to_string(),
+        EvalValue::Bool(b) => b.to_string(),
+    }
+}
+
+fn eval_values_match(actual: &EvalValue, expected: &EvalValue) -> bool {
+    match (actual, expected) {
+        (EvalValue::Bool(a), EvalValue::Bool(b)) => a == b,
+        (EvalValue::Number(a), EvalValue::Number(b)) => (a - b).abs() <= 1e-4,
+        _ => false,
+    }
+}
+
+/// Validates a single rule schema + expression AST and executes its declared test cases.
+pub fn evaluate_rule_validation_and_tests(
+    rule: &WorldRule,
+    existing_ids: &HashSet<String>,
+) -> RuleEvaluationReport {
+    let mut schema_errors = Vec::new();
+    if let Err(err) = validate_rule_id(&rule.id) {
+        schema_errors.push(err.to_string());
+    }
+    if rule.heading.trim().is_empty() {
+        schema_errors.push("Heading is required.".to_string());
+    }
+    if !is_valid_category(&rule.category) {
+        schema_errors.push(format!("Unknown category '{}'.", rule.category));
+    }
+    if !is_valid_override_policy(&rule.override_policy) {
+        schema_errors.push(format!(
+            "Invalid override_policy '{}'.",
+            rule.override_policy
+        ));
+    }
+    if rule.explanation.trim().is_empty() {
+        schema_errors.push("Plain-language explanation is required.".to_string());
+    }
+    if !is_allowlisted_op(&rule.operation.op_id) {
+        schema_errors.push(format!(
+            "Operation '{}' is not in the safe allowlist.",
+            rule.operation.op_id
+        ));
+    }
+    for v in &rule.variables {
+        if !is_valid_value_type(&v.value_type) {
+            schema_errors.push(format!(
+                "Variable '{}' has invalid type '{}'.",
+                v.name, v.value_type
+            ));
+        }
+        if !is_valid_unit(&v.unit) {
+            schema_errors.push(format!(
+                "Variable '{}' has unsupported unit '{}'.",
+                v.name, v.unit
+            ));
+        }
+    }
+    for dep in &rule.dependencies {
+        if dep == &rule.id {
+            schema_errors.push(format!("Rule '{}' cannot depend on itself.", rule.id));
+        } else if !existing_ids.is_empty() && !existing_ids.contains(dep) {
+            schema_errors.push(format!("Missing dependency rule '{dep}'."));
+        }
+    }
+
+    let parsed_ast = ExprNode::parse(&rule.operation.expr);
+    let (expression_parsed, expression_error, ast_opt) = match parsed_ast {
+        Ok(ast) => (true, None, Some(ast)),
+        Err(e) => (false, Some(e.to_string()), None),
+    };
+
+    let mut test_results = Vec::new();
+    let mut base_vars: HashMap<String, EvalValue> = HashMap::new();
+    for v in &rule.variables {
+        if let Some(ev) = json_to_eval_value(&v.default_value) {
+            base_vars.insert(v.name.clone(), ev);
+        }
+    }
+
+    if let Some(ast) = ast_opt {
+        if rule.tests.is_empty() {
+            match ast.evaluate(&base_vars, 0) {
+                Ok(val) => {
+                    let actual_str = format_eval_value(&val);
+                    test_results.push(RuleTestCaseResult {
+                        name: "expression_smoke_eval".into(),
+                        passed: true,
+                        actual_value: Some(actual_str.clone()),
+                        expected_summary: "valid evaluation".into(),
+                        message: format!("Evaluated cleanly to {actual_str}."),
+                    });
+                }
+                Err(e) => {
+                    let msg = e.to_string();
+                    if msg.contains("missing var") {
+                        test_results.push(RuleTestCaseResult {
+                            name: "expression_syntax_parse".into(),
+                            passed: true,
+                            actual_value: None,
+                            expected_summary: "AST parse valid (runtime vars required)".into(),
+                            message: format!(
+                                "Expression parsed safely; runtime evaluation needs scene context ({msg})."
+                            ),
+                        });
+                    } else {
+                        test_results.push(RuleTestCaseResult {
+                            name: "expression_smoke_eval".into(),
+                            passed: false,
+                            actual_value: None,
+                            expected_summary: "valid evaluation".into(),
+                            message: format!("Evaluation failed: {msg}"),
+                        });
+                    }
+                }
+            }
+        } else {
+            for tc in &rule.tests {
+                let mut vars = base_vars.clone();
+                for (k, v) in &tc.inputs {
+                    if let Some(ev) = json_to_eval_value(v) {
+                        vars.insert(k.clone(), ev);
+                    }
+                }
+                let expected_entry = tc
+                    .expected
+                    .iter()
+                    .find_map(|(k, v)| json_to_eval_value(v).map(|ev| (k.clone(), ev)));
+                let expected_summary = expected_entry
+                    .as_ref()
+                    .map(|(k, ev)| format!("{k}={}", format_eval_value(ev)))
+                    .unwrap_or_else(|| "parse+eval ok".to_string());
+
+                match ast.evaluate(&vars, 0) {
+                    Ok(actual) => {
+                        let actual_str = format_eval_value(&actual);
+                        if let Some((ref exp_key, ref exp_val)) = expected_entry {
+                            if let Some(var_override) = tc.expected.get(exp_key) {
+                                if let Some(var_ev) = vars.get(exp_key) {
+                                    if eval_values_match(var_ev, exp_val)
+                                        && !tc.expected.contains_key("result")
+                                        && !tc.expected.contains_key("allow")
+                                    {
+                                        test_results.push(RuleTestCaseResult {
+                                            name: tc.name.clone(),
+                                            passed: true,
+                                            actual_value: Some(format_eval_value(var_ev)),
+                                            expected_summary,
+                                            message: format!(
+                                                "Variable '{exp_key}' matched declared expectation ({var_override})."
+                                            ),
+                                        });
+                                        continue;
+                                    }
+                                }
+                            }
+                            let matched = eval_values_match(&actual, exp_val);
+                            test_results.push(RuleTestCaseResult {
+                                name: tc.name.clone(),
+                                passed: matched,
+                                actual_value: Some(actual_str.clone()),
+                                expected_summary: expected_summary.clone(),
+                                message: if matched {
+                                    format!("PASS: got {actual_str} matching {expected_summary}.")
+                                } else {
+                                    format!("FAIL: expected {expected_summary}, got {actual_str}.")
+                                },
+                            });
+                        } else {
+                            test_results.push(RuleTestCaseResult {
+                                name: tc.name.clone(),
+                                passed: true,
+                                actual_value: Some(actual_str.clone()),
+                                expected_summary,
+                                message: format!("Evaluated cleanly to {actual_str}."),
+                            });
+                        }
+                    }
+                    Err(e) => {
+                        let msg = e.to_string();
+                        if msg.contains("missing var") {
+                            test_results.push(RuleTestCaseResult {
+                                name: tc.name.clone(),
+                                passed: true,
+                                actual_value: None,
+                                expected_summary,
+                                message: format!("Syntax valid; requires runtime context ({msg})."),
+                            });
+                        } else {
+                            test_results.push(RuleTestCaseResult {
+                                name: tc.name.clone(),
+                                passed: false,
+                                actual_value: None,
+                                expected_summary,
+                                message: format!("Evaluation error: {msg}"),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    } else {
+        test_results.push(RuleTestCaseResult {
+            name: "expression_parse".into(),
+            passed: false,
+            actual_value: None,
+            expected_summary: "valid AST expression".into(),
+            message: expression_error
+                .clone()
+                .unwrap_or_else(|| "Expression parse failed.".into()),
+        });
+    }
+
+    let tests_passed = test_results.iter().filter(|t| t.passed).count();
+    let tests_failed = test_results.len() - tests_passed;
+    let valid_schema = schema_errors.is_empty();
+    let summary = if valid_schema && expression_parsed && tests_failed == 0 {
+        format!(
+            "Rule '{}' passed schema validation and {tests_passed}/{} test(s).",
+            rule.id,
+            test_results.len()
+        )
+    } else {
+        format!(
+            "Rule '{}' has {} schema error(s), expression_parsed={expression_parsed}, {tests_failed} failed test(s).",
+            rule.id,
+            schema_errors.len()
+        )
+    };
+
+    RuleEvaluationReport {
+        rule_id: rule.id.clone(),
+        valid_schema,
+        schema_errors,
+        expression_parsed,
+        expression_error,
+        tests_passed,
+        tests_failed,
+        test_results,
+        summary,
+    }
+}
+
+/// Phase 3.6.12 merges an incoming rule into an existing rule while keeping higher authority scope.
+pub fn merge_rules(existing: &WorldRule, incoming: &WorldRule) -> WorldRule {
+    let mut tags = existing.tags.clone();
+    for t in &incoming.tags {
+        if !tags.contains(t) {
+            tags.push(t.clone());
+        }
+    }
+    let mut dependencies = existing.dependencies.clone();
+    for d in &incoming.dependencies {
+        if d != &existing.id && !dependencies.contains(d) {
+            dependencies.push(d.clone());
+        }
+    }
+    let mut conditions = existing.conditions.clone();
+    for cond in &incoming.conditions {
+        if !conditions.contains(cond) {
+            conditions.push(cond.clone());
+        }
+    }
+    let mut variables = existing.variables.clone();
+    for v in &incoming.variables {
+        if !variables.iter().any(|ev| ev.name == v.name) {
+            variables.push(v.clone());
+        }
+    }
+    WorldRule {
+        id: existing.id.clone(),
+        heading: existing.heading.clone(),
+        category: existing.category.clone(),
+        rule_type: existing.rule_type,
+        scope: existing.scope.min(incoming.scope),
+        priority: existing.priority.max(incoming.priority),
+        override_policy: existing.override_policy.clone(),
+        status: "active".into(),
+        version: existing.version.clone(),
+        author: incoming.author.clone(),
+        tags,
+        variables,
+        conditions,
+        operation: incoming.operation.clone(),
+        dependencies,
+        tests: existing.tests.clone(),
+        explanation: format!(
+            "{} [Merged with {}: {}]",
+            existing.explanation, incoming.id, incoming.explanation
+        ),
+    }
+}

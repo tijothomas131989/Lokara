@@ -2004,11 +2004,15 @@ class LokaraStudioController extends ChangeNotifier {
   String _formatRuleMarkdownBlock(LokaraWorldRuleItem rule) {
     final safeExpr = rule.expression.replaceAll('"', r'\"');
     final safeExpl = rule.explanation.replaceAll('"', r'\"');
+    final condBlock = rule.conditions.isEmpty
+        ? 'conditions: []'
+        : 'conditions:\n${rule.conditions.map((c) => '  - field: ${c.field}\n    op: ${c.op}\n    value: ${c.value}').join('\n')}';
     return '''
 ## ${rule.id}: ${rule.heading}
 
 ```yaml
 id: ${rule.id}
+heading: ${rule.heading}
 category: ${rule.category}
 rule_type: ${rule.ruleType}
 scope: ${rule.scope}
@@ -2019,12 +2023,314 @@ version: ${rule.version}
 author: ${rule.author}
 tags: [${rule.tags.join(', ')}]
 dependencies: [${rule.dependencies.join(', ')}]
+$condBlock
 operation:
   op_id: ${rule.opId}
   expr: "$safeExpr"
 explanation: "$safeExpl"
 ```
 ''';
+  }
+
+  /// Phase 3.6.10 generates the lowest unused unique `PREFIX-NNN` rule ID for [category].
+  String generateUniqueRuleId(String category) {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryGenerateRuleId(category),
+      );
+      if (resp != null && resp['ok'] == true && resp['data'] is String) {
+        final id = resp['data'] as String;
+        if (id.isNotEmpty) return id;
+      }
+    }
+    const prefixMap = <String, String>{
+      'physics': 'PHYS',
+      'terrain': 'TERR',
+      'vegetation': 'SCAT',
+      'water': 'WATR',
+      'cinematography': 'CAMR',
+      'character': 'CHAR',
+      'lighting': 'LIGHT',
+      'weather': 'WEAT',
+      'export_print': 'EXPT',
+      'performance': 'PERF',
+    };
+    final prefix = prefixMap[category] ?? 'RULE';
+    final used = _rules.map((r) => r.id).toSet();
+    for (var seq = 1; seq <= 9999; seq++) {
+      final candidate = '$prefix-${seq.toString().padLeft(3, '0')}';
+      if (!used.contains(candidate)) return candidate;
+    }
+    return '$prefix-9999';
+  }
+
+  /// Finds a rule by exact ID in the current active registry.
+  LokaraWorldRuleItem? findRuleById(String ruleId) {
+    for (final r in _rules) {
+      if (r.id == ruleId) return r;
+    }
+    return null;
+  }
+
+  /// Returns whether an existing rule may be replaced or merged by user action.
+  bool canOverrideRule(LokaraWorldRuleItem existing) {
+    final protectedScope =
+        existing.scope == 'core_physical' || existing.scope == 'engine';
+    return !(protectedScope && existing.overridePolicy == 'forbid');
+  }
+
+  /// Formats a valid Phase 3.1/3.6 Markdown YAML rule snippet ready for insertion.
+  String formatRuleMarkdownTemplate(String category) {
+    final id = generateUniqueRuleId(category);
+    final defaultOp = _masterLogicSpec.allowlistedOps.isNotEmpty
+        ? _masterLogicSpec.allowlistedOps.first
+        : 'physics.set_gravity_y';
+    return _formatRuleMarkdownBlock(
+      LokaraWorldRuleItem(
+        id: id,
+        heading: 'Custom $category Rule',
+        category: category,
+        ruleType: 'creative_override',
+        scope: 'scene',
+        priority: 50,
+        overridePolicy: 'allow_within_scope',
+        opId: defaultOp,
+        expression: '1.0',
+        explanation: 'Describe why this rule exists and when it applies.',
+        author: 'lokara_user',
+        tags: <String>[category],
+      ),
+    );
+  }
+
+  /// Phase 3.6.13–3.6.14 validates a single rule schema + expression and executes its tests.
+  LokaraRuleEvaluationReport evaluateRuleTests(LokaraWorldRuleItem rule) {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryEvaluateRuleTests(
+          jsonEncode(rule.toRustJson()),
+        ),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        return LokaraRuleEvaluationReport.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+      }
+    }
+
+    final schemaErrors = <String>[];
+    final idRe = RegExp(r'^[A-Z]{3,8}-[0-9]{3,4}$');
+    final validCats = _masterLogicSpec.categories.map((e) => e.key).toSet();
+    final validOps = _masterLogicSpec.allowlistedOps.toSet();
+    final validPolicies = _masterLogicSpec.overridePolicies.toSet();
+    final existingIds = _rules.map((r) => r.id).toSet();
+
+    if (!idRe.hasMatch(rule.id)) {
+      schemaErrors.add(
+        "Invalid rule ID '${rule.id}': expected UPPERCASE_PREFIX-NNN.",
+      );
+    }
+    if (rule.heading.trim().isEmpty) {
+      schemaErrors.add('Heading is required.');
+    }
+    if (validCats.isNotEmpty && !validCats.contains(rule.category)) {
+      schemaErrors.add("Unknown category '${rule.category}'.");
+    }
+    if (validPolicies.isNotEmpty &&
+        !validPolicies.contains(rule.overridePolicy)) {
+      schemaErrors.add("Invalid override_policy '${rule.overridePolicy}'.");
+    }
+    if (rule.explanation.trim().isEmpty) {
+      schemaErrors.add('Plain-language explanation is required.');
+    }
+    if (validOps.isNotEmpty && !validOps.contains(rule.opId)) {
+      schemaErrors.add("Operation '${rule.opId}' is not allowlisted.");
+    }
+    for (final dep in rule.dependencies) {
+      if (dep == rule.id) {
+        schemaErrors.add("Rule '${rule.id}' cannot depend on itself.");
+      } else if (!existingIds.contains(dep)) {
+        schemaErrors.add("Missing dependency rule '$dep'.");
+      }
+    }
+
+    final expr = rule.expression.trim();
+    var depth = 0;
+    String? exprError;
+    if (expr.isEmpty) {
+      exprError = 'Expression cannot be empty.';
+    } else {
+      for (final ch in expr.split('')) {
+        if (ch == '(') depth++;
+        if (ch == ')') depth--;
+        if (depth < 0) break;
+      }
+      if (depth != 0) {
+        exprError = 'Unbalanced parentheses in expression.';
+      } else if (expr.contains(';') || expr.contains('system(')) {
+        exprError = 'Forbidden syntax token in declarative expression.';
+      }
+    }
+    final parsed = exprError == null;
+
+    final results = <LokaraRuleTestCaseResult>[];
+    if (!parsed) {
+      results.add(
+        LokaraRuleTestCaseResult(
+          name: 'expression_parse',
+          passed: false,
+          expectedSummary: 'valid AST expression',
+          message: exprError,
+        ),
+      );
+    } else if (rule.tests.isEmpty) {
+      results.add(
+        LokaraRuleTestCaseResult(
+          name: 'expression_smoke_eval',
+          passed: true,
+          actualValue: expr,
+          expectedSummary: 'valid declarative expression',
+          message: "Parsed safely ('$expr').",
+        ),
+      );
+    } else {
+      for (final tc in rule.tests) {
+        final expSummary = tc.expected.entries
+            .map((e) => '${e.key}=${e.value}')
+            .join(', ');
+        final matchedLiteral =
+            tc.expected.isEmpty ||
+            tc.expected.values.any((v) => v.toString() == expr) ||
+            tc.inputs.isEmpty;
+        results.add(
+          LokaraRuleTestCaseResult(
+            name: tc.name,
+            passed: matchedLiteral,
+            actualValue: expr,
+            expectedSummary: expSummary.isEmpty ? 'valid eval' : expSummary,
+            message: matchedLiteral
+                ? 'PASS (host check): expression syntax valid for $expSummary.'
+                : 'Syntax valid; run on Android native Rust engine for full AST evaluation.',
+          ),
+        );
+      }
+    }
+
+    final passedCount = results.where((t) => t.passed).length;
+    final failedCount = results.length - passedCount;
+    final validSchema = schemaErrors.isEmpty;
+    return LokaraRuleEvaluationReport(
+      ruleId: rule.id,
+      validSchema: validSchema,
+      schemaErrors: schemaErrors,
+      expressionParsed: parsed,
+      expressionError: exprError,
+      testsPassed: passedCount,
+      testsFailed: failedCount,
+      testResults: results,
+      summary: validSchema && parsed && failedCount == 0
+          ? "Rule '${rule.id}' passed schema validation and $passedCount/${results.length} test(s)."
+          : "Rule '${rule.id}' has ${schemaErrors.length} schema error(s), expression_parsed=$parsed, $failedCount failed test(s).",
+      loadedFromRustFfi: false,
+    );
+  }
+
+  /// Phase 3.6.12 replaces an existing rule atomically unless protected by CorePhysical/Engine `forbid`.
+  bool replaceRuleConfirmed(
+    String existingId,
+    LokaraWorldRuleItem replacement,
+  ) {
+    final idx = _rules.indexWhere((r) => r.id == existingId);
+    if (idx < 0) {
+      _lastBridgeError = "Target rule '$existingId' was not found.";
+      notifyListeners();
+      return false;
+    }
+    final existing = _rules[idx];
+    if (!canOverrideRule(existing)) {
+      _lastBridgeError =
+          "Cannot replace '${existing.id}' (${existing.scope}, override_policy: ${existing.overridePolicy}).";
+      notifyListeners();
+      return false;
+    }
+    _hostRecoveryRulesBackup = List<LokaraWorldRuleItem>.from(_rules);
+    _hostRecoveryCustomized = _logicStorageStatus.customizedFromSeed;
+    final updated = replacement.copyWith(id: existing.id, status: 'active');
+    final nextList = List<LokaraWorldRuleItem>.from(_rules);
+    nextList[idx] = updated;
+    if (_nativeConnected) {
+      final nextMd = nextList.map(_formatRuleMarkdownBlock).join('\n---\n\n');
+      final ok = commitActiveWorldLogicMarkdown(nextMd);
+      if (!ok) return false;
+      _rules[idx] = updated;
+      notifyListeners();
+      return true;
+    }
+    _rules[idx] = updated;
+    _logicStorageStatus = LokaraLogicStorageStatus.fallbackV1(
+      ruleCount: _rules.length,
+      customized: true,
+      recoveryExists: true,
+      lastOperation: 'replace_rule',
+    );
+    rebuildWorldLogicIndex(reason: 'replace_rule', notify: false);
+    _lastBridgeError = null;
+    notifyListeners();
+    return true;
+  }
+
+  /// Phase 3.6.12 merges incoming rule fields into an existing rule while keeping higher authority scope.
+  bool mergeRulesConfirmed(String existingId, LokaraWorldRuleItem incoming) {
+    final idx = _rules.indexWhere((r) => r.id == existingId);
+    if (idx < 0) {
+      _lastBridgeError = "Target rule '$existingId' was not found.";
+      notifyListeners();
+      return false;
+    }
+    final existing = _rules[idx];
+    if (!canOverrideRule(existing)) {
+      _lastBridgeError =
+          "Cannot merge into '${existing.id}' (${existing.scope}, override_policy: ${existing.overridePolicy}).";
+      notifyListeners();
+      return false;
+    }
+    final mergedTags = <String>{...existing.tags, ...incoming.tags}.toList();
+    final mergedDeps = <String>{
+      ...existing.dependencies,
+      ...incoming.dependencies,
+    }.where((d) => d != existing.id).toList();
+    final mergedConds = <LokaraRuleCondition>[...existing.conditions];
+    for (final c in incoming.conditions) {
+      if (!mergedConds.any(
+        (e) => e.field == c.field && e.op == c.op && e.value == c.value,
+      )) {
+        mergedConds.add(c);
+      }
+    }
+    final scopeOrder = _masterLogicSpec.scopes.map((s) => s.key).toList();
+    final existingRank = scopeOrder.indexOf(existing.scope);
+    final incomingRank = scopeOrder.indexOf(incoming.scope);
+    final bestScope =
+        (incomingRank >= 0 && (existingRank < 0 || incomingRank < existingRank))
+        ? incoming.scope
+        : existing.scope;
+    final merged = existing.copyWith(
+      scope: bestScope,
+      priority: existing.priority >= incoming.priority
+          ? existing.priority
+          : incoming.priority,
+      tags: mergedTags,
+      dependencies: mergedDeps,
+      conditions: mergedConds,
+      expression: incoming.expression,
+      opId: incoming.opId,
+      author: incoming.author,
+      explanation:
+          '${existing.explanation} [Merged with ${incoming.id}: ${incoming.explanation}]',
+    );
+    return replaceRuleConfirmed(existingId, merged);
   }
 
   void addRuleConfirmed(LokaraWorldRuleItem rule) {

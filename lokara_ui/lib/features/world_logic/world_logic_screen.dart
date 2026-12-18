@@ -7,6 +7,8 @@ import '../../core/design_system/theme/lokara_color_tokens.dart';
 import '../../core/design_system/widgets/center_aligned_sections.dart';
 import '../../core/design_system/widgets/lokara_cards.dart';
 import '../../core/design_system/widgets/lokara_feedback.dart';
+import 'markdown_editor_screen.dart';
+import 'rule_detail_screen.dart';
 
 class WorldLogicScreen extends StatefulWidget {
   const WorldLogicScreen({super.key, required this.controller});
@@ -22,11 +24,39 @@ class _WorldLogicScreenState extends State<WorldLogicScreen> {
   String _selectedCategory = 'all';
   String _selectedScope = 'all';
   String _selectedRuleType = 'all';
+  bool _showCategoryBrowser = false;
 
-  Future<void> _openAddRuleDialog() async {
+  Future<void> _openAddRuleDialog({LokaraWorldRuleItem? initialRule}) async {
     await showDialog<void>(
       context: context,
-      builder: (_) => _AddWorldRuleDialog(controller: widget.controller),
+      builder: (_) => _AddWorldRuleDialog(
+        controller: widget.controller,
+        initialRule: initialRule,
+      ),
+    );
+  }
+
+  void _openRuleDetail(String ruleId) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => ListenableBuilder(
+          listenable: widget.controller,
+          builder: (_, _) => RuleDetailScreen(
+            controller: widget.controller,
+            ruleId: ruleId,
+            onEditRule: (rule) => _openAddRuleDialog(initialRule: rule),
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openMarkdownEditorScreen() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            WorldLogicMarkdownEditorScreen(controller: widget.controller),
+      ),
     );
   }
 
@@ -376,6 +406,25 @@ class _WorldLogicScreenState extends State<WorldLogicScreen> {
                     ],
                   ),
                   const SizedBox(height: 12),
+                  SegmentedButton<bool>(
+                    segments: [
+                      const ButtonSegment<bool>(
+                        value: false,
+                        icon: Icon(Icons.list_alt_rounded, size: 16),
+                        label: Text('Rule List'),
+                      ),
+                      ButtonSegment<bool>(
+                        value: true,
+                        icon: const Icon(Icons.category_outlined, size: 16),
+                        label: Text('Categories (${spec.categories.length})'),
+                      ),
+                    ],
+                    selected: <bool>{_showCategoryBrowser},
+                    onSelectionChanged: (selection) {
+                      setState(() => _showCategoryBrowser = selection.first);
+                    },
+                  ),
+                  const SizedBox(height: 12),
                   Wrap(
                     alignment: WrapAlignment.center,
                     spacing: 10,
@@ -384,7 +433,12 @@ class _WorldLogicScreenState extends State<WorldLogicScreen> {
                       LokaraPrimaryButton(
                         label: 'Add & Validate Rule',
                         icon: Icons.rule_rounded,
-                        onPressed: _openAddRuleDialog,
+                        onPressed: () => _openAddRuleDialog(),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _openMarkdownEditorScreen,
+                        icon: const Icon(Icons.edit_document),
+                        label: const Text('Open Markdown Editor'),
                       ),
                       OutlinedButton.icon(
                         onPressed: _openMasterSpecSheet,
@@ -430,90 +484,200 @@ class _WorldLogicScreenState extends State<WorldLogicScreen> {
               onRollbackRecovery: _confirmRollbackRecovery,
             ),
             const SizedBox(height: 16),
-            ...filtered.map(
-              (r) => Padding(
-                padding: const EdgeInsets.only(bottom: 12),
-                child: LokaraCard(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
+            if (_showCategoryBrowser)
+              ...spec.categories.map((cat) {
+                final catRules = widget.controller.rules
+                    .where((r) => r.category == cat.key)
+                    .toList();
+                final scopes = catRules.map((r) => r.scope).toSet().toList();
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () {
+                      setState(() {
+                        _selectedCategory = cat.key;
+                        _showCategoryBrowser = false;
+                      });
+                    },
+                    child: LokaraCard(
+                      child: Row(
                         children: [
-                          Chip(
-                            label: Text(r.id),
-                            backgroundColor: c.chipSelected,
+                          Icon(
+                            Icons.folder_outlined,
+                            color: c.accentLight,
+                            size: 24,
                           ),
-                          const SizedBox(width: 8),
+                          const SizedBox(width: 12),
                           Expanded(
-                            child: Text(
-                              r.heading,
-                              style: Theme.of(context).textTheme.titleMedium
-                                  ?.copyWith(color: c.heading),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  '${cat.label} (${cat.key})',
+                                  style: Theme.of(context).textTheme.titleSmall
+                                      ?.copyWith(color: c.heading),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  cat.description,
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(color: c.textSecondary),
+                                ),
+                                if (scopes.isNotEmpty) ...[
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    'Scopes: ${scopes.join(", ")}',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelSmall
+                                        ?.copyWith(color: c.textMuted),
+                                  ),
+                                ],
+                              ],
                             ),
                           ),
-                          Text(
-                            '${r.scope} • P${r.priority}',
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(color: c.sectionHeading),
+                          const SizedBox(width: 8),
+                          Chip(
+                            label: Text('${catRules.length}'),
+                            backgroundColor: c.chipSelected,
                           ),
                         ],
                       ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${r.category} • ${r.ruleType} • policy: ${r.overridePolicy}',
-                        style: Theme.of(context).textTheme.labelSmall
-                            ?.copyWith(color: c.textMuted),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        r.explanation,
-                        textAlign: TextAlign.start,
-                        style: Theme.of(context).textTheme.bodyMedium
-                            ?.copyWith(color: c.textSecondary),
-                      ),
-                      const SizedBox(height: 8),
-                      Text(
-                        'op: ${r.opId}  |  expr: ${r.expression}',
-                        textAlign: TextAlign.start,
-                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: c.accentLight,
-                          fontFamily: 'monospace',
+                    ),
+                  ),
+                );
+              })
+            else if (filtered.isEmpty)
+              LokaraCard(
+                child: Column(
+                  children: [
+                    Icon(
+                      Icons.filter_alt_off_outlined,
+                      color: c.iconMuted,
+                      size: 28,
+                    ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'No rules match your current filters.',
+                      style: Theme.of(context).textTheme.bodyMedium
+                          ?.copyWith(color: c.textSecondary),
+                    ),
+                    const SizedBox(height: 6),
+                    TextButton(
+                      onPressed: () {
+                        setState(() {
+                          _search = '';
+                          _selectedCategory = 'all';
+                          _selectedScope = 'all';
+                          _selectedRuleType = 'all';
+                        });
+                      },
+                      child: const Text('Clear Filters'),
+                    ),
+                  ],
+                ),
+              )
+            else
+              ...filtered.map(
+                (r) => Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: LokaraCard(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Chip(
+                              label: Text(r.id),
+                              backgroundColor: c.chipSelected,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                r.heading,
+                                style: Theme.of(context).textTheme.titleMedium
+                                    ?.copyWith(color: c.heading),
+                              ),
+                            ),
+                            Text(
+                              '${r.scope} • P${r.priority}',
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(color: c.sectionHeading),
+                            ),
+                          ],
                         ),
-                      ),
-                      if (r.variables.isNotEmpty ||
-                          r.dependencies.isNotEmpty ||
-                          r.tests.isNotEmpty) ...[
+                        const SizedBox(height: 4),
+                        Text(
+                          '${r.category} • ${r.ruleType} • policy: ${r.overridePolicy}',
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(color: c.textMuted),
+                        ),
                         const SizedBox(height: 6),
                         Text(
-                          [
-                            if (r.variables.isNotEmpty)
-                              'vars: ${r.variables.map((v) => "${v.name} (${v.unit})").join(", ")}',
-                            if (r.dependencies.isNotEmpty)
-                              'deps: ${r.dependencies.join(", ")}',
-                            if (r.tests.isNotEmpty)
-                              'tests: ${r.tests.length} declared',
-                          ].join('  •  '),
-                          style: Theme.of(context).textTheme.bodySmall
+                          r.explanation,
+                          textAlign: TextAlign.start,
+                          style: Theme.of(context).textTheme.bodyMedium
                               ?.copyWith(color: c.textSecondary),
                         ),
-                      ],
-                      const SizedBox(height: 6),
-                      Align(
-                        alignment: Alignment.centerRight,
-                        child: TextButton.icon(
-                          onPressed: () => _openDependenciesDialog(r.id),
-                          icon: const Icon(
-                            Icons.account_tree_outlined,
-                            size: 16,
-                          ),
-                          label: const Text('Deps Graph'),
+                        const SizedBox(height: 8),
+                        Text(
+                          'op: ${r.opId}  |  expr: ${r.expression}',
+                          textAlign: TextAlign.start,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: c.accentLight,
+                                fontFamily: 'monospace',
+                              ),
                         ),
-                      ),
-                    ],
+                        if (r.variables.isNotEmpty ||
+                            r.dependencies.isNotEmpty ||
+                            r.conditions.isNotEmpty ||
+                            r.tests.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          Text(
+                            [
+                              if (r.conditions.isNotEmpty)
+                                'cond: ${r.conditions.length}',
+                              if (r.variables.isNotEmpty)
+                                'vars: ${r.variables.map((v) => "${v.name} (${v.unit})").join(", ")}',
+                              if (r.dependencies.isNotEmpty)
+                                'deps: ${r.dependencies.join(", ")}',
+                              if (r.tests.isNotEmpty)
+                                'tests: ${r.tests.length} declared',
+                            ].join('  •  '),
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: c.textSecondary),
+                          ),
+                        ],
+                        const SizedBox(height: 6),
+                        Wrap(
+                          alignment: WrapAlignment.end,
+                          spacing: 6,
+                          children: [
+                            TextButton.icon(
+                              onPressed: () => _openRuleDetail(r.id),
+                              icon: const Icon(
+                                Icons.open_in_new_rounded,
+                                size: 16,
+                              ),
+                              label: const Text('Rule Details'),
+                            ),
+                            TextButton.icon(
+                              onPressed: () => _openDependenciesDialog(r.id),
+                              icon: const Icon(
+                                Icons.account_tree_outlined,
+                                size: 16,
+                              ),
+                              label: const Text('Deps Graph'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
-            ),
           ],
         ),
       ),
@@ -587,9 +751,10 @@ class _SpecEntryListCard extends StatelessWidget {
 }
 
 class _AddWorldRuleDialog extends StatefulWidget {
-  const _AddWorldRuleDialog({required this.controller});
+  const _AddWorldRuleDialog({required this.controller, this.initialRule});
 
   final LokaraStudioController controller;
+  final LokaraWorldRuleItem? initialRule;
 
   @override
   State<_AddWorldRuleDialog> createState() => _AddWorldRuleDialogState();
@@ -597,154 +762,660 @@ class _AddWorldRuleDialog extends StatefulWidget {
 
 class _AddWorldRuleDialogState extends State<_AddWorldRuleDialog> {
   late final TextEditingController _headingCtrl;
+  late final TextEditingController _explanationCtrl;
   late final TextEditingController _exprCtrl;
-  String _selectedOp = 'physics.set_gravity_y';
-  String _selectedScope = 'project';
+  late final TextEditingController _priorityCtrl;
+  late final TextEditingController _tagsCtrl;
+  late final TextEditingController _depsCtrl;
+  late final TextEditingController _condFieldCtrl;
+  late final TextEditingController _condValueCtrl;
+
+  late String _ruleId;
+  late String _selectedCategory;
+  late String _selectedRuleType;
+  late String _selectedOp;
+  late String _selectedScope;
+  late String _selectedOverridePolicy;
+  String _selectedCondOp = 'lte';
+  late List<LokaraRuleCondition> _conditions;
 
   @override
   void initState() {
     super.initState();
-    _headingCtrl = TextEditingController(text: 'Custom Gravity Override');
-    _exprCtrl = TextEditingController(text: '0.0');
+    final initial = widget.initialRule;
+    _selectedCategory = initial?.category ?? 'physics';
+    _ruleId =
+        initial?.id ??
+        widget.controller.generateUniqueRuleId(_selectedCategory);
+    _headingCtrl = TextEditingController(
+      text: initial?.heading ?? 'Custom Gravity Override',
+    );
+    _explanationCtrl = TextEditingController(
+      text:
+          initial?.explanation ??
+          'User-authored declarative rule guiding world simulation.',
+    );
+    _exprCtrl = TextEditingController(text: initial?.expression ?? '0.0');
+    _priorityCtrl = TextEditingController(
+      text: (initial?.priority ?? 50).toString(),
+    );
+    _tagsCtrl = TextEditingController(
+      text: (initial?.tags ?? const []).join(', '),
+    );
+    _depsCtrl = TextEditingController(
+      text: (initial?.dependencies ?? const []).join(', '),
+    );
+    _condFieldCtrl = TextEditingController(text: 'terrain.slope_deg');
+    _condValueCtrl = TextEditingController(text: '45.0');
+    _selectedRuleType = initial?.ruleType ?? 'creative_override';
+    _selectedOp = initial?.opId ?? 'physics.set_gravity_y';
+    _selectedScope = initial?.scope ?? 'project';
+    _selectedOverridePolicy = initial?.overridePolicy ?? 'allow_within_scope';
+    _conditions = List<LokaraRuleCondition>.from(
+      initial?.conditions ?? const <LokaraRuleCondition>[],
+    );
   }
 
   @override
   void dispose() {
     _headingCtrl.dispose();
+    _explanationCtrl.dispose();
     _exprCtrl.dispose();
+    _priorityCtrl.dispose();
+    _tagsCtrl.dispose();
+    _depsCtrl.dispose();
+    _condFieldCtrl.dispose();
+    _condValueCtrl.dispose();
     super.dispose();
+  }
+
+  List<String> _parseCsv(String raw) =>
+      raw.split(',').map((s) => s.trim()).where((s) => s.isNotEmpty).toList();
+
+  Object _parseConditionValue(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed == 'true') return true;
+    if (trimmed == 'false') return false;
+    final asNum = double.tryParse(trimmed);
+    if (asNum != null) return asNum;
+    return trimmed;
+  }
+
+  void _addCondition() {
+    final field = _condFieldCtrl.text.trim();
+    final rawVal = _condValueCtrl.text.trim();
+    if (field.isEmpty || rawVal.isEmpty) return;
+    setState(() {
+      _conditions.add(
+        LokaraRuleCondition(
+          field: field,
+          op: _selectedCondOp,
+          value: _parseConditionValue(rawVal),
+        ),
+      );
+    });
+  }
+
+  LokaraWorldRuleItem _buildCandidate() {
+    final priority = int.tryParse(_priorityCtrl.text.trim()) ?? 50;
+    return LokaraWorldRuleItem(
+      id: _ruleId,
+      heading: _headingCtrl.text.trim(),
+      category: _selectedCategory,
+      ruleType: _selectedRuleType,
+      scope: _selectedScope,
+      priority: priority,
+      overridePolicy: _selectedOverridePolicy,
+      opId: _selectedOp,
+      expression: _exprCtrl.text.trim(),
+      explanation: _explanationCtrl.text.trim(),
+      author: 'lokara_user',
+      tags: _parseCsv(_tagsCtrl.text),
+      dependencies: _parseCsv(_depsCtrl.text),
+      conditions: List<LokaraRuleCondition>.from(_conditions),
+      tests: widget.initialRule?.tests ?? const <LokaraRuleTestCase>[],
+      variables:
+          widget.initialRule?.variables ?? const <LokaraRuleVariableSpec>[],
+    );
+  }
+
+  Future<void> _confirmActivate(
+    LokaraWorldRuleItem candidate,
+    LokaraRuleEvaluationReport evalReport,
+  ) async {
+    if (!evalReport.allPassing) return;
+    final confirmed = await LokaraConfirmDialog.show(
+      context,
+      title: 'Confirm Rule Activation?',
+      message:
+          'Activate ${candidate.id} (${candidate.heading}) at ${candidate.scope} scope?\n'
+          'Validation: passed • Tests: ${evalReport.testsPassed}/${evalReport.testResults.length} passed.',
+      confirmLabel: 'Confirm Activate',
+    );
+    if (!confirmed || !mounted) return;
+    widget.controller.addRuleConfirmed(candidate);
+    ScaffoldMessenger.of(
+      context,
+    ).showSnackBar(SnackBar(content: Text('Activated rule ${candidate.id}.')));
+    Navigator.of(context).pop();
+  }
+
+  Future<void> _confirmKeepBoth(
+    LokaraWorldRuleItem candidate,
+    LokaraRuleEvaluationReport evalReport,
+  ) async {
+    final altId = widget.initialRule != null
+        ? widget.controller.generateUniqueRuleId(candidate.category)
+        : candidate.id;
+    final conditionalRule = candidate.copyWith(
+      id: altId,
+      heading: '${candidate.heading} (Conditional)',
+      explanation: '${candidate.explanation} [Approved conditional override]',
+    );
+    final confirmed = await LokaraConfirmDialog.show(
+      context,
+      title: 'Keep Both Rules?',
+      message:
+          'Save ${conditionalRule.id} alongside the existing rule as a conditional variant.\n'
+          'Tests: ${evalReport.testsPassed}/${evalReport.testResults.length} passed.',
+      confirmLabel: 'Confirm Keep Both',
+    );
+    if (!confirmed || !mounted) return;
+    widget.controller.addRuleConfirmed(conditionalRule);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Kept both rules (added ${conditionalRule.id}).')),
+    );
+    Navigator.of(context).pop();
+  }
+
+  Future<void> _confirmReplace(
+    LokaraWorldRuleItem existing,
+    LokaraWorldRuleItem candidate,
+  ) async {
+    final confirmed = await LokaraConfirmDialog.show(
+      context,
+      title: 'Replace ${existing.id}?',
+      message:
+          'Replaces "${existing.heading}" (${existing.expression}) with "${candidate.heading}" (${candidate.expression}). '
+          'A .bak recovery copy is saved automatically.',
+      confirmLabel: 'Confirm Replace',
+      destructive: true,
+    );
+    if (!confirmed || !mounted) return;
+    final ok = widget.controller.replaceRuleConfirmed(existing.id, candidate);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'Replaced ${existing.id} with updated definition.'
+              : (widget.controller.lastBridgeError ??
+                    'Replace blocked by rule policy.'),
+        ),
+      ),
+    );
+    if (ok) Navigator.of(context).pop();
+  }
+
+  Future<void> _confirmMerge(
+    LokaraWorldRuleItem existing,
+    LokaraWorldRuleItem candidate,
+  ) async {
+    final confirmed = await LokaraConfirmDialog.show(
+      context,
+      title: 'Merge into ${existing.id}?',
+      message:
+          'Combines tags, dependencies, conditions, and explanations from ${candidate.id} into ${existing.id}, keeping the higher authority scope and incoming expression.',
+      confirmLabel: 'Confirm Merge',
+    );
+    if (!confirmed || !mounted) return;
+    final ok = widget.controller.mergeRulesConfirmed(existing.id, candidate);
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'Merged ${candidate.id} into ${existing.id}.'
+              : (widget.controller.lastBridgeError ??
+                    'Merge blocked by rule policy.'),
+        ),
+      ),
+    );
+    if (ok) Navigator.of(context).pop();
+  }
+
+  void _keepExisting() {
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('Kept existing rule; incoming proposal discarded.'),
+      ),
+    );
+    Navigator.of(context).pop();
   }
 
   @override
   Widget build(BuildContext context) {
     final c = LokaraColors.of(context);
-    final seq = (widget.controller.rules.length + 1).toString().padLeft(3, '0');
-    final candidate = LokaraWorldRuleItem(
-      id: 'USER-$seq',
-      heading: _headingCtrl.text.trim().isEmpty
-          ? 'Custom Rule'
-          : _headingCtrl.text.trim(),
-      category: 'physics',
-      ruleType: 'creative_override',
-      scope: _selectedScope,
-      opId: _selectedOp,
-      expression: _exprCtrl.text.trim(),
-      explanation: 'User-authored declarative rule.',
-    );
+    final spec = widget.controller.masterLogicSpec;
+    final candidate = _buildCandidate();
+    final evalReport = widget.controller.evaluateRuleTests(candidate);
     final analysis = widget.controller.analyzeRuleConflicts(candidate);
     final hasBlocking = analysis.hasBlockingContradiction;
     final hasAdvisory = analysis.hasAdvisoryCandidates;
+    final primaryConflict = analysis.conflicts.isNotEmpty
+        ? analysis.conflicts.first
+        : null;
+    final conflictingExisting = primaryConflict?.existingRuleId != null
+        ? widget.controller.findRuleById(primaryConflict!.existingRuleId!)
+        : null;
+    final canMutateTarget =
+        conflictingExisting != null &&
+        widget.controller.canOverrideRule(conflictingExisting);
 
     return AlertDialog(
       backgroundColor: c.elevatedSurfaceMiddle,
       title: Text(
-        'Add World Logic Rule',
+        widget.initialRule == null
+            ? 'Add World Logic Rule'
+            : 'Edit / Resolve ${widget.initialRule!.id}',
         textAlign: TextAlign.center,
         style: Theme.of(context).textTheme.titleLarge
             ?.copyWith(color: c.heading),
       ),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: _headingCtrl,
-              onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(labelText: 'Heading'),
-            ),
-            const SizedBox(height: 8),
-            DropdownButtonFormField<String>(
-              initialValue: _selectedOp,
-              decoration: const InputDecoration(
-                labelText: 'Allowlisted Engine Operation',
+      content: SizedBox(
+        width: 560,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Chip(
+                    label: Text('ID: $_ruleId'),
+                    backgroundColor: c.chipSelected,
+                  ),
+                  const SizedBox(width: 8),
+                  if (widget.initialRule == null)
+                    TextButton.icon(
+                      onPressed: () {
+                        setState(() {
+                          _ruleId = widget.controller.generateUniqueRuleId(
+                            _selectedCategory,
+                          );
+                        });
+                      },
+                      icon: const Icon(Icons.autorenew_rounded, size: 16),
+                      label: const Text('Regenerate ID'),
+                    ),
+                ],
               ),
-              items: const [
-                DropdownMenuItem(
-                  value: 'physics.set_gravity_y',
-                  child: Text('physics.set_gravity_y'),
-                ),
-                DropdownMenuItem(
-                  value: 'scatter.allow_vegetation',
-                  child: Text('scatter.allow_vegetation'),
-                ),
-                DropdownMenuItem(
-                  value: 'camera.enforce_clearance',
-                  child: Text('camera.enforce_clearance'),
-                ),
-              ],
-              onChanged: (v) {
-                if (v != null) setState(() => _selectedOp = v);
-              },
-            ),
-            const SizedBox(height: 8),
-            DropdownButtonFormField<String>(
-              initialValue: _selectedScope,
-              decoration: const InputDecoration(labelText: 'Rule Scope'),
-              items: const [
-                DropdownMenuItem(value: 'project', child: Text('project')),
-                DropdownMenuItem(value: 'scene', child: Text('scene')),
-                DropdownMenuItem(value: 'object', child: Text('object')),
-                DropdownMenuItem(
-                  value: 'temporary_preview',
-                  child: Text('temporary_preview'),
-                ),
-              ],
-              onChanged: (v) {
-                if (v != null) setState(() => _selectedScope = v);
-              },
-            ),
-            const SizedBox(height: 8),
-            TextField(
-              controller: _exprCtrl,
-              onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
-                labelText: 'Declarative Expression',
+              const SizedBox(height: 6),
+              TextField(
+                controller: _headingCtrl,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(labelText: 'Heading *'),
               ),
-            ),
-            if (analysis.conflicts.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                initialValue: _selectedCategory,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Logic For / Category *',
+                ),
+                items: spec.categories
+                    .map(
+                      (cat) => DropdownMenuItem(
+                        value: cat.key,
+                        child: Text('${cat.label} (${cat.key})'),
+                      ),
+                    )
+                    .toList(),
+                onChanged: (v) {
+                  if (v == null) return;
+                  setState(() {
+                    _selectedCategory = v;
+                    if (widget.initialRule == null) {
+                      _ruleId = widget.controller.generateUniqueRuleId(v);
+                    }
+                  });
+                },
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _explanationCtrl,
+                maxLines: 2,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(
+                  labelText: 'Plain-Language Explanation *',
+                ),
+              ),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                initialValue: spec.allowlistedOps.contains(_selectedOp)
+                    ? _selectedOp
+                    : spec.allowlistedOps.first,
+                isExpanded: true,
+                decoration: const InputDecoration(
+                  labelText: 'Allowlisted Engine Operation',
+                ),
+                items: spec.allowlistedOps
+                    .map((op) => DropdownMenuItem(value: op, child: Text(op)))
+                    .toList(),
+                onChanged: (v) {
+                  if (v != null) setState(() => _selectedOp = v);
+                },
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      initialValue:
+                          spec.scopes.any((s) => s.key == _selectedScope)
+                          ? _selectedScope
+                          : 'project',
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Rule Scope',
+                      ),
+                      items: spec.scopes
+                          .map(
+                            (s) => DropdownMenuItem(
+                              value: s.key,
+                              child: Text(s.key),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setState(() => _selectedScope = v);
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      initialValue:
+                          spec.ruleTypes.any((t) => t.key == _selectedRuleType)
+                          ? _selectedRuleType
+                          : 'creative_override',
+                      isExpanded: true,
+                      decoration: const InputDecoration(labelText: 'Rule Type'),
+                      items: spec.ruleTypes
+                          .map(
+                            (t) => DropdownMenuItem(
+                              value: t.key,
+                              child: Text(t.key),
+                            ),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) setState(() => _selectedRuleType = v);
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  SizedBox(
+                    width: 110,
+                    child: TextField(
+                      controller: _priorityCtrl,
+                      keyboardType: TextInputType.number,
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(labelText: 'Priority'),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: DropdownButtonFormField<String>(
+                      initialValue:
+                          spec.overridePolicies.contains(
+                            _selectedOverridePolicy,
+                          )
+                          ? _selectedOverridePolicy
+                          : spec.overridePolicies.first,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Override Policy',
+                      ),
+                      items: spec.overridePolicies
+                          .map(
+                            (p) => DropdownMenuItem(value: p, child: Text(p)),
+                          )
+                          .toList(),
+                      onChanged: (v) {
+                        if (v != null) {
+                          setState(() => _selectedOverridePolicy = v);
+                        }
+                      },
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: _exprCtrl,
+                onChanged: (_) => setState(() {}),
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(fontFamily: 'monospace', color: c.textPrimary),
+                decoration: const InputDecoration(
+                  labelText: 'Declarative Expression',
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                'Structured Conditions (${_conditions.length})',
+                style: Theme.of(context).textTheme.titleSmall
+                    ?.copyWith(color: c.heading),
+              ),
+              const SizedBox(height: 4),
+              if (_conditions.isNotEmpty)
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 4,
+                  children: _conditions.asMap().entries.map((entry) {
+                    return InputChip(
+                      label: Text(entry.value.displayLabel),
+                      onDeleted: () {
+                        setState(() => _conditions.removeAt(entry.key));
+                      },
+                    );
+                  }).toList(),
+                ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Expanded(
+                    flex: 3,
+                    child: TextField(
+                      controller: _condFieldCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Field',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    flex: 2,
+                    child: DropdownButtonFormField<String>(
+                      initialValue: _selectedCondOp,
+                      isExpanded: true,
+                      decoration: const InputDecoration(
+                        labelText: 'Op',
+                        isDense: true,
+                      ),
+                      items:
+                          const <String>['eq', 'neq', 'lt', 'lte', 'gt', 'gte']
+                              .map(
+                                (op) => DropdownMenuItem(
+                                  value: op,
+                                  child: Text(op),
+                                ),
+                              )
+                              .toList(),
+                      onChanged: (v) {
+                        if (v != null) setState(() => _selectedCondOp = v);
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    flex: 2,
+                    child: TextField(
+                      controller: _condValueCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Value',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Add Condition',
+                    onPressed: _addCondition,
+                    icon: const Icon(Icons.add_circle_outline),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _tagsCtrl,
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(
+                        labelText: 'Tags (comma-separated)',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _depsCtrl,
+                      onChanged: (_) => setState(() {}),
+                      decoration: const InputDecoration(
+                        labelText: 'Dependencies (IDs)',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
               const SizedBox(height: 12),
               Container(
-                padding: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(
-                  color: (hasBlocking ? c.error : c.warning).withValues(
-                    alpha: 0.14,
+                  color: (evalReport.allPassing ? c.success : c.error)
+                      .withValues(alpha: 0.12),
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: evalReport.allPassing ? c.success : c.error,
                   ),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: hasBlocking ? c.error : c.warning),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      analysis.summary,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: c.textPrimary,
+                      'Validation & Test Results',
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        color: c.heading,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    ...analysis.conflicts.map(
-                      (item) => Padding(
-                        padding: const EdgeInsets.only(bottom: 4),
-                        child: Text(
-                          '${item.kind}: ${item.explanation}${item.scopeRelation.isNotEmpty ? " [${item.scopeRelation}]" : ""}',
-                          textAlign: TextAlign.start,
-                          style: Theme.of(context).textTheme.labelSmall
-                              ?.copyWith(color: c.textSecondary),
-                        ),
+                    const SizedBox(height: 3),
+                    Text(
+                      evalReport.summary,
+                      style: Theme.of(context).textTheme.labelSmall
+                          ?.copyWith(color: c.textPrimary),
+                    ),
+                    ...evalReport.schemaErrors.map(
+                      (err) => Text(
+                        '• Schema: $err',
+                        style: Theme.of(context).textTheme.labelSmall
+                            ?.copyWith(color: c.error),
                       ),
                     ),
-                    if (!hasBlocking && hasAdvisory)
+                    if (evalReport.expressionError != null)
                       Text(
-                        'Advisory similarity alone is never treated as proof of contradiction.',
+                        '• Expression: ${evalReport.expressionError}',
                         style: Theme.of(context).textTheme.labelSmall
-                            ?.copyWith(color: c.accentLight),
+                            ?.copyWith(color: c.error),
                       ),
+                    ...evalReport.testResults.map(
+                      (tc) => Text(
+                        '${tc.passed ? "PASS" : "FAIL"} [${tc.name}]: ${tc.message}',
+                        style: Theme.of(context).textTheme.labelSmall
+                            ?.copyWith(color: tc.passed ? c.success : c.error),
+                      ),
+                    ),
                   ],
                 ),
               ),
+              if (analysis.conflicts.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: (hasBlocking ? c.error : c.warning).withValues(
+                      alpha: 0.14,
+                    ),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: hasBlocking ? c.error : c.warning,
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        analysis.summary,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: c.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (conflictingExisting != null) ...[
+                        const SizedBox(height: 8),
+                        _ConflictComparisonCard(
+                          existing: conflictingExisting,
+                          incoming: candidate,
+                        ),
+                      ],
+                      const SizedBox(height: 6),
+                      ...analysis.conflicts.map(
+                        (item) => Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Text(
+                            '${item.kind}: ${item.explanation}${item.scopeRelation.isNotEmpty ? " [${item.scopeRelation}]" : ""}',
+                            textAlign: TextAlign.start,
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(color: c.textSecondary),
+                          ),
+                        ),
+                      ),
+                      if (conflictingExisting != null && !canMutateTarget)
+                        Text(
+                          "Policy guard: '${conflictingExisting.id}' (${conflictingExisting.scope}, forbid) blocks direct Replace/Merge.",
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(color: c.error),
+                        ),
+                      if (!hasBlocking && hasAdvisory)
+                        Text(
+                          'Advisory similarity alone is never treated as proof of contradiction.',
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(color: c.accentLight),
+                        ),
+                    ],
+                  ),
+                ),
+              ],
             ],
-          ],
+          ),
         ),
       ),
       actions: [
@@ -752,34 +1423,115 @@ class _AddWorldRuleDialogState extends State<_AddWorldRuleDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),
-        if (!hasBlocking)
+        if (analysis.conflicts.isNotEmpty) ...[
+          OutlinedButton(
+            onPressed: _keepExisting,
+            child: const Text('Keep Existing'),
+          ),
+          if (conflictingExisting != null)
+            OutlinedButton(
+              onPressed: canMutateTarget && evalReport.allPassing
+                  ? () => _confirmReplace(conflictingExisting, candidate)
+                  : null,
+              child: const Text('Replace'),
+            ),
+          if (conflictingExisting != null)
+            OutlinedButton(
+              onPressed: canMutateTarget && evalReport.allPassing
+                  ? () => _confirmMerge(conflictingExisting, candidate)
+                  : null,
+              child: const Text('Merge'),
+            ),
+          OutlinedButton(
+            onPressed: evalReport.allPassing
+                ? () => _confirmKeepBoth(candidate, evalReport)
+                : null,
+            child: const Text('Keep Both'),
+          ),
+        ] else
           LokaraPrimaryButton(
             label: 'Activate Rule',
-            onPressed: () {
-              widget.controller.addRuleConfirmed(candidate);
-              Navigator.of(context).pop();
-            },
-          )
-        else
-          OutlinedButton(
-            onPressed: () {
-              widget.controller.addRuleConfirmed(
-                LokaraWorldRuleItem(
-                  id: candidate.id,
-                  heading: '${candidate.heading} (Conditional)',
-                  category: candidate.category,
-                  ruleType: candidate.ruleType,
-                  scope: candidate.scope,
-                  opId: candidate.opId,
-                  expression: candidate.expression,
-                  explanation:
-                      '${candidate.explanation} [Approved conditional override]',
-                ),
-              );
-              Navigator.of(context).pop();
-            },
-            child: const Text('Keep Both (Conditional)'),
+            onPressed: evalReport.allPassing
+                ? () => _confirmActivate(candidate, evalReport)
+                : null,
           ),
+      ],
+    );
+  }
+}
+
+class _ConflictComparisonCard extends StatelessWidget {
+  const _ConflictComparisonCard({
+    required this.existing,
+    required this.incoming,
+  });
+
+  final LokaraWorldRuleItem existing;
+  final LokaraWorldRuleItem incoming;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = LokaraColors.of(context);
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: c.elevatedSurfaceEnd,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Existing (${existing.id})',
+                  style: Theme.of(context).textTheme.labelSmall
+                      ?.copyWith(color: c.heading, fontWeight: FontWeight.w600),
+                ),
+                Text(
+                  '${existing.scope} • P${existing.priority} • ${existing.overridePolicy}\n'
+                  'op: ${existing.opId}\n'
+                  'expr: ${existing.expression}\n'
+                  'cond: ${existing.conditions.isEmpty ? "none" : existing.conditions.map((x) => x.displayLabel).join("; ")}',
+                  style: Theme.of(context).textTheme.labelSmall
+                      ?.copyWith(color: c.textSecondary),
+                ),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Container(
+            padding: const EdgeInsets.all(8),
+            decoration: BoxDecoration(
+              color: c.elevatedSurfaceEnd,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Incoming (${incoming.id})',
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: c.accentLight,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                Text(
+                  '${incoming.scope} • P${incoming.priority} • ${incoming.overridePolicy}\n'
+                  'op: ${incoming.opId}\n'
+                  'expr: ${incoming.expression}\n'
+                  'cond: ${incoming.conditions.isEmpty ? "none" : incoming.conditions.map((x) => x.displayLabel).join("; ")}',
+                  style: Theme.of(context).textTheme.labelSmall
+                      ?.copyWith(color: c.textSecondary),
+                ),
+              ],
+            ),
+          ),
+        ),
       ],
     );
   }

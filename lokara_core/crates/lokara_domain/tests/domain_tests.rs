@@ -10,9 +10,9 @@ use lokara_domain::geometry::{
     generate_cone, generate_cube, generate_cylinder, generate_plane, generate_uv_sphere,
 };
 use lokara_domain::logic::{
-    parse_world_logic_markdown, validate_rule_id, validate_world_logic_markdown, ConditionOp,
-    ConflictKind, EvalValue, ExprNode, LogicMasterSpec, RuleCondition, RuleOperation, RuleRegistry,
-    RuleRetrievalQuery, RuleScope, RuleType, WorldRule,
+    evaluate_rule_validation_and_tests, merge_rules, parse_world_logic_markdown, validate_rule_id,
+    validate_world_logic_markdown, ConditionOp, ConflictKind, EvalValue, ExprNode, LogicMasterSpec,
+    RuleCondition, RuleOperation, RuleRegistry, RuleRetrievalQuery, RuleScope, RuleType, WorldRule,
 };
 use lokara_domain::math::{Aabb, DeterministicRng, Ray, Transform, Vec3};
 use lokara_domain::project::{validate_safe_relative_path, ProjectManifest, QualityTier};
@@ -703,4 +703,90 @@ fn phase_3_5_conflict_detector_distinguishes_contradictions_conditional_exceptio
         .conflicts
         .iter()
         .any(|c| c.kind == ConflictKind::DependencyCycle));
+}
+
+#[test]
+fn phase_3_6_id_generator_rule_evaluator_and_merge_helpers_work() {
+    let md = include_str!("../../../assets/WORLD_LOGIC_MASTER.md");
+    let rules = parse_world_logic_markdown(md).unwrap();
+    let reg = RuleRegistry::from_rules(rules).unwrap();
+
+    // 1. Unique ID generation avoids occupied PHYS-001 and picks PHYS-002
+    assert_eq!(reg.generate_unique_rule_id("physics"), "PHYS-002");
+    assert_eq!(reg.generate_unique_rule_id("lighting"), "LIGHT-002");
+    assert_eq!(reg.generate_unique_rule_id("weather"), "WEAT-002");
+
+    // 2. Evaluator validates schema & executes declared tests on PHYS-001
+    let phys001 = reg.get("PHYS-001").unwrap();
+    let ids = std::collections::HashSet::from(["PHYS-001".to_string()]);
+    let eval_ok = evaluate_rule_validation_and_tests(phys001, &ids);
+    assert!(eval_ok.valid_schema);
+    assert!(eval_ok.expression_parsed);
+    assert_eq!(eval_ok.tests_failed, 0);
+    assert!(eval_ok.tests_passed >= 1);
+
+    // 3. Invalid rule reports schema errors and expression failure clearly
+    let bad_rule = WorldRule {
+        id: "bad-id".into(),
+        heading: "".into(),
+        category: "unknown_cat".into(),
+        rule_type: RuleType::CreativeOverride,
+        scope: RuleScope::Scene,
+        priority: 10,
+        override_policy: "bad_policy".into(),
+        status: "active".into(),
+        version: "1.0.0".into(),
+        author: "user".into(),
+        tags: vec![],
+        variables: vec![],
+        conditions: vec![],
+        operation: RuleOperation {
+            op_id: "shell.exec".into(),
+            expr: "1 + (".into(),
+        },
+        dependencies: vec!["bad-id".into()],
+        tests: vec![],
+        explanation: "".into(),
+    };
+    let eval_bad = evaluate_rule_validation_and_tests(&bad_rule, &ids);
+    assert!(!eval_bad.valid_schema);
+    assert!(!eval_bad.expression_parsed);
+    assert!(eval_bad.schema_errors.len() >= 6);
+    assert!(eval_bad.tests_failed >= 1);
+
+    // 4. Merge keeps existing ID, higher authority scope, max priority, combined tags & conditions
+    let base = reg.get("TERR-001").unwrap();
+    let incoming = WorldRule {
+        id: "TERR-099".into(),
+        heading: "Forest Slope Addendum".into(),
+        category: "terrain".into(),
+        rule_type: RuleType::SimulationApproximation,
+        scope: RuleScope::Scene,
+        priority: 80,
+        override_policy: "allow_within_scope".into(),
+        status: "active".into(),
+        version: "1.0.0".into(),
+        author: "artist".into(),
+        tags: vec!["alpine".into()],
+        variables: vec![],
+        conditions: vec![RuleCondition {
+            field: "terrain.altitude_m".into(),
+            op: ConditionOp::Gte,
+            value: serde_json::json!(1200.0),
+        }],
+        operation: RuleOperation {
+            op_id: base.operation.op_id.clone(),
+            expr: "terrain.slope_deg <= 32.0".into(),
+        },
+        dependencies: vec![],
+        tests: vec![],
+        explanation: "Limits alpine scatter to gentler slopes.".into(),
+    };
+    let merged = merge_rules(base, &incoming);
+    assert_eq!(merged.id, base.id);
+    assert_eq!(merged.scope, base.scope.min(incoming.scope));
+    assert_eq!(merged.priority, base.priority.max(incoming.priority));
+    assert!(merged.tags.contains(&"alpine".to_string()));
+    assert!(merged.conditions.len() > base.conditions.len());
+    assert_eq!(merged.operation.expr, "terrain.slope_deg <= 32.0");
 }

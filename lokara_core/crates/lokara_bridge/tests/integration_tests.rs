@@ -284,17 +284,18 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         lokara_analyze_rule_conflicts, lokara_begin_task, lokara_benchmark_ffi, lokara_cancel_task,
         lokara_clear_project_cache, lokara_commit_world_logic_markdown, lokara_create_project,
         lokara_create_project_with_tier, lokara_delete_project, lokara_duplicate_project,
-        lokara_free_string, lokara_get_architecture_decisions, lokara_get_build_info,
-        lokara_get_logging_policy, lokara_get_logic_storage_status, lokara_get_master_logic_spec,
-        lokara_get_probe_mesh, lokara_get_product_spec, lokara_get_tech_investigations,
-        lokara_init, lokara_inspect_project_structure, lokara_list_projects,
-        lokara_list_world_rules, lokara_load_ui_state, lokara_lookup_rule_dependencies,
-        lokara_notify_lifecycle_event, lokara_open_project, lokara_ping, lokara_plan_story,
-        lokara_poll_task_progress, lokara_query_world_logic_registry,
-        lokara_read_active_world_logic_markdown, lokara_rebuild_world_logic_index,
-        lokara_recover_project, lokara_rename_project, lokara_restore_default_world_logic,
-        lokara_rollback_world_logic_recovery, lokara_run_diagnostics, lokara_save_ui_state,
-        lokara_set_project_archived, lokara_validate_world_logic_markdown,
+        lokara_evaluate_rule_tests, lokara_free_string, lokara_generate_rule_id,
+        lokara_get_architecture_decisions, lokara_get_build_info, lokara_get_logging_policy,
+        lokara_get_logic_storage_status, lokara_get_master_logic_spec, lokara_get_probe_mesh,
+        lokara_get_product_spec, lokara_get_tech_investigations, lokara_init,
+        lokara_inspect_project_structure, lokara_list_projects, lokara_list_world_rules,
+        lokara_load_ui_state, lokara_lookup_rule_dependencies, lokara_notify_lifecycle_event,
+        lokara_open_project, lokara_ping, lokara_plan_story, lokara_poll_task_progress,
+        lokara_query_world_logic_registry, lokara_read_active_world_logic_markdown,
+        lokara_rebuild_world_logic_index, lokara_recover_project, lokara_rename_project,
+        lokara_restore_default_world_logic, lokara_rollback_world_logic_recovery,
+        lokara_run_diagnostics, lokara_save_ui_state, lokara_set_project_archived,
+        lokara_validate_world_logic_markdown,
     };
     use std::ffi::{CStr, CString};
 
@@ -450,6 +451,18 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         lokara_free_string(conflict_ptr);
         assert!(conflict_resp.contains("\"has_blocking_contradiction\":true"));
         assert!(conflict_resp.contains("scope_override_blocked"));
+
+        let c_cat = CString::new("physics").unwrap();
+        let gen_ptr = lokara_generate_rule_id(c_cat.as_ptr());
+        let gen_resp = CStr::from_ptr(gen_ptr).to_string_lossy().into_owned();
+        lokara_free_string(gen_ptr);
+        assert!(gen_resp.contains("PHYS-002"));
+
+        let eval_ptr = lokara_evaluate_rule_tests(c_rule.as_ptr());
+        let eval_resp = CStr::from_ptr(eval_ptr).to_string_lossy().into_owned();
+        lokara_free_string(eval_ptr);
+        assert!(eval_resp.contains("\"valid_schema\":true"));
+        assert!(eval_resp.contains("\"expression_parsed\":true"));
 
         let plan_ptr = lokara_plan_story(c_pid.as_ptr(), c_brief.as_ptr(), 4242);
         let plan_json = CStr::from_ptr(plan_ptr).to_string_lossy().into_owned();

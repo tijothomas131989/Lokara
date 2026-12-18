@@ -1365,7 +1365,141 @@ void main() {
         findsOneWidget,
       );
       expect(find.textContaining('scope_override_blocked:'), findsOneWidget);
-      expect(find.text('Keep Both (Conditional)'), findsOneWidget);
+      expect(find.text('Cancel'), findsOneWidget);
+      expect(find.text('Keep Existing'), findsOneWidget);
+      expect(find.text('Replace'), findsOneWidget);
+      expect(find.text('Merge'), findsOneWidget);
+      expect(find.text('Keep Both'), findsOneWidget);
+    },
+  );
+
+  test('Phase 3.6 RuleEvaluationReport, unique ID generator & safe replace/merge guards work', () {
+    final eval = LokaraRuleEvaluationReport.fromRustJson({
+      'rule_id': 'PHYS-001',
+      'valid_schema': true,
+      'schema_errors': <String>[],
+      'expression_parsed': true,
+      'tests_passed': 1,
+      'tests_failed': 0,
+      'test_results': <Map<String, dynamic>>[
+        {
+          'name': 'earth_gravity_locked',
+          'passed': true,
+          'actual_value': '-9.80665',
+          'expected_summary': 'gravity_y=-9.80665',
+          'message': 'PASS: matched declared expectation.',
+        },
+      ],
+      'summary': "Rule 'PHYS-001' passed schema validation and 1/1 test(s).",
+    });
+    expect(eval.loadedFromRustFfi, isTrue);
+    expect(eval.allPassing, isTrue);
+    expect(eval.testsPassed, 1);
+
+    final ctrl = LokaraStudioController();
+    addTearDown(ctrl.dispose);
+
+    expect(ctrl.generateUniqueRuleId('physics'), 'PHYS-002');
+    expect(ctrl.generateUniqueRuleId('weather'), 'WEAT-002');
+
+    // CorePhysical + forbid rule PHYS-001 cannot be replaced or merged
+    final phys001 = ctrl.findRuleById('PHYS-001')!;
+    expect(ctrl.canOverrideRule(phys001), isFalse);
+    expect(
+      ctrl.replaceRuleConfirmed(
+        'PHYS-001',
+        phys001.copyWith(expression: '0.0'),
+      ),
+      isFalse,
+    );
+
+    // Scene rule LIGHT-001 can be merged cleanly with conditions & tags
+    final light001 = ctrl.findRuleById('LIGHT-001')!;
+    expect(ctrl.canOverrideRule(light001), isTrue);
+    final mergedOk = ctrl.mergeRulesConfirmed(
+      'LIGHT-001',
+      light001.copyWith(
+        id: 'LIGHT-002',
+        tags: const <String>['golden_hour'],
+        conditions: const <LokaraRuleCondition>[
+          LokaraRuleCondition(field: 'time.hour', op: 'gte', value: 16.0),
+        ],
+        expression: 'max(10.0, sun_elevation_deg)',
+        explanation: 'Warmer late afternoon sun.',
+      ),
+    );
+    expect(mergedOk, isTrue);
+    final updatedLight = ctrl.findRuleById('LIGHT-001')!;
+    expect(updatedLight.tags, contains('golden_hour'));
+    expect(updatedLight.conditions.length, 1);
+    expect(updatedLight.expression, 'max(10.0, sun_elevation_deg)');
+  });
+
+  testWidgets(
+    'Phase 3.6 Category Browser, Rule Detail Screen & Markdown Editor navigate cleanly',
+    (tester) async {
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      final themeCtrl = LokaraThemeController();
+      addTearDown(themeCtrl.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LokaraThemeFactory.buildThemeData(
+            family: themeCtrl.family,
+            mode: themeCtrl.mode,
+          ),
+          home: Scaffold(
+            body: ListenableBuilder(
+              listenable: ctrl,
+              builder: (context, _) => WorldLogicScreen(controller: ctrl),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // 1. Toggle Category Browser & tap physics category
+      final catTab = find.textContaining('Categories (');
+      await tester.ensureVisible(catTab);
+      await tester.pumpAndSettle();
+      await tester.tap(catTab);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('(physics)'), findsOneWidget);
+      await tester.tap(find.textContaining('(physics)'));
+      await tester.pumpAndSettle();
+
+      // 2. Open Rule Detail screen from filtered list
+      final detailsBtn = find.text('Rule Details').first;
+      await tester.scrollUntilVisible(
+        detailsBtn,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(detailsBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(detailsBtn);
+      await tester.pumpAndSettle();
+      expect(find.text('Validation & Test Results'), findsOneWidget);
+      expect(find.text('Plain-Language Explanation'), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+
+      // 3. Open full-screen Markdown Editor & insert valid rule template
+      final editorBtn = find.text('Open Markdown Editor');
+      await tester.scrollUntilVisible(
+        editorBtn,
+        -200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(editorBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(editorBtn);
+      await tester.pumpAndSettle();
+      expect(find.text('Markdown Logic Editor'), findsOneWidget);
+      await tester.tap(find.text('Insert Rule Template'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Schema validation passed'), findsOneWidget);
     },
   );
 }

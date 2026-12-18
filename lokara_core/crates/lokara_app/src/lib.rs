@@ -15,9 +15,10 @@ use lokara_domain::director_contract::{
     CURRENT_DIRECTOR_SCHEMA_VERSION,
 };
 use lokara_domain::logic::{
-    parse_world_logic_markdown, validate_world_logic_markdown, ConflictAnalysisReport,
-    LogicStorageStatus, LogicValidationReport, RegistryIndexStatus, RuleConflict,
-    RuleDependencyLookup, RuleRegistry, RuleRetrievalQuery, RuleRetrievalResult, WorldRule,
+    evaluate_rule_validation_and_tests, parse_world_logic_markdown, validate_world_logic_markdown,
+    ConflictAnalysisReport, LogicStorageStatus, LogicValidationReport, RegistryIndexStatus,
+    RuleConflict, RuleDependencyLookup, RuleEvaluationReport, RuleRegistry, RuleRetrievalQuery,
+    RuleRetrievalResult, WorldRule,
 };
 use lokara_domain::project::{
     validate_project_id, ProjectHealthStatus, ProjectIntegrityReport, ProjectInventoryItem,
@@ -514,6 +515,18 @@ impl<L: LogicRepository> LogicUseCases<L> {
     ) -> Result<ConflictAnalysisReport, AppError> {
         let reg = self.load_registry()?;
         Ok(reg.analyze_conflicts(incoming))
+    }
+
+    pub fn generate_unique_rule_id(&self, category: &str) -> Result<String, AppError> {
+        let reg = self.load_registry()?;
+        Ok(reg.generate_unique_rule_id(category))
+    }
+
+    pub fn evaluate_rule(&self, rule: &WorldRule) -> Result<RuleEvaluationReport, AppError> {
+        let reg = self.load_registry()?;
+        let ids: std::collections::HashSet<String> =
+            reg.list_all().into_iter().map(|r| r.id.clone()).collect();
+        Ok(evaluate_rule_validation_and_tests(rule, &ids))
     }
 
     pub fn read_active_markdown(&self) -> Result<String, AppError> {

@@ -236,6 +236,14 @@ class LokaraNativeBridge {
           .lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
             'lokara_analyze_rule_conflicts',
           );
+      _generateRuleId = _lib!
+          .lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
+            'lokara_generate_rule_id',
+          );
+      _evaluateRuleTests = _lib!
+          .lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
+            'lokara_evaluate_rule_tests',
+          );
       _diag = _lib!.lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
         'lokara_run_diagnostics',
       );
@@ -334,6 +342,8 @@ class LokaraNativeBridge {
   _LokaraNoArgDart? _rebuildLogicIndex;
   _LokaraOneStrDart? _lookupRuleDeps;
   _LokaraOneStrDart? _analyzeConflicts;
+  _LokaraOneStrDart? _generateRuleId;
+  _LokaraOneStrDart? _evaluateRuleTests;
   _LokaraOneStrDart? _diag;
   _LokaraOneStrDart? _saveUiState;
   _LokaraNoArgDart? _loadUiState;
@@ -584,6 +594,28 @@ class LokaraNativeBridge {
 
   String? tryAnalyzeRuleConflicts(String ruleJson) {
     final fn = _analyzeConflicts;
+    if (fn == null) return null;
+    final ptr = _allocUtf8(ruleJson);
+    try {
+      return _consumeUtf8(fn(ptr));
+    } finally {
+      _freeAlloc(ptr);
+    }
+  }
+
+  String? tryGenerateRuleId(String category) {
+    final fn = _generateRuleId;
+    if (fn == null) return null;
+    final ptr = _allocUtf8(category);
+    try {
+      return _consumeUtf8(fn(ptr));
+    } finally {
+      _freeAlloc(ptr);
+    }
+  }
+
+  String? tryEvaluateRuleTests(String ruleJson) {
+    final fn = _evaluateRuleTests;
     if (fn == null) return null;
     final ptr = _allocUtf8(ruleJson);
     try {

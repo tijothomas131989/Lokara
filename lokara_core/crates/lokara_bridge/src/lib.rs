@@ -24,8 +24,8 @@ use lokara_domain::geometry::generate_cube;
 use lokara_domain::lifecycle::UiSessionState;
 use lokara_domain::logic::{
     ConflictAnalysisReport, LogicMasterSpec, LogicStorageStatus, LogicValidationReport,
-    RegistryIndexStatus, RuleConflict, RuleDependencyLookup, RuleRetrievalQuery,
-    RuleRetrievalResult, WorldRule,
+    RegistryIndexStatus, RuleConflict, RuleDependencyLookup, RuleEvaluationReport,
+    RuleRetrievalQuery, RuleRetrievalResult, WorldRule,
 };
 use lokara_domain::product_spec::ProductScopeSpec;
 use lokara_domain::project::{
@@ -695,6 +695,20 @@ impl LokaraRuntimeFacade {
         rule: &WorldRule,
     ) -> BridgeResponse<ConflictAnalysisReport> {
         match self.logic.analyze_incoming_rule(rule) {
+            Ok(report) => BridgeResponse::success(report),
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    pub fn generate_rule_id(&self, category: &str) -> BridgeResponse<String> {
+        match self.logic.generate_unique_rule_id(category) {
+            Ok(id) => BridgeResponse::success(id),
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    pub fn evaluate_rule_tests(&self, rule: &WorldRule) -> BridgeResponse<RuleEvaluationReport> {
+        match self.logic.evaluate_rule(rule) {
             Ok(report) => BridgeResponse::success(report),
             Err(e) => BridgeResponse::from_app_error(e),
         }

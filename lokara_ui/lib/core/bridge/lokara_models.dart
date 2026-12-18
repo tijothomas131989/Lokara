@@ -229,6 +229,35 @@ class LokaraRuleTestCase {
 }
 
 @immutable
+class LokaraRuleCondition {
+  const LokaraRuleCondition({
+    required this.field,
+    required this.op,
+    required this.value,
+  });
+
+  final String field;
+  final String op;
+  final Object? value;
+
+  String get displayLabel => '$field $op $value';
+
+  factory LokaraRuleCondition.fromRustJson(Map<String, dynamic> json) {
+    return LokaraRuleCondition(
+      field: (json['field'] as String?) ?? '',
+      op: (json['op'] as String?) ?? 'eq',
+      value: json['value'],
+    );
+  }
+
+  Map<String, dynamic> toRustJson() => {
+    'field': field,
+    'op': op,
+    'value': value,
+  };
+}
+
+@immutable
 class LokaraWorldRuleItem {
   const LokaraWorldRuleItem({
     required this.id,
@@ -246,6 +275,7 @@ class LokaraWorldRuleItem {
     this.author = 'lokara_core_seed',
     this.tags = const [],
     this.dependencies = const [],
+    this.conditions = const [],
     this.variables = const [],
     this.tests = const [],
   });
@@ -265,12 +295,56 @@ class LokaraWorldRuleItem {
   final String author;
   final List<String> tags;
   final List<String> dependencies;
+  final List<LokaraRuleCondition> conditions;
   final List<LokaraRuleVariableSpec> variables;
   final List<LokaraRuleTestCase> tests;
+
+  LokaraWorldRuleItem copyWith({
+    String? id,
+    String? heading,
+    String? category,
+    String? ruleType,
+    String? scope,
+    String? opId,
+    String? expression,
+    String? explanation,
+    int? priority,
+    String? overridePolicy,
+    String? status,
+    String? version,
+    String? author,
+    List<String>? tags,
+    List<String>? dependencies,
+    List<LokaraRuleCondition>? conditions,
+    List<LokaraRuleVariableSpec>? variables,
+    List<LokaraRuleTestCase>? tests,
+  }) {
+    return LokaraWorldRuleItem(
+      id: id ?? this.id,
+      heading: heading ?? this.heading,
+      category: category ?? this.category,
+      ruleType: ruleType ?? this.ruleType,
+      scope: scope ?? this.scope,
+      opId: opId ?? this.opId,
+      expression: expression ?? this.expression,
+      explanation: explanation ?? this.explanation,
+      priority: priority ?? this.priority,
+      overridePolicy: overridePolicy ?? this.overridePolicy,
+      status: status ?? this.status,
+      version: version ?? this.version,
+      author: author ?? this.author,
+      tags: tags ?? this.tags,
+      dependencies: dependencies ?? this.dependencies,
+      conditions: conditions ?? this.conditions,
+      variables: variables ?? this.variables,
+      tests: tests ?? this.tests,
+    );
+  }
 
   factory LokaraWorldRuleItem.fromRustJson(Map<String, dynamic> json) {
     final op = (json['operation'] as Map<String, dynamic>?) ?? const {};
     final rawVars = (json['variables'] as List<dynamic>?) ?? const [];
+    final rawConds = (json['conditions'] as List<dynamic>?) ?? const [];
     final rawTests = (json['tests'] as List<dynamic>?) ?? const [];
     return LokaraWorldRuleItem(
       id: (json['id'] as String?) ?? 'RULE',
@@ -292,6 +366,10 @@ class LokaraWorldRuleItem {
           .toList(),
       dependencies: ((json['dependencies'] as List<dynamic>?) ?? const [])
           .map((e) => e.toString())
+          .toList(),
+      conditions: rawConds
+          .whereType<Map<String, dynamic>>()
+          .map(LokaraRuleCondition.fromRustJson)
           .toList(),
       variables: rawVars
           .whereType<Map<String, dynamic>>()
@@ -329,7 +407,7 @@ class LokaraWorldRuleItem {
             },
           )
           .toList(),
-      'conditions': const <Map<String, dynamic>>[],
+      'conditions': conditions.map((c) => c.toRustJson()).toList(),
       'operation': {'op_id': opId, 'expr': expression},
       'dependencies': dependencies,
       'tests': tests
@@ -2006,6 +2084,82 @@ class LokaraLogicValidationReport {
 }
 
 @immutable
+class LokaraRuleTestCaseResult {
+  const LokaraRuleTestCaseResult({
+    required this.name,
+    required this.passed,
+    this.actualValue,
+    required this.expectedSummary,
+    required this.message,
+  });
+
+  final String name;
+  final bool passed;
+  final String? actualValue;
+  final String expectedSummary;
+  final String message;
+
+  factory LokaraRuleTestCaseResult.fromRustJson(Map<String, dynamic> json) {
+    return LokaraRuleTestCaseResult(
+      name: (json['name'] as String?) ?? 'test',
+      passed: (json['passed'] as bool?) ?? false,
+      actualValue: json['actual_value'] as String?,
+      expectedSummary: (json['expected_summary'] as String?) ?? '',
+      message: (json['message'] as String?) ?? '',
+    );
+  }
+}
+
+@immutable
+class LokaraRuleEvaluationReport {
+  const LokaraRuleEvaluationReport({
+    required this.ruleId,
+    required this.validSchema,
+    required this.schemaErrors,
+    required this.expressionParsed,
+    this.expressionError,
+    required this.testsPassed,
+    required this.testsFailed,
+    required this.testResults,
+    required this.summary,
+    required this.loadedFromRustFfi,
+  });
+
+  final String ruleId;
+  final bool validSchema;
+  final List<String> schemaErrors;
+  final bool expressionParsed;
+  final String? expressionError;
+  final int testsPassed;
+  final int testsFailed;
+  final List<LokaraRuleTestCaseResult> testResults;
+  final String summary;
+  final bool loadedFromRustFfi;
+
+  bool get allPassing => validSchema && expressionParsed && testsFailed == 0;
+
+  factory LokaraRuleEvaluationReport.fromRustJson(Map<String, dynamic> json) {
+    return LokaraRuleEvaluationReport(
+      ruleId: (json['rule_id'] as String?) ?? '',
+      validSchema: (json['valid_schema'] as bool?) ?? false,
+      schemaErrors: ((json['schema_errors'] as List<dynamic>?) ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+      expressionParsed: (json['expression_parsed'] as bool?) ?? false,
+      expressionError: json['expression_error'] as String?,
+      testsPassed: (json['tests_passed'] as num?)?.toInt() ?? 0,
+      testsFailed: (json['tests_failed'] as num?)?.toInt() ?? 0,
+      testResults: ((json['test_results'] as List<dynamic>?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(LokaraRuleTestCaseResult.fromRustJson)
+          .toList(),
+      summary: (json['summary'] as String?) ?? '',
+      loadedFromRustFfi: true,
+    );
+  }
+}
+
+@immutable
 class LokaraRuleDependencyLookup {
   const LokaraRuleDependencyLookup({
     required this.ruleId,
@@ -2224,6 +2378,82 @@ class LokaraConflictAnalysisReport {
       conflicts: ((json['conflicts'] as List<dynamic>?) ?? const [])
           .whereType<Map<String, dynamic>>()
           .map(LokaraRuleConflict.fromRustJson)
+          .toList(),
+      summary: (json['summary'] as String?) ?? '',
+      loadedFromRustFfi: true,
+    );
+  }
+}
+
+@immutable
+class LokaraRuleTestCaseResult {
+  const LokaraRuleTestCaseResult({
+    required this.name,
+    required this.passed,
+    this.actualValue,
+    required this.expectedSummary,
+    required this.message,
+  });
+
+  final String name;
+  final bool passed;
+  final String? actualValue;
+  final String expectedSummary;
+  final String message;
+
+  factory LokaraRuleTestCaseResult.fromRustJson(Map<String, dynamic> json) {
+    return LokaraRuleTestCaseResult(
+      name: (json['name'] as String?) ?? 'test',
+      passed: (json['passed'] as bool?) ?? false,
+      actualValue: json['actual_value'] as String?,
+      expectedSummary: (json['expected_summary'] as String?) ?? '',
+      message: (json['message'] as String?) ?? '',
+    );
+  }
+}
+
+@immutable
+class LokaraRuleEvaluationReport {
+  const LokaraRuleEvaluationReport({
+    required this.ruleId,
+    required this.validSchema,
+    required this.schemaErrors,
+    required this.expressionParsed,
+    this.expressionError,
+    required this.testsPassed,
+    required this.testsFailed,
+    required this.testResults,
+    required this.summary,
+    required this.loadedFromRustFfi,
+  });
+
+  final String ruleId;
+  final bool validSchema;
+  final List<String> schemaErrors;
+  final bool expressionParsed;
+  final String? expressionError;
+  final int testsPassed;
+  final int testsFailed;
+  final List<LokaraRuleTestCaseResult> testResults;
+  final String summary;
+  final bool loadedFromRustFfi;
+
+  bool get allPassing => validSchema && expressionParsed && testsFailed == 0;
+
+  factory LokaraRuleEvaluationReport.fromRustJson(Map<String, dynamic> json) {
+    return LokaraRuleEvaluationReport(
+      ruleId: (json['rule_id'] as String?) ?? '',
+      validSchema: (json['valid_schema'] as bool?) ?? false,
+      schemaErrors: ((json['schema_errors'] as List<dynamic>?) ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+      expressionParsed: (json['expression_parsed'] as bool?) ?? false,
+      expressionError: json['expression_error'] as String?,
+      testsPassed: (json['tests_passed'] as num?)?.toInt() ?? 0,
+      testsFailed: (json['tests_failed'] as num?)?.toInt() ?? 0,
+      testResults: ((json['test_results'] as List<dynamic>?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(LokaraRuleTestCaseResult.fromRustJson)
           .toList(),
       summary: (json['summary'] as String?) ?? '',
       loadedFromRustFfi: true,

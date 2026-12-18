@@ -41,6 +41,8 @@ class LokaraNativeBridge {
   String? tryRebuildWorldLogicIndex() => null;
   String? tryLookupRuleDependencies(String ruleId) => null;
   String? tryAnalyzeRuleConflicts(String ruleJson) => null;
+  String? tryGenerateRuleId(String category) => null;
+  String? tryEvaluateRuleTests(String ruleJson) => null;
   String? tryRunDiagnostics(String auditedAtUtc) => null;
   String? trySaveUiState(String stateJson) => null;
   String? tryLoadUiState() => null;

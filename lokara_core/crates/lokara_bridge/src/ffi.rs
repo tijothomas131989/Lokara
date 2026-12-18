@@ -991,6 +991,54 @@ pub unsafe extern "C" fn lokara_analyze_rule_conflicts(rule_json: *const c_char)
     }
 }
 
+/// Phase 3.6.10 generates the lowest unused unique `PREFIX-NNN` rule ID for a category.
+///
+/// # Safety
+/// `category` must be a valid, null-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_generate_rule_id(category: *const c_char) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let cat = read_c_str(category)?;
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.generate_rule_id(&cat))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_generate_rule_id"),
+    }
+}
+
+/// Phase 3.6.13–3.6.14 validates a single `WorldRule` and runs its declared test cases.
+///
+/// # Safety
+/// `rule_json` must be a valid, null-terminated UTF-8 JSON string matching `WorldRule`.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_evaluate_rule_tests(rule_json: *const c_char) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let raw = read_c_str(rule_json)?;
+        let rule: lokara_domain::logic::WorldRule =
+            serde_json::from_str(&raw).map_err(|e| format!("invalid WorldRule JSON: {e}"))?;
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.evaluate_rule_tests(&rule))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_evaluate_rule_tests"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety
