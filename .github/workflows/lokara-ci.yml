@@ -45,7 +45,7 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,x86_64-linux-android
@@ -71,9 +71,11 @@ jobs:
         working-directory: lokara_ui
         run: |
           flutter create --platforms=android --org com.lokara --project-name lokara_ui /tmp/fl_android
+          cp /tmp/fl_android/android/settings.gradle.kts android/settings.gradle.kts
           cp -n /tmp/fl_android/android/gradlew android/gradlew
           cp -rn /tmp/fl_android/android/gradle android/
           chmod +x android/gradlew
+          cat /tmp/fl_android/android/app/build.gradle.kts
           flutter pub get
           flutter build apk --release --split-per-abi
           flutter build apk --release
