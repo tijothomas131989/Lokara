@@ -409,7 +409,7 @@ void main() {
       await tester.scrollUntilVisible(
         esBtn,
         250,
-        scrollable: find.byType(Scrollable).first,
+        scrollable: find.byType(Scrollable).last,
       );
       await tester.ensureVisible(esBtn);
       await tester.pumpAndSettle();
