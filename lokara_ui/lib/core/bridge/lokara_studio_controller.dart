@@ -1274,19 +1274,219 @@ class LokaraStudioController extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Evaluates conflict detection for a proposed rule against existing rules.
-  String? detectRuleConflict(LokaraWorldRuleItem candidate) {
+  /// Structured Phase 3.5 conflict analysis distinguishing true contradictions,
+  /// priority/override conflicts, dependency issues, conditional exceptions, and
+  /// non-blocking semantic similarity advisories.
+  LokaraConflictAnalysisReport analyzeRuleConflicts(
+    LokaraWorldRuleItem candidate,
+  ) {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryAnalyzeRuleConflicts(
+          jsonEncode(candidate.toRustJson()),
+        ),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        return LokaraConflictAnalysisReport.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+      }
+    }
+
+    final conflicts = <LokaraRuleConflict>[];
+    final wordRe = RegExp(r'[a-z0-9_]{2,}');
+    Set<String> kws(LokaraWorldRuleItem r) => {
+      ...wordRe
+          .allMatches(
+            '${r.heading} ${r.category} ${r.explanation}'.toLowerCase(),
+          )
+          .map((m) => m.group(0)!),
+      ...r.tags.map((t) => t.trim().toLowerCase()).where((t) => t.isNotEmpty),
+    };
+    final incomingKws = kws(candidate);
+
+    for (final dep in candidate.dependencies) {
+      if (dep == candidate.id) {
+        conflicts.add(
+          LokaraRuleConflict(
+            kind: 'dependency_cycle',
+            existingRuleId: dep,
+            incomingRuleId: candidate.id,
+            explanation:
+                "Rule '${candidate.id}' cannot declare a self-dependency on itself.",
+            suggestedResolutions: const ['cancel'],
+            isBlockingContradiction: true,
+            scopeRelation: 'self',
+            priorityNote: 'dependency_cycle',
+          ),
+        );
+      } else if (!_rules.any((r) => r.id == dep)) {
+        conflicts.add(
+          LokaraRuleConflict(
+            kind: 'missing_dependency',
+            incomingRuleId: candidate.id,
+            explanation: "Missing required dependency rule '$dep'.",
+            suggestedResolutions: const ['cancel'],
+            isBlockingContradiction: true,
+            scopeRelation: 'missing_target',
+            priorityNote: 'dependency_missing',
+          ),
+        );
+      }
+    }
+
     for (final existing in _rules) {
       if (existing.id == candidate.id) {
-        return "Duplicate rule ID '${existing.id}' already exists ('${existing.heading}').";
+        conflicts.add(
+          LokaraRuleConflict(
+            kind: 'duplicate_id',
+            existingRuleId: existing.id,
+            incomingRuleId: candidate.id,
+            explanation:
+                "Duplicate rule ID '${existing.id}' already exists ('${existing.heading}').",
+            suggestedResolutions: const [
+              'keep_existing',
+              'replace_existing',
+              'cancel',
+            ],
+            isBlockingContradiction: true,
+            scopeRelation: existing.scope == candidate.scope
+                ? 'equal_scope (${existing.scope})'
+                : '${candidate.scope} vs ${existing.scope}',
+            priorityNote:
+                'existing=${existing.priority}, incoming=${candidate.priority}',
+          ),
+        );
+        continue;
       }
+
+      if (existing.opId == candidate.opId &&
+          existing.expression == candidate.expression) {
+        conflicts.add(
+          LokaraRuleConflict(
+            kind: 'exact_duplicate',
+            existingRuleId: existing.id,
+            incomingRuleId: candidate.id,
+            explanation:
+                "Rule '${candidate.id}' has identical operation and expression to '${existing.id}'.",
+            suggestedResolutions: const [
+              'keep_existing',
+              'merge_rules',
+              'cancel',
+            ],
+            isBlockingContradiction: true,
+            similarityScore: 1.0,
+            scopeRelation: '${candidate.scope} vs ${existing.scope}',
+            outcomeComparison: 'identical_operation_and_expression',
+          ),
+        );
+        continue;
+      }
+
       if (existing.opId == candidate.opId) {
         if (existing.scope == 'core_physical' || existing.scope == 'engine') {
-          return "Scope conflict: '${candidate.heading}' (${candidate.scope}) cannot silently override '${existing.id}' (${existing.scope}) on operation '${existing.opId}'.";
+          conflicts.add(
+            LokaraRuleConflict(
+              kind: 'scope_override_blocked',
+              existingRuleId: existing.id,
+              incomingRuleId: candidate.id,
+              explanation:
+                  "Scope conflict: '${candidate.heading}' (${candidate.scope}) cannot silently override '${existing.id}' (${existing.scope}) on operation '${existing.opId}'.",
+              suggestedResolutions: const [
+                'keep_existing',
+                'keep_both_with_disjoint_conditions',
+                'cancel',
+              ],
+              isBlockingContradiction: true,
+              scopeRelation:
+                  'incoming_narrower (${candidate.scope} < ${existing.scope})',
+              priorityNote:
+                  'Existing priority (${existing.priority}) vs incoming (${candidate.priority})',
+              outcomeComparison:
+                  "'${candidate.expression}' vs '${existing.expression}'",
+            ),
+          );
+        } else if (existing.expression != candidate.expression) {
+          conflicts.add(
+            LokaraRuleConflict(
+              kind: 'contradictory_outcome',
+              existingRuleId: existing.id,
+              incomingRuleId: candidate.id,
+              explanation:
+                  "Outcome contradiction on '${existing.opId}': '${candidate.expression}' conflicts with '${existing.id}' ('${existing.expression}').",
+              suggestedResolutions: const [
+                'keep_existing',
+                'replace_existing',
+                'keep_both_with_disjoint_conditions',
+                'merge_rules',
+                'cancel',
+              ],
+              isBlockingContradiction: true,
+              scopeRelation: '${candidate.scope} vs ${existing.scope}',
+              outcomeComparison:
+                  "'${candidate.expression}' vs '${existing.expression}'",
+            ),
+          );
         }
-        if (existing.expression != candidate.expression) {
-          return "Outcome contradiction on '${existing.opId}': '${candidate.expression}' conflicts with '${existing.id}' ('${existing.expression}').";
+        continue;
+      }
+
+      if (existing.category == candidate.category) {
+        final existingKws = kws(existing);
+        final union = existingKws.union(incomingKws).length;
+        final inter = existingKws.intersection(incomingKws).length;
+        final score = union == 0 ? 0.0 : inter / union;
+        if (score >= 0.35) {
+          conflicts.add(
+            LokaraRuleConflict(
+              kind: 'semantic_similarity_candidate',
+              existingRuleId: existing.id,
+              incomingRuleId: candidate.id,
+              explanation:
+                  "Advisory similarity candidate (${(score * 100).round()}% keyword overlap with '${existing.id}'): similarity does NOT prove contradiction without structured condition/outcome conflict.",
+              suggestedResolutions: const [
+                'keep_both_with_disjoint_conditions',
+                'merge_rules',
+              ],
+              isBlockingContradiction: false,
+              similarityScore: score,
+              scopeRelation: '${candidate.scope} vs ${existing.scope}',
+              outcomeComparison: 'non_blocking_advisory_similarity',
+            ),
+          );
         }
+      }
+    }
+
+    final hasBlocking = conflicts.any((c) => c.isBlockingContradiction);
+    final hasAdvisory = conflicts.any((c) => !c.isBlockingContradiction);
+    final blockingCount = conflicts
+        .where((c) => c.isBlockingContradiction)
+        .length;
+    final advisoryCount = conflicts.length - blockingCount;
+    return LokaraConflictAnalysisReport(
+      incomingRuleId: candidate.id,
+      hasBlockingContradiction: hasBlocking,
+      hasAdvisoryCandidates: hasAdvisory,
+      conditionalExceptions: const [],
+      conflicts: conflicts,
+      summary: conflicts.isEmpty
+          ? "Rule '${candidate.id}' is clear: 0 structural conflicts detected."
+          : hasBlocking
+          ? "Blocked '${candidate.id}': $blockingCount structural contradiction(s), $advisoryCount advisory similarity note(s)."
+          : "No blocking contradiction for '${candidate.id}' ($advisoryCount advisory similarity candidate(s)).",
+      loadedFromRustFfi: false,
+    );
+  }
+
+  /// Evaluates conflict detection for a proposed rule against existing rules.
+  String? detectRuleConflict(LokaraWorldRuleItem candidate) {
+    final report = analyzeRuleConflicts(candidate);
+    for (final c in report.conflicts) {
+      if (c.isBlockingContradiction) {
+        return c.explanation;
       }
     }
     return null;

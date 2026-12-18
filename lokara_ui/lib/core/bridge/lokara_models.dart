@@ -303,6 +303,43 @@ class LokaraWorldRuleItem {
           .toList(),
     );
   }
+
+  Map<String, dynamic> toRustJson() {
+    return {
+      'id': id,
+      'heading': heading,
+      'category': category,
+      'rule_type': ruleType,
+      'scope': scope,
+      'priority': priority,
+      'override_policy': overridePolicy,
+      'status': status,
+      'version': version,
+      'author': author,
+      'tags': tags,
+      'variables': variables
+          .map(
+            (v) => {
+              'name': v.name,
+              'value_type': v.valueType,
+              'unit': v.unit,
+              'default_value': v.defaultValue,
+              'min_value': v.minValue,
+              'max_value': v.maxValue,
+            },
+          )
+          .toList(),
+      'conditions': const <Map<String, dynamic>>[],
+      'operation': {'op_id': opId, 'expr': expression},
+      'dependencies': dependencies,
+      'tests': tests
+          .map(
+            (t) => {'name': t.name, 'inputs': t.inputs, 'expected': t.expected},
+          )
+          .toList(),
+      'explanation': explanation,
+    };
+  }
 }
 
 @immutable
@@ -2099,6 +2136,96 @@ class LokaraRuleRetrievalResult {
       disposableIndexNote:
           (json['disposable_index_note'] as String?) ??
           'Index rebuilt on demand from active logic file.',
+      loadedFromRustFfi: true,
+    );
+  }
+}
+
+@immutable
+class LokaraRuleConflict {
+  const LokaraRuleConflict({
+    required this.kind,
+    this.existingRuleId,
+    required this.incomingRuleId,
+    required this.explanation,
+    required this.suggestedResolutions,
+    required this.isBlockingContradiction,
+    this.similarityScore,
+    this.scopeRelation = '',
+    this.priorityNote = '',
+    this.conditionOverlap = '',
+    this.outcomeComparison = '',
+  });
+
+  final String kind;
+  final String? existingRuleId;
+  final String incomingRuleId;
+  final String explanation;
+  final List<String> suggestedResolutions;
+  final bool isBlockingContradiction;
+  final double? similarityScore;
+  final String scopeRelation;
+  final String priorityNote;
+  final String conditionOverlap;
+  final String outcomeComparison;
+
+  factory LokaraRuleConflict.fromRustJson(Map<String, dynamic> json) {
+    return LokaraRuleConflict(
+      kind: (json['kind'] as String?) ?? 'contradictory_outcome',
+      existingRuleId: json['existing_rule_id'] as String?,
+      incomingRuleId: (json['incoming_rule_id'] as String?) ?? '',
+      explanation: (json['explanation'] as String?) ?? '',
+      suggestedResolutions:
+          ((json['suggested_resolutions'] as List<dynamic>?) ?? const [])
+              .map((e) => e.toString())
+              .toList(),
+      isBlockingContradiction:
+          (json['is_blocking_contradiction'] as bool?) ?? true,
+      similarityScore: (json['similarity_score'] as num?)?.toDouble(),
+      scopeRelation: (json['scope_relation'] as String?) ?? '',
+      priorityNote: (json['priority_note'] as String?) ?? '',
+      conditionOverlap: (json['condition_overlap'] as String?) ?? '',
+      outcomeComparison: (json['outcome_comparison'] as String?) ?? '',
+    );
+  }
+}
+
+@immutable
+class LokaraConflictAnalysisReport {
+  const LokaraConflictAnalysisReport({
+    required this.incomingRuleId,
+    required this.hasBlockingContradiction,
+    required this.hasAdvisoryCandidates,
+    required this.conditionalExceptions,
+    required this.conflicts,
+    required this.summary,
+    required this.loadedFromRustFfi,
+  });
+
+  final String incomingRuleId;
+  final bool hasBlockingContradiction;
+  final bool hasAdvisoryCandidates;
+  final List<String> conditionalExceptions;
+  final List<LokaraRuleConflict> conflicts;
+  final String summary;
+  final bool loadedFromRustFfi;
+
+  factory LokaraConflictAnalysisReport.fromRustJson(Map<String, dynamic> json) {
+    return LokaraConflictAnalysisReport(
+      incomingRuleId: (json['incoming_rule_id'] as String?) ?? '',
+      hasBlockingContradiction:
+          (json['has_blocking_contradiction'] as bool?) ?? false,
+      hasAdvisoryCandidates:
+          (json['has_advisory_candidates'] as bool?) ?? false,
+      conditionalExceptions:
+          ((json['conditional_exceptions'] as List<dynamic>?) ?? const [])
+              .map((e) => e.toString())
+              .toList(),
+      conflicts: ((json['conflicts'] as List<dynamic>?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(LokaraRuleConflict.fromRustJson)
+          .toList(),
+      summary: (json['summary'] as String?) ?? '',
       loadedFromRustFfi: true,
     );
   }

@@ -408,17 +408,50 @@ pub enum ConflictKind {
     DuplicateId,
     ExactDuplicate,
     ScopeOverrideBlocked,
+    OverridePolicyForbid,
+    PriorityTieAmbiguity,
     ContradictoryOutcome,
     MissingDependency,
+    DependencyCycle,
+    DependencyContradiction,
+    SemanticSimilarityCandidate,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+fn default_true_flag() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct RuleConflict {
     pub kind: ConflictKind,
     pub existing_rule_id: Option<String>,
     pub incoming_rule_id: String,
     pub explanation: String,
     pub suggested_resolutions: Vec<String>,
+    #[serde(default = "default_true_flag")]
+    pub is_blocking_contradiction: bool,
+    #[serde(default)]
+    pub similarity_score: Option<f32>,
+    #[serde(default)]
+    pub scope_relation: String,
+    #[serde(default)]
+    pub priority_note: String,
+    #[serde(default)]
+    pub condition_overlap: String,
+    #[serde(default)]
+    pub outcome_comparison: String,
+}
+
+/// Phase 3.5 comprehensive structured conflict analysis distinguishing true
+/// contradictions, conditional exceptions, and advisory similarity candidates.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ConflictAnalysisReport {
+    pub incoming_rule_id: String,
+    pub has_blocking_contradiction: bool,
+    pub has_advisory_candidates: bool,
+    pub conditional_exceptions: Vec<String>,
+    pub conflicts: Vec<RuleConflict>,
+    pub summary: String,
 }
 
 /// Phase 3.4 dependency graph lookup for a rule (direct, transitive, and reverse dependents).
@@ -848,9 +881,12 @@ impl RuleRegistry {
             .join("\n")
     }
 
-    /// Structured conflict detection for incoming rules (Phase 3.5).
-    pub fn detect_conflicts(&self, incoming: &WorldRule) -> Vec<RuleConflict> {
+    /// Full Phase 3.5 conflict analyzer distinguishing true contradictions from
+    /// conditional exceptions, scope/priority overrides, dependency conflicts, and
+    /// non-blocking semantic similarity candidates.
+    pub fn analyze_conflicts(&self, incoming: &WorldRule) -> ConflictAnalysisReport {
         let mut conflicts = Vec::new();
+        let mut conditional_exceptions = Vec::new();
         let standard_resolutions = vec![
             "keep_existing".to_string(),
             "replace_existing".to_string(),
@@ -859,6 +895,7 @@ impl RuleRegistry {
             "cancel".to_string(),
         ];
 
+        // 3.5.2 Duplicate ID detection
         if let Some(existing) = self.rules.get(&incoming.id) {
             conflicts.push(RuleConflict {
                 kind: ConflictKind::DuplicateId,
@@ -869,25 +906,90 @@ impl RuleRegistry {
                     existing.id, existing.heading
                 ),
                 suggested_resolutions: standard_resolutions.clone(),
+                is_blocking_contradiction: true,
+                similarity_score: None,
+                scope_relation: scope_relation_label(existing.scope, incoming.scope),
+                priority_note: format!(
+                    "existing={}, incoming={}",
+                    existing.priority, incoming.priority
+                ),
+                condition_overlap: "not_applicable".into(),
+                outcome_comparison: "duplicate_identifier".into(),
             });
         }
 
+        // 3.5.8 Dependency conflict detection (missing, self-cycle, or indirect cycle)
         for dep in &incoming.dependencies {
-            if !self.rules.contains_key(dep) {
+            if dep == &incoming.id {
+                conflicts.push(RuleConflict {
+                    kind: ConflictKind::DependencyCycle,
+                    existing_rule_id: Some(dep.clone()),
+                    incoming_rule_id: incoming.id.clone(),
+                    explanation: format!(
+                        "Rule '{}' cannot declare a self-dependency on itself.",
+                        incoming.id
+                    ),
+                    suggested_resolutions: vec!["cancel".to_string()],
+                    is_blocking_contradiction: true,
+                    similarity_score: None,
+                    scope_relation: "self".into(),
+                    priority_note: "dependency_cycle".into(),
+                    condition_overlap: "not_applicable".into(),
+                    outcome_comparison: "circular_dependency".into(),
+                });
+            } else if !self.rules.contains_key(dep) {
                 conflicts.push(RuleConflict {
                     kind: ConflictKind::MissingDependency,
                     existing_rule_id: None,
                     incoming_rule_id: incoming.id.clone(),
                     explanation: format!("Missing required dependency rule '{}'.", dep),
                     suggested_resolutions: vec!["cancel".to_string()],
+                    is_blocking_contradiction: true,
+                    similarity_score: None,
+                    scope_relation: "missing_target".into(),
+                    priority_note: "dependency_missing".into(),
+                    condition_overlap: "not_applicable".into(),
+                    outcome_comparison: "unresolved_dependency".into(),
                 });
+            } else if let Some(dep_graph) = self.lookup_dependencies(dep) {
+                if dep_graph.transitive_dependencies.contains(&incoming.id) {
+                    conflicts.push(RuleConflict {
+                        kind: ConflictKind::DependencyCycle,
+                        existing_rule_id: Some(dep.clone()),
+                        incoming_rule_id: incoming.id.clone(),
+                        explanation: format!(
+                            "Dependency cycle detected: '{}' depends on '{}', which already relies transitively on '{}'.",
+                            incoming.id, dep, incoming.id
+                        ),
+                        suggested_resolutions: vec!["cancel".to_string()],
+                        is_blocking_contradiction: true,
+                        similarity_score: None,
+                        scope_relation: "dependency_graph".into(),
+                        priority_note: "cycle_detected".into(),
+                        condition_overlap: "not_applicable".into(),
+                        outcome_comparison: "circular_dependency".into(),
+                    });
+                }
             }
         }
+
+        let incoming_kws = rule_keyword_set(incoming);
 
         for existing in self.rules.values() {
             if existing.id == incoming.id {
                 continue;
             }
+            let scope_rel = scope_relation_label(existing.scope, incoming.scope);
+            let prio_note = priority_relation_label(
+                existing.priority,
+                incoming.priority,
+                existing.scope == incoming.scope,
+            );
+            let cond_status = analyze_condition_overlap(&existing.conditions, &incoming.conditions);
+            let outcomes_equal =
+                outcomes_structurally_equal(&existing.operation, &incoming.operation);
+
+            // 3.5.1 Exact duplicate detection
             if existing.operation == incoming.operation
                 && existing.conditions == incoming.conditions
             {
@@ -900,62 +1002,412 @@ impl RuleRegistry {
                         incoming.id, existing.id
                     ),
                     suggested_resolutions: standard_resolutions.clone(),
+                    is_blocking_contradiction: true,
+                    similarity_score: Some(1.0),
+                    scope_relation: scope_rel,
+                    priority_note: prio_note,
+                    condition_overlap: "identical".into(),
+                    outcome_comparison: "identical_operation_and_expression".into(),
                 });
                 continue;
             }
 
-            if existing.operation.op_id == incoming.operation.op_id
-                && conditions_may_overlap(&existing.conditions, &incoming.conditions)
-            {
-                if incoming.scope > existing.scope
-                    && (existing.scope == RuleScope::CorePhysical
-                        || existing.scope == RuleScope::Engine)
-                {
+            if existing.operation.op_id == incoming.operation.op_id {
+                match cond_status {
+                    ConditionOverlap::Disjoint(ref reason) => {
+                        // 3.5.9 Distinguish true contradiction from conditional exception
+                        if existing.scope == RuleScope::CorePhysical
+                            && existing.override_policy == "forbid"
+                            && incoming.scope > existing.scope
+                        {
+                            conflicts.push(RuleConflict {
+                                kind: ConflictKind::OverridePolicyForbid,
+                                existing_rule_id: Some(existing.id.clone()),
+                                incoming_rule_id: incoming.id.clone(),
+                                explanation: format!(
+                                    "Rule '{}' declares override_policy 'forbid' at {:?} scope; '{}' ({:?}) cannot override it even conditionally.",
+                                    existing.id, existing.scope, incoming.id, incoming.scope
+                                ),
+                                suggested_resolutions: standard_resolutions.clone(),
+                                is_blocking_contradiction: true,
+                                similarity_score: None,
+                                scope_relation: scope_rel,
+                                priority_note: prio_note,
+                                condition_overlap: format!("disjoint ({reason})"),
+                                outcome_comparison: format!("'{}' vs '{}'", incoming.operation.expr, existing.operation.expr),
+                            });
+                        } else {
+                            conditional_exceptions.push(format!(
+                                "Conditional exception allowed between '{}' and '{}' on '{}': conditions are disjoint ({reason}).",
+                                incoming.id, existing.id, existing.operation.op_id
+                            ));
+                        }
+                        continue;
+                    }
+                    ConditionOverlap::Overlapping => {
+                        let depends_on_existing = incoming.dependencies.contains(&existing.id);
+                        if incoming.scope > existing.scope
+                            && (existing.scope == RuleScope::CorePhysical
+                                || existing.scope == RuleScope::Engine)
+                        {
+                            conflicts.push(RuleConflict {
+                                kind: ConflictKind::ScopeOverrideBlocked,
+                                existing_rule_id: Some(existing.id.clone()),
+                                incoming_rule_id: incoming.id.clone(),
+                                explanation: format!(
+                                    "Lower-scope rule '{}' ({:?}) cannot silently override higher-scope rule '{}' ({:?}) on operation '{}'.",
+                                    incoming.id, incoming.scope, existing.id, existing.scope, existing.operation.op_id
+                                ),
+                                suggested_resolutions: standard_resolutions.clone(),
+                                is_blocking_contradiction: true,
+                                similarity_score: None,
+                                scope_relation: scope_rel,
+                                priority_note: prio_note,
+                                condition_overlap: "overlapping".into(),
+                                outcome_comparison: if outcomes_equal {
+                                    "same_expression_lower_scope".into()
+                                } else {
+                                    format!("'{}' vs '{}'", incoming.operation.expr, existing.operation.expr)
+                                },
+                            });
+                        } else if existing.override_policy == "forbid" && !outcomes_equal {
+                            conflicts.push(RuleConflict {
+                                kind: ConflictKind::OverridePolicyForbid,
+                                existing_rule_id: Some(existing.id.clone()),
+                                incoming_rule_id: incoming.id.clone(),
+                                explanation: format!(
+                                    "Rule '{}' sets override_policy: forbid on '{}'; conflicting expression '{}' is blocked.",
+                                    existing.id, existing.operation.op_id, incoming.operation.expr
+                                ),
+                                suggested_resolutions: standard_resolutions.clone(),
+                                is_blocking_contradiction: true,
+                                similarity_score: None,
+                                scope_relation: scope_rel,
+                                priority_note: prio_note,
+                                condition_overlap: "overlapping".into(),
+                                outcome_comparison: format!("'{}' vs '{}'", incoming.operation.expr, existing.operation.expr),
+                            });
+                        } else if !outcomes_equal {
+                            if depends_on_existing {
+                                conflicts.push(RuleConflict {
+                                    kind: ConflictKind::DependencyContradiction,
+                                    existing_rule_id: Some(existing.id.clone()),
+                                    incoming_rule_id: incoming.id.clone(),
+                                    explanation: format!(
+                                        "Rule '{}' lists '{}' as a dependency yet contradicts its operation '{}' ('{}' vs '{}').",
+                                        incoming.id, existing.id, existing.operation.op_id, incoming.operation.expr, existing.operation.expr
+                                    ),
+                                    suggested_resolutions: standard_resolutions.clone(),
+                                    is_blocking_contradiction: true,
+                                    similarity_score: None,
+                                    scope_relation: scope_rel,
+                                    priority_note: prio_note,
+                                    condition_overlap: "overlapping".into(),
+                                    outcome_comparison: format!("'{}' vs '{}'", incoming.operation.expr, existing.operation.expr),
+                                });
+                            } else {
+                                conflicts.push(RuleConflict {
+                                    kind: ConflictKind::ContradictoryOutcome,
+                                    existing_rule_id: Some(existing.id.clone()),
+                                    incoming_rule_id: incoming.id.clone(),
+                                    explanation: format!(
+                                        "Rule '{}' contradicts '{}' on shared operation '{}' with overlapping conditions ('{}' vs '{}'). {}",
+                                        incoming.id, existing.id, existing.operation.op_id, incoming.operation.expr, existing.operation.expr, prio_note
+                                    ),
+                                    suggested_resolutions: standard_resolutions.clone(),
+                                    is_blocking_contradiction: true,
+                                    similarity_score: None,
+                                    scope_relation: scope_rel,
+                                    priority_note: prio_note,
+                                    condition_overlap: "overlapping".into(),
+                                    outcome_comparison: format!("'{}' vs '{}'", incoming.operation.expr, existing.operation.expr),
+                                });
+                            }
+                        } else if existing.scope == incoming.scope
+                            && existing.priority == incoming.priority
+                        {
+                            conflicts.push(RuleConflict {
+                                kind: ConflictKind::PriorityTieAmbiguity,
+                                existing_rule_id: Some(existing.id.clone()),
+                                incoming_rule_id: incoming.id.clone(),
+                                explanation: format!(
+                                    "Rule '{}' shares scope {:?} and equal priority ({}) with '{}' on '{}'; assign distinct priority or merge.",
+                                    incoming.id, incoming.scope, incoming.priority, existing.id, existing.operation.op_id
+                                ),
+                                suggested_resolutions: standard_resolutions.clone(),
+                                is_blocking_contradiction: true,
+                                similarity_score: None,
+                                scope_relation: scope_rel,
+                                priority_note: prio_note,
+                                condition_overlap: "overlapping".into(),
+                                outcome_comparison: "equal_outcome_equal_priority".into(),
+                            });
+                        }
+                    }
+                }
+                continue;
+            }
+
+            // 3.5.3 & 3.5.11 Semantic similarity candidate detection (NEVER proof of contradiction!)
+            if existing.category == incoming.category {
+                let existing_kws = rule_keyword_set(existing);
+                let score = jaccard_similarity(&incoming_kws, &existing_kws);
+                if score >= 0.35 {
                     conflicts.push(RuleConflict {
-                        kind: ConflictKind::ScopeOverrideBlocked,
+                        kind: ConflictKind::SemanticSimilarityCandidate,
                         existing_rule_id: Some(existing.id.clone()),
                         incoming_rule_id: incoming.id.clone(),
                         explanation: format!(
-                            "Lower-scope rule '{}' ({:?}) cannot silently override higher-scope rule '{}' ({:?}) on operation '{}'.",
-                            incoming.id, incoming.scope, existing.id, existing.scope, existing.operation.op_id
+                            "Advisory similarity candidate ({:.0}% keyword overlap with '{}', op '{}'): keyword similarity does NOT prove contradiction without structured condition/outcome conflict.",
+                            score * 100.0,
+                            existing.id,
+                            existing.operation.op_id
                         ),
-                        suggested_resolutions: standard_resolutions.clone(),
-                    });
-                } else if existing.operation.expr != incoming.operation.expr {
-                    conflicts.push(RuleConflict {
-                        kind: ConflictKind::ContradictoryOutcome,
-                        existing_rule_id: Some(existing.id.clone()),
-                        incoming_rule_id: incoming.id.clone(),
-                        explanation: format!(
-                            "Rule '{}' contradicts '{}' on shared operation '{}' with overlapping conditions ('{}' vs '{}').",
-                            incoming.id, existing.id, existing.operation.op_id, incoming.operation.expr, existing.operation.expr
-                        ),
-                        suggested_resolutions: standard_resolutions.clone(),
+                        suggested_resolutions: vec![
+                            "keep_both_with_disjoint_conditions".to_string(),
+                            "merge_rules".to_string(),
+                            "keep_existing".to_string(),
+                        ],
+                        is_blocking_contradiction: false,
+                        similarity_score: Some(score),
+                        scope_relation: scope_rel,
+                        priority_note: prio_note,
+                        condition_overlap: "different_operations".into(),
+                        outcome_comparison: "non_blocking_advisory_similarity".into(),
                     });
                 }
             }
         }
 
-        conflicts
+        let has_blocking_contradiction = conflicts.iter().any(|c| c.is_blocking_contradiction);
+        let has_advisory_candidates = conflicts.iter().any(|c| !c.is_blocking_contradiction);
+        let blocking_count = conflicts
+            .iter()
+            .filter(|c| c.is_blocking_contradiction)
+            .count();
+        let advisory_count = conflicts.len().saturating_sub(blocking_count);
+        let summary = if blocking_count == 0
+            && advisory_count == 0
+            && conditional_exceptions.is_empty()
+        {
+            format!(
+                "Rule '{}' is clear: 0 structural conflicts detected.",
+                incoming.id
+            )
+        } else if blocking_count == 0 {
+            format!(
+                "No blocking contradiction for '{}' ({advisory_count} advisory candidate(s), {} conditional exception(s)).",
+                incoming.id,
+                conditional_exceptions.len()
+            )
+        } else {
+            format!(
+                "Blocked '{}': {blocking_count} structural contradiction(s), {advisory_count} advisory similarity note(s).",
+                incoming.id
+            )
+        };
+
+        ConflictAnalysisReport {
+            incoming_rule_id: incoming.id.clone(),
+            has_blocking_contradiction,
+            has_advisory_candidates,
+            conditional_exceptions,
+            conflicts,
+            summary,
+        }
+    }
+
+    /// Structured conflict detection for incoming rules (Phase 3.5 backwards-compatible wrapper).
+    pub fn detect_conflicts(&self, incoming: &WorldRule) -> Vec<RuleConflict> {
+        self.analyze_conflicts(incoming).conflicts
     }
 }
 
-fn conditions_may_overlap(a: &[RuleCondition], b: &[RuleCondition]) -> bool {
-    if a.is_empty() || b.is_empty() {
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum ConditionOverlap {
+    Overlapping,
+    Disjoint(String),
+}
+
+fn scope_relation_label(existing: RuleScope, incoming: RuleScope) -> String {
+    if incoming == existing {
+        format!("equal_scope ({existing:?})")
+    } else if incoming > existing {
+        format!("incoming_narrower ({incoming:?} < {existing:?})")
+    } else {
+        format!("incoming_broader ({incoming:?} > {existing:?})")
+    }
+}
+
+fn priority_relation_label(existing_p: i32, incoming_p: i32, same_scope: bool) -> String {
+    if same_scope && existing_p == incoming_p {
+        format!("Priority tie ({existing_p} == {incoming_p}) requires explicit disambiguation.")
+    } else if incoming_p > existing_p {
+        format!("Incoming priority ({incoming_p}) > existing ({existing_p}).")
+    } else {
+        format!("Existing priority ({existing_p}) >= incoming ({incoming_p}).")
+    }
+}
+
+fn outcomes_structurally_equal(a: &RuleOperation, b: &RuleOperation) -> bool {
+    if a.op_id != b.op_id {
+        return false;
+    }
+    if a.expr.trim() == b.expr.trim() {
         return true;
     }
-    for cond_a in a {
-        for cond_b in b {
-            if cond_a.field == cond_b.field
-                && cond_a.op == ConditionOp::Eq
-                && cond_b.op == ConditionOp::Eq
-                && cond_a.value != cond_b.value
-            {
-                return false;
+    match (ExprNode::parse(&a.expr), ExprNode::parse(&b.expr)) {
+        (Ok(ast_a), Ok(ast_b)) => ast_a == ast_b,
+        _ => false,
+    }
+}
+
+fn rule_keyword_set(rule: &WorldRule) -> HashSet<String> {
+    let mut kws = HashSet::new();
+    for kw in extract_keywords(&format!(
+        "{} {} {}",
+        rule.heading, rule.category, rule.explanation
+    )) {
+        kws.insert(kw);
+    }
+    for t in &rule.tags {
+        let norm = t.trim().to_ascii_lowercase();
+        if !norm.is_empty() {
+            kws.insert(norm);
+        }
+    }
+    kws
+}
+
+fn jaccard_similarity(a: &HashSet<String>, b: &HashSet<String>) -> f32 {
+    if a.is_empty() || b.is_empty() {
+        return 0.0;
+    }
+    let inter = a.intersection(b).count() as f32;
+    let union = a.union(b).count() as f32;
+    if union == 0.0 {
+        0.0
+    } else {
+        inter / union
+    }
+}
+
+#[derive(Default)]
+struct FieldInterval {
+    min_val: f64,
+    min_inclusive: bool,
+    max_val: f64,
+    max_inclusive: bool,
+    has_min: bool,
+    has_max: bool,
+}
+
+impl FieldInterval {
+    fn tighten(&mut self, op: ConditionOp, val: f64) {
+        match op {
+            ConditionOp::Eq => {
+                if !self.has_min
+                    || val > self.min_val
+                    || (val == self.min_val && !self.min_inclusive)
+                {
+                    self.min_val = val;
+                    self.min_inclusive = true;
+                    self.has_min = true;
+                }
+                if !self.has_max
+                    || val < self.max_val
+                    || (val == self.max_val && !self.max_inclusive)
+                {
+                    self.max_val = val;
+                    self.max_inclusive = true;
+                    self.has_max = true;
+                }
+            }
+            ConditionOp::Gt => {
+                if !self.has_min || val >= self.min_val {
+                    self.min_val = val;
+                    self.min_inclusive = false;
+                    self.has_min = true;
+                }
+            }
+            ConditionOp::Gte => {
+                if !self.has_min || val > self.min_val {
+                    self.min_val = val;
+                    self.min_inclusive = true;
+                    self.has_min = true;
+                }
+            }
+            ConditionOp::Lt => {
+                if !self.has_max || val <= self.max_val {
+                    self.max_val = val;
+                    self.max_inclusive = false;
+                    self.has_max = true;
+                }
+            }
+            ConditionOp::Lte => {
+                if !self.has_max || val < self.max_val {
+                    self.max_val = val;
+                    self.max_inclusive = true;
+                    self.has_max = true;
+                }
+            }
+            ConditionOp::Neq => {}
+        }
+    }
+
+    fn is_empty(&self) -> bool {
+        if !self.has_min || !self.has_max {
+            return false;
+        }
+        if self.min_val > self.max_val {
+            return true;
+        }
+        (self.min_val - self.max_val).abs() < 1e-12 && !(self.min_inclusive && self.max_inclusive)
+    }
+}
+
+fn analyze_condition_overlap(a: &[RuleCondition], b: &[RuleCondition]) -> ConditionOverlap {
+    if a.is_empty() || b.is_empty() {
+        return ConditionOverlap::Overlapping;
+    }
+    let mut intervals: HashMap<&str, FieldInterval> = HashMap::new();
+    for cond in a.iter().chain(b.iter()) {
+        if let Some(num) = cond.value.as_f64() {
+            let entry = intervals.entry(cond.field.as_str()).or_default();
+            entry.tighten(cond.op, num);
+            if entry.is_empty() {
+                return ConditionOverlap::Disjoint(format!(
+                    "field '{}' numeric ranges do not intersect",
+                    cond.field
+                ));
             }
         }
     }
-    true
+    for cond_a in a {
+        for cond_b in b {
+            if cond_a.field == cond_b.field {
+                if cond_a.op == ConditionOp::Eq
+                    && cond_b.op == ConditionOp::Eq
+                    && cond_a.value != cond_b.value
+                {
+                    return ConditionOverlap::Disjoint(format!(
+                        "field '{}' requires distinct values ({} vs {})",
+                        cond_a.field, cond_a.value, cond_b.value
+                    ));
+                }
+                if ((cond_a.op == ConditionOp::Eq && cond_b.op == ConditionOp::Neq)
+                    || (cond_a.op == ConditionOp::Neq && cond_b.op == ConditionOp::Eq))
+                    && cond_a.value == cond_b.value
+                {
+                    return ConditionOverlap::Disjoint(format!(
+                        "field '{}' Eq/Neq guard excludes '{}'",
+                        cond_a.field, cond_a.value
+                    ));
+                }
+            }
+        }
+    }
+    ConditionOverlap::Overlapping
 }
 
 /// Safe restricted arithmetic/comparison AST for declarative rule expressions.

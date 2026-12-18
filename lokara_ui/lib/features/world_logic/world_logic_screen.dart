@@ -631,7 +631,9 @@ class _AddWorldRuleDialogState extends State<_AddWorldRuleDialog> {
       expression: _exprCtrl.text.trim(),
       explanation: 'User-authored declarative rule.',
     );
-    final conflict = widget.controller.detectRuleConflict(candidate);
+    final analysis = widget.controller.analyzeRuleConflicts(candidate);
+    final hasBlocking = analysis.hasBlockingContradiction;
+    final hasAdvisory = analysis.hasAdvisoryCandidates;
 
     return AlertDialog(
       backgroundColor: c.elevatedSurfaceMiddle,
@@ -699,20 +701,46 @@ class _AddWorldRuleDialogState extends State<_AddWorldRuleDialog> {
                 labelText: 'Declarative Expression',
               ),
             ),
-            if (conflict != null) ...[
+            if (analysis.conflicts.isNotEmpty) ...[
               const SizedBox(height: 12),
               Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  color: c.error.withValues(alpha: 0.14),
+                  color: (hasBlocking ? c.error : c.warning).withValues(
+                    alpha: 0.14,
+                  ),
                   borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: c.error),
+                  border: Border.all(color: hasBlocking ? c.error : c.warning),
                 ),
-                child: Text(
-                  conflict,
-                  textAlign: TextAlign.start,
-                  style: Theme.of(context).textTheme.bodySmall
-                      ?.copyWith(color: c.textPrimary),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      analysis.summary,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: c.textPrimary,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    ...analysis.conflicts.map(
+                      (item) => Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Text(
+                          '${item.kind}: ${item.explanation}${item.scopeRelation.isNotEmpty ? " [${item.scopeRelation}]" : ""}',
+                          textAlign: TextAlign.start,
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(color: c.textSecondary),
+                        ),
+                      ),
+                    ),
+                    if (!hasBlocking && hasAdvisory)
+                      Text(
+                        'Advisory similarity alone is never treated as proof of contradiction.',
+                        style: Theme.of(context).textTheme.labelSmall
+                            ?.copyWith(color: c.accentLight),
+                      ),
+                  ],
                 ),
               ),
             ],
@@ -724,7 +752,7 @@ class _AddWorldRuleDialogState extends State<_AddWorldRuleDialog> {
           onPressed: () => Navigator.of(context).pop(),
           child: const Text('Cancel'),
         ),
-        if (conflict == null)
+        if (!hasBlocking)
           LokaraPrimaryButton(
             label: 'Activate Rule',
             onPressed: () {

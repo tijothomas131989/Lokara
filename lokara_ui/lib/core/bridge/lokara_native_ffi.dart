@@ -232,6 +232,10 @@ class LokaraNativeBridge {
           .lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
             'lokara_lookup_rule_dependencies',
           );
+      _analyzeConflicts = _lib!
+          .lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
+            'lokara_analyze_rule_conflicts',
+          );
       _diag = _lib!.lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
         'lokara_run_diagnostics',
       );
@@ -329,6 +333,7 @@ class LokaraNativeBridge {
   _LokaraOneStrDart? _queryLogicRegistry;
   _LokaraNoArgDart? _rebuildLogicIndex;
   _LokaraOneStrDart? _lookupRuleDeps;
+  _LokaraOneStrDart? _analyzeConflicts;
   _LokaraOneStrDart? _diag;
   _LokaraOneStrDart? _saveUiState;
   _LokaraNoArgDart? _loadUiState;
@@ -570,6 +575,17 @@ class LokaraNativeBridge {
     final fn = _lookupRuleDeps;
     if (fn == null) return null;
     final ptr = _allocUtf8(ruleId);
+    try {
+      return _consumeUtf8(fn(ptr));
+    } finally {
+      _freeAlloc(ptr);
+    }
+  }
+
+  String? tryAnalyzeRuleConflicts(String ruleJson) {
+    final fn = _analyzeConflicts;
+    if (fn == null) return null;
+    final ptr = _allocUtf8(ruleJson);
     try {
       return _consumeUtf8(fn(ptr));
     } finally {

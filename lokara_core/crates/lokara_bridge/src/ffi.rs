@@ -966,6 +966,31 @@ pub unsafe extern "C" fn lokara_lookup_rule_dependencies(rule_id: *const c_char)
     }
 }
 
+/// Runs Phase 3.5 structured conflict analysis for an incoming `WorldRule` JSON payload.
+///
+/// # Safety
+/// `rule_json` must be a valid, null-terminated UTF-8 JSON string matching `WorldRule`.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_analyze_rule_conflicts(rule_json: *const c_char) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let raw = read_c_str(rule_json)?;
+        let rule: lokara_domain::logic::WorldRule =
+            serde_json::from_str(&raw).map_err(|e| format!("invalid WorldRule JSON: {e}"))?;
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.analyze_rule_conflicts(&rule))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_analyze_rule_conflicts"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety

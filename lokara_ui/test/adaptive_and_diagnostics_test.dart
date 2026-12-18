@@ -1262,4 +1262,110 @@ void main() {
       expect(find.textContaining('Dependency Graph:'), findsOneWidget);
     },
   );
+
+  test('Phase 3.5 ConflictAnalysisReport distinguishes contradictions from similarity candidates', () {
+    final report = LokaraConflictAnalysisReport.fromRustJson({
+      'incoming_rule_id': 'PHYS-088',
+      'has_blocking_contradiction': false,
+      'has_advisory_candidates': true,
+      'conditional_exceptions': <String>[
+        'Conditional exception allowed on scatter.allow_vegetation: disjoint slope intervals.',
+      ],
+      'conflicts': <Map<String, dynamic>>[
+        {
+          'kind': 'semantic_similarity_candidate',
+          'existing_rule_id': 'PHYS-001',
+          'incoming_rule_id': 'PHYS-088',
+          'explanation': 'Advisory similarity candidate only.',
+          'suggested_resolutions': <String>[
+            'keep_both_with_disjoint_conditions',
+          ],
+          'is_blocking_contradiction': false,
+          'similarity_score': 0.55,
+          'scope_relation': 'incoming_narrower (Scene < CorePhysical)',
+        },
+      ],
+      'summary': 'No blocking contradiction (1 advisory candidate, 1 conditional exception).',
+    });
+    expect(report.loadedFromRustFfi, isTrue);
+    expect(report.hasBlockingContradiction, isFalse);
+    expect(report.hasAdvisoryCandidates, isTrue);
+    expect(report.conditionalExceptions.length, 1);
+    expect(report.conflicts.first.isBlockingContradiction, isFalse);
+
+    final ctrl = LokaraStudioController();
+    addTearDown(ctrl.dispose);
+
+    // Similarity candidate on distinct operation must NOT block activation
+    final adv = ctrl.analyzeRuleConflicts(
+      const LokaraWorldRuleItem(
+        id: 'PHYS-077',
+        heading: 'Standard Terrestrial Gravity Note',
+        category: 'physics',
+        ruleType: 'creative_override',
+        scope: 'scene',
+        opId: 'lighting.sun_elevation',
+        expression: '20.0',
+        explanation: 'Downward terrestrial gravity world axis physics note.',
+      ),
+    );
+    expect(adv.hasBlockingContradiction, isFalse);
+    expect(adv.hasAdvisoryCandidates, isTrue);
+
+    // Structural zero-gravity override blocks activation
+    final blk = ctrl.analyzeRuleConflicts(
+      const LokaraWorldRuleItem(
+        id: 'PHYS-078',
+        heading: 'Zero Gravity',
+        category: 'physics',
+        ruleType: 'creative_override',
+        scope: 'scene',
+        opId: 'physics.set_gravity_y',
+        expression: '0.0',
+        explanation: 'Disables gravity.',
+      ),
+    );
+    expect(blk.hasBlockingContradiction, isTrue);
+    expect(blk.conflicts.first.kind, 'scope_override_blocked');
+  });
+
+  testWidgets(
+    'Phase 3.5 Add Rule popup surfaces structured conflict report and advisory note cleanly',
+    (tester) async {
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      final themeCtrl = LokaraThemeController();
+      addTearDown(themeCtrl.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LokaraThemeFactory.buildThemeData(
+            family: themeCtrl.family,
+            mode: themeCtrl.mode,
+          ),
+          home: Scaffold(
+            body: ListenableBuilder(
+              listenable: ctrl,
+              builder: (context, _) => WorldLogicScreen(controller: ctrl),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final addBtn = find.text('Add & Validate Rule');
+      await tester.ensureVisible(addBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(addBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Add World Logic Rule'), findsOneWidget);
+      expect(
+        find.textContaining('structural contradiction(s)'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('scope_override_blocked:'), findsOneWidget);
+      expect(find.text('Keep Both (Conditional)'), findsOneWidget);
+    },
+  );
 }

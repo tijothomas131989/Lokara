@@ -15,9 +15,9 @@ use lokara_domain::director_contract::{
     CURRENT_DIRECTOR_SCHEMA_VERSION,
 };
 use lokara_domain::logic::{
-    parse_world_logic_markdown, validate_world_logic_markdown, LogicStorageStatus,
-    LogicValidationReport, RegistryIndexStatus, RuleConflict, RuleDependencyLookup, RuleRegistry,
-    RuleRetrievalQuery, RuleRetrievalResult, WorldRule,
+    parse_world_logic_markdown, validate_world_logic_markdown, ConflictAnalysisReport,
+    LogicStorageStatus, LogicValidationReport, RegistryIndexStatus, RuleConflict,
+    RuleDependencyLookup, RuleRegistry, RuleRetrievalQuery, RuleRetrievalResult, WorldRule,
 };
 use lokara_domain::project::{
     validate_project_id, ProjectHealthStatus, ProjectIntegrityReport, ProjectInventoryItem,
@@ -506,6 +506,14 @@ impl<L: LogicRepository> LogicUseCases<L> {
     pub fn check_incoming_rule(&self, incoming: &WorldRule) -> Result<Vec<RuleConflict>, AppError> {
         let reg = self.load_registry()?;
         Ok(reg.detect_conflicts(incoming))
+    }
+
+    pub fn analyze_incoming_rule(
+        &self,
+        incoming: &WorldRule,
+    ) -> Result<ConflictAnalysisReport, AppError> {
+        let reg = self.load_registry()?;
+        Ok(reg.analyze_conflicts(incoming))
     }
 
     pub fn read_active_markdown(&self) -> Result<String, AppError> {

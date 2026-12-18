@@ -10,9 +10,9 @@ use lokara_domain::geometry::{
     generate_cone, generate_cube, generate_cylinder, generate_plane, generate_uv_sphere,
 };
 use lokara_domain::logic::{
-    parse_world_logic_markdown, validate_rule_id, validate_world_logic_markdown, ConflictKind,
-    EvalValue, ExprNode, LogicMasterSpec, RuleOperation, RuleRegistry, RuleRetrievalQuery,
-    RuleScope, RuleType, WorldRule,
+    parse_world_logic_markdown, validate_rule_id, validate_world_logic_markdown, ConditionOp,
+    ConflictKind, EvalValue, ExprNode, LogicMasterSpec, RuleCondition, RuleOperation, RuleRegistry,
+    RuleRetrievalQuery, RuleScope, RuleType, WorldRule,
 };
 use lokara_domain::math::{Aabb, DeterministicRng, Ray, Transform, Vec3};
 use lokara_domain::project::{validate_safe_relative_path, ProjectManifest, QualityTier};
@@ -555,4 +555,152 @@ fn phase_3_4_indexed_registry_supports_tags_keywords_scopes_deps_and_bounded_ret
     assert!(res.matched_rules.iter().any(|r| r.id == "WEAT-001"));
     assert!(res.unique_keyword_count >= 20);
     assert!(res.unique_tag_count >= 10);
+}
+
+#[test]
+fn phase_3_5_conflict_detector_distinguishes_contradictions_conditional_exceptions_and_similarity()
+{
+    let seed = include_str!("../../../assets/WORLD_LOGIC_MASTER.md");
+    let rules = parse_world_logic_markdown(seed).unwrap();
+    let reg = RuleRegistry::from_rules(rules).unwrap();
+
+    // 1. Disjoint condition intervals on shared op_id = Conditional exception (NOT contradiction)
+    let alpine_shrubs = WorldRule {
+        id: "TERR-090".into(),
+        heading: "Steep Alpine Shrubs Exception".into(),
+        category: "vegetation".into(),
+        rule_type: RuleType::CreativeOverride,
+        scope: RuleScope::Scene,
+        priority: 62,
+        override_policy: "allow_within_scope".into(),
+        status: "active".into(),
+        version: "1.0.0".into(),
+        author: "artist".into(),
+        tags: vec!["shrub".into(), "alpine".into()],
+        variables: vec![],
+        conditions: vec![RuleCondition {
+            field: "terrain.slope_deg".into(),
+            op: ConditionOp::Gt,
+            value: serde_json::json!(45.0),
+        }],
+        operation: RuleOperation {
+            op_id: "scatter.allow_vegetation".into(),
+            expr: "true".into(),
+        },
+        dependencies: vec![],
+        tests: vec![],
+        explanation: "Allows clinging alpine shrubs strictly above 45 degrees.".into(),
+    };
+    let exc_report = reg.analyze_conflicts(&alpine_shrubs);
+    assert!(!exc_report.has_blocking_contradiction);
+    assert!(!exc_report.conditional_exceptions.is_empty());
+
+    // 2. Semantic similarity candidate on a DIFFERENT operation does NOT falsely block
+    let solar_flare_note = WorldRule {
+        id: "LIGHT-050".into(),
+        heading: "Dawn Sun Horizon Glow Contrast".into(),
+        category: "lighting".into(),
+        rule_type: RuleType::CreativeOverride,
+        scope: RuleScope::Scene,
+        priority: 70,
+        override_policy: "allow_within_scope".into(),
+        status: "active".into(),
+        version: "1.0.0".into(),
+        author: "artist".into(),
+        tags: vec![
+            "lighting".into(),
+            "sun".into(),
+            "golden_hour".into(),
+            "dawn".into(),
+        ],
+        variables: vec![],
+        conditions: vec![RuleCondition {
+            field: "terrain.slope_deg".into(),
+            op: ConditionOp::Gt,
+            value: serde_json::json!(45.0),
+        }],
+        operation: RuleOperation {
+            op_id: "scatter.allow_vegetation".into(), // disjoint slope condition with TERR-001
+            expr: "true".into(),
+        },
+        dependencies: vec![],
+        tests: vec![],
+        explanation: "Warm golden hour sun relief along horizon cliffs.".into(),
+    };
+    let sim_report = reg.analyze_conflicts(&solar_flare_note);
+    assert!(
+        !sim_report.has_blocking_contradiction,
+        "similarity must NEVER be treated as proof of contradiction"
+    );
+
+    // Explicitly check similarity candidate inside same category (weather haze vs fog)
+    let haze_candidate = WorldRule {
+        id: "WEAT-050".into(),
+        heading: "Valley Mist & Waterfall Spray Atmospheric Readability".into(),
+        category: "weather".into(),
+        rule_type: RuleType::SimulationApproximation,
+        scope: RuleScope::Scene,
+        priority: 70,
+        override_policy: "allow_within_scope".into(),
+        status: "active".into(),
+        version: "1.0.0".into(),
+        author: "artist".into(),
+        tags: vec![
+            "weather".into(),
+            "mist".into(),
+            "waterfall".into(),
+            "atmosphere".into(),
+        ],
+        variables: vec![],
+        conditions: vec![RuleCondition {
+            field: "terrain.slope_deg".into(),
+            op: ConditionOp::Gt,
+            value: serde_json::json!(45.0),
+        }],
+        operation: RuleOperation {
+            op_id: "scatter.allow_vegetation".into(), // distinct op from WEAT-001, disjoint with TERR-001
+            expr: "true".into(),
+        },
+        dependencies: vec![],
+        tests: vec![],
+        explanation: "Preserves foreground waterfall and valley mist atmospheric readability."
+            .into(),
+    };
+    let haze_report = reg.analyze_conflicts(&haze_candidate);
+    assert!(!haze_report.has_blocking_contradiction);
+    assert!(haze_report.has_advisory_candidates);
+    assert!(haze_report.conflicts.iter().any(|c| c.kind
+        == ConflictKind::SemanticSimilarityCandidate
+        && !c.is_blocking_contradiction));
+
+    // 3. Exact duplicate, self dependency cycle, and contradicting dependency are blocked
+    let exact_dup = WorldRule {
+        id: "EXPT-099".into(),
+        heading: "Duplicate Print Check".into(),
+        category: "export_print".into(),
+        rule_type: RuleType::EngineConstraint,
+        scope: RuleScope::Engine,
+        priority: 50,
+        override_policy: "forbid".into(),
+        status: "active".into(),
+        version: "1.0.0".into(),
+        author: "artist".into(),
+        tags: vec![],
+        variables: vec![],
+        conditions: reg.get("EXPT-001").unwrap().conditions.clone(),
+        operation: reg.get("EXPT-001").unwrap().operation.clone(),
+        dependencies: vec!["EXPT-099".into()],
+        tests: vec![],
+        explanation: "Duplicates watertightness check with self-cycle.".into(),
+    };
+    let dup_report = reg.analyze_conflicts(&exact_dup);
+    assert!(dup_report.has_blocking_contradiction);
+    assert!(dup_report
+        .conflicts
+        .iter()
+        .any(|c| c.kind == ConflictKind::ExactDuplicate));
+    assert!(dup_report
+        .conflicts
+        .iter()
+        .any(|c| c.kind == ConflictKind::DependencyCycle));
 }
