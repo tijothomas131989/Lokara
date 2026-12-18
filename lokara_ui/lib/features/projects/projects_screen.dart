@@ -27,49 +27,15 @@ class ProjectsHomeScreen extends StatelessWidget {
     BuildContext context,
     LokaraProjectSummary project,
   ) async {
-    final c = LokaraColors.of(context);
     final s = LokaraStrings.of(context);
-    final textCtrl = TextEditingController(text: project.title);
     final nextTitle = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        backgroundColor: c.elevatedSurfaceMiddle,
-        title: Text(
-          s.renameLabel,
-          textAlign: TextAlign.center,
-          style: Theme.of(ctx).textTheme.titleLarge?.copyWith(color: c.heading),
-        ),
-        content: TextField(
-          controller: textCtrl,
-          autofocus: true,
-          maxLength: 120,
-          decoration: InputDecoration(
-            labelText: 'Project Title',
-            filled: true,
-            fillColor: c.inputBackground,
-            enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(14),
-              borderSide: BorderSide(color: c.inputBorder),
-            ),
-            focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(14),
-              borderSide: BorderSide(color: c.inputFocusedBorder, width: 1.8),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(),
-            child: Text(s.cancelLabel),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(ctx).pop(textCtrl.text.trim()),
-            child: Text(s.renameLabel),
-          ),
-        ],
+      builder: (_) => _RenameProjectDialog(
+        initialTitle: project.title,
+        renameLabel: s.renameLabel,
+        cancelLabel: s.cancelLabel,
       ),
     );
-    textCtrl.dispose();
     if (nextTitle != null && nextTitle.isNotEmpty) {
       controller.renameProject(project.projectId, nextTitle);
     }
@@ -467,6 +433,79 @@ class _MetricPill extends StatelessWidget {
         style: Theme.of(context).textTheme.bodySmall
             ?.copyWith(color: c.heading, fontWeight: FontWeight.w600),
       ),
+    );
+  }
+}
+
+class _RenameProjectDialog extends StatefulWidget {
+  const _RenameProjectDialog({
+    required this.initialTitle,
+    required this.renameLabel,
+    required this.cancelLabel,
+  });
+
+  final String initialTitle;
+  final String renameLabel;
+  final String cancelLabel;
+
+  @override
+  State<_RenameProjectDialog> createState() => _RenameProjectDialogState();
+}
+
+class _RenameProjectDialogState extends State<_RenameProjectDialog> {
+  late final TextEditingController _textCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _textCtrl = TextEditingController(text: widget.initialTitle);
+  }
+
+  @override
+  void dispose() {
+    _textCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = LokaraColors.of(context);
+    return AlertDialog(
+      backgroundColor: c.elevatedSurfaceMiddle,
+      title: Text(
+        widget.renameLabel,
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.titleLarge
+            ?.copyWith(color: c.heading),
+      ),
+      content: TextField(
+        controller: _textCtrl,
+        autofocus: true,
+        maxLength: 120,
+        decoration: InputDecoration(
+          labelText: 'Project Title',
+          filled: true,
+          fillColor: c.inputBackground,
+          enabledBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide(color: c.inputBorder),
+          ),
+          focusedBorder: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(14),
+            borderSide: BorderSide(color: c.inputFocusedBorder, width: 1.8),
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(widget.cancelLabel),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_textCtrl.text.trim()),
+          child: Text(widget.renameLabel),
+        ),
+      ],
     );
   }
 }
