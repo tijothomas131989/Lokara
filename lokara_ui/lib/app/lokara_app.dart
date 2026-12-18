@@ -4,6 +4,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import '../core/bridge/lokara_studio_controller.dart';
 import '../core/design_system/layout/adaptive_scaffold.dart';
 import '../core/design_system/theme/lokara_theme_engine.dart';
+import '../core/l10n/lokara_strings.dart';
 import '../features/create_studio/create_studio_screen.dart';
 import '../features/diagnostics/diagnostics_screen.dart';
 import '../features/projects/projects_screen.dart';
@@ -34,40 +35,40 @@ class _LokaraAppState extends State<LokaraApp> {
     });
   }
 
-  static const _destinations = [
+  List<LokaraNavDestination> _buildDestinations(LokaraStrings s) => [
     LokaraNavDestination(
       id: 'projects',
-      label: 'Projects',
+      label: s.projectsTab,
       icon: Icons.folder_outlined,
       selectedIcon: Icons.folder_rounded,
     ),
     LokaraNavDestination(
       id: 'create',
-      label: 'Create',
+      label: s.createTab,
       icon: Icons.auto_awesome_outlined,
       selectedIcon: Icons.auto_awesome_rounded,
     ),
     LokaraNavDestination(
       id: 'world',
-      label: 'World 3D',
+      label: s.worldTab,
       icon: Icons.public_outlined,
       selectedIcon: Icons.public_rounded,
     ),
     LokaraNavDestination(
       id: 'logic',
-      label: 'Logic',
+      label: s.logicTab,
       icon: Icons.rule_folder_outlined,
       selectedIcon: Icons.rule_folder_rounded,
     ),
     LokaraNavDestination(
       id: 'studio',
-      label: 'Produce',
+      label: s.produceTab,
       icon: Icons.movie_outlined,
       selectedIcon: Icons.movie_rounded,
     ),
     LokaraNavDestination(
       id: 'settings',
-      label: 'Settings',
+      label: s.settingsTab,
       icon: Icons.tune_outlined,
       selectedIcon: Icons.tune_rounded,
     ),
@@ -95,45 +96,53 @@ class _LokaraAppState extends State<LokaraApp> {
           mode: _themeController.mode,
         );
 
+        final s = LokaraStrings(_studioController.locale.languageCode);
+        final destinations = _buildDestinations(s);
+
         return MaterialApp(
           title: 'LOKARA',
           debugShowCheckedModeBanner: false,
           navigatorKey: _navKey,
           theme: theme,
-          supportedLocales: const [Locale('en')],
+          locale: _studioController.locale,
+          supportedLocales: const [Locale('en'), Locale('es')],
           localizationsDelegates: const [
             GlobalMaterialLocalizations.delegate,
             GlobalWidgetsLocalizations.delegate,
             GlobalCupertinoLocalizations.delegate,
           ],
-          home: LokaraAdaptiveScaffold(
-            title: _destinations[_selectedIndex].label,
-            destinations: _destinations,
-            selectedIndex: _selectedIndex,
-            onSelectIndex: (i) => setState(() => _selectedIndex = i),
-            themeController: _themeController,
-            body: switch (_selectedIndex) {
-              0 => ProjectsHomeScreen(
-                controller: _studioController,
-                onOpenEditor: () => setState(() => _selectedIndex = 2),
-                onOpenCreate: () => setState(() => _selectedIndex = 1),
-              ),
-              1 => CreateStudioScreen(
-                controller: _studioController,
-                onCreated: () => setState(() => _selectedIndex = 2),
-              ),
-              2 => WorldEditorScreen(controller: _studioController),
-              3 => WorldLogicScreen(controller: _studioController),
-              4 => StudioProductionScreen(
-                controller: _studioController,
-                onOpenDiagnostics: _openDiagnostics,
-              ),
-              _ => SettingsScreen(
-                themeController: _themeController,
-                studioController: _studioController,
-                onOpenDiagnostics: _openDiagnostics,
-              ),
-            },
+          home: MediaQuery.withClampedTextScaling(
+            minScaleFactor: 0.85,
+            maxScaleFactor: 1.65,
+            child: LokaraAdaptiveScaffold(
+              title: destinations[_selectedIndex].label,
+              destinations: destinations,
+              selectedIndex: _selectedIndex,
+              onSelectIndex: (i) => setState(() => _selectedIndex = i),
+              themeController: _themeController,
+              body: switch (_selectedIndex) {
+                0 => ProjectsHomeScreen(
+                  controller: _studioController,
+                  onOpenEditor: () => setState(() => _selectedIndex = 2),
+                  onOpenCreate: () => setState(() => _selectedIndex = 1),
+                ),
+                1 => CreateStudioScreen(
+                  controller: _studioController,
+                  onCreated: () => setState(() => _selectedIndex = 2),
+                ),
+                2 => WorldEditorScreen(controller: _studioController),
+                3 => WorldLogicScreen(controller: _studioController),
+                4 => StudioProductionScreen(
+                  controller: _studioController,
+                  onOpenDiagnostics: _openDiagnostics,
+                ),
+                _ => SettingsScreen(
+                  themeController: _themeController,
+                  studioController: _studioController,
+                  onOpenDiagnostics: _openDiagnostics,
+                ),
+              },
+            ),
           ),
         );
       },

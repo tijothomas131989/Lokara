@@ -5,6 +5,8 @@ import '../../core/design_system/layout/window_size_class.dart';
 import '../../core/design_system/theme/lokara_color_tokens.dart';
 import '../../core/design_system/widgets/center_aligned_sections.dart';
 import '../../core/design_system/widgets/lokara_cards.dart';
+import '../../core/design_system/widgets/lokara_feedback.dart';
+import '../../core/l10n/lokara_strings.dart';
 
 class ProjectsHomeScreen extends StatelessWidget {
   const ProjectsHomeScreen({
@@ -24,6 +26,7 @@ class ProjectsHomeScreen extends StatelessWidget {
     final metrics = LokaraAdaptiveMetrics.fromContext(context);
     final projects = controller.projects;
     final active = controller.activeProject;
+    final s = LokaraStrings.of(context);
 
     return Center(
       child: ConstrainedBox(
@@ -31,6 +34,16 @@ class ProjectsHomeScreen extends StatelessWidget {
         child: ListView(
           padding: EdgeInsets.all(metrics.horizontalPadding),
           children: [
+            if (controller.lastBridgeError != null) ...[
+              LokaraErrorView(
+                title: s.runtimeErrorTitle,
+                message: controller.lastBridgeError!,
+                retryLabel: s.retryLabel,
+                onRetry: () => controller.initializeRuntime(),
+                onDismiss: controller.dismissBridgeError,
+              ),
+              const SizedBox(height: 16),
+            ],
             // Type C Folio Highlight for Active Project
             LokaraCard(
               type: LokaraCardType.folio,
@@ -43,6 +56,7 @@ class ProjectsHomeScreen extends StatelessWidget {
                       width: 72,
                       height: 72,
                       fit: BoxFit.cover,
+                      semanticLabel: 'Active project emblem',
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -81,7 +95,7 @@ class ProjectsHomeScreen extends StatelessWidget {
                     runSpacing: 10,
                     children: [
                       LokaraPrimaryButton(
-                        label: 'Open 3D World',
+                        label: s.openWorldLabel,
                         icon: Icons.public_rounded,
                         onPressed: onOpenEditor,
                       ),
@@ -96,7 +110,7 @@ class ProjectsHomeScreen extends StatelessWidget {
                         ),
                         onPressed: onOpenCreate,
                         icon: const Icon(Icons.add_circle_outline_rounded),
-                        label: const Text('New Story World'),
+                        label: Text(s.newStoryWorldLabel),
                       ),
                     ],
                   ),
@@ -104,9 +118,9 @@ class ProjectsHomeScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 20),
-            const LokaraSectionHeader(
-              title: 'Persistent Studio Projects',
-              subtitle: 'Offline-first versioned worlds with deterministic seeds and recovery snapshots',
+            LokaraSectionHeader(
+              title: s.persistentProjectsTitle,
+              subtitle: s.persistentProjectsSubtitle,
             ),
             const SizedBox(height: 8),
             if (projects.isEmpty)

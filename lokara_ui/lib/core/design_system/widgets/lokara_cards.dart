@@ -132,18 +132,22 @@ class _LokaraCardState extends State<LokaraCard> {
     );
 
     if (widget.onTap != null) {
-      card = GestureDetector(
-        onTapDown: (_) => setState(() => _pressed = true),
-        onTapCancel: () => setState(() => _pressed = false),
-        onTapUp: (_) {
-          setState(() => _pressed = false);
-          widget.onTap?.call();
-        },
-        child: AnimatedScale(
-          duration: duration,
-          curve: LokaraMotion.curve,
-          scale: _pressed ? 0.98 : 1.0,
-          child: card,
+      card = Semantics(
+        button: true,
+        selected: widget.selected,
+        child: GestureDetector(
+          onTapDown: (_) => setState(() => _pressed = true),
+          onTapCancel: () => setState(() => _pressed = false),
+          onTapUp: (_) {
+            setState(() => _pressed = false);
+            widget.onTap?.call();
+          },
+          child: AnimatedScale(
+            duration: duration,
+            curve: LokaraMotion.curve,
+            scale: _pressed ? 0.98 : 1.0,
+            child: card,
+          ),
         ),
       );
     }
@@ -168,49 +172,54 @@ class LokaraPrimaryButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = LokaraColors.of(context);
-    return Opacity(
-      opacity: onPressed == null ? 0.55 : 1.0,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: onPressed,
-          child: Container(
-            constraints: const BoxConstraints(minHeight: 48, minWidth: 120),
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-            decoration: BoxDecoration(
-              gradient: LokaraGradients.primaryAction(c),
-              borderRadius: BorderRadius.circular(16),
-              border: Border.all(color: c.primaryActionBorder, width: 1),
-              boxShadow: [
-                BoxShadow(
-                  color: c.primaryActionGlow,
-                  blurRadius: 12,
-                  offset: const Offset(0, 4),
-                ),
-              ],
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (icon != null) ...[
-                  Icon(icon, color: c.primaryActionIcon, size: 20),
-                  const SizedBox(width: 8),
+    return Semantics(
+      button: true,
+      enabled: onPressed != null,
+      label: label,
+      child: Opacity(
+        opacity: onPressed == null ? 0.55 : 1.0,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(16),
+            onTap: onPressed,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 48, minWidth: 120),
+              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+              decoration: BoxDecoration(
+                gradient: LokaraGradients.primaryAction(c),
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: c.primaryActionBorder, width: 1),
+                boxShadow: [
+                  BoxShadow(
+                    color: c.primaryActionGlow,
+                    blurRadius: 12,
+                    offset: const Offset(0, 4),
+                  ),
                 ],
-                Flexible(
-                  child: Text(
-                    label,
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                      color: c.primaryActionIcon,
-                      fontWeight: FontWeight.w700,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (icon != null) ...[
+                    Icon(icon, color: c.primaryActionIcon, size: 20),
+                    const SizedBox(width: 8),
+                  ],
+                  Flexible(
+                    child: Text(
+                      label,
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        color: c.primaryActionIcon,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

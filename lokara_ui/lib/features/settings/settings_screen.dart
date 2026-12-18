@@ -515,6 +515,25 @@ class SettingsScreen extends StatelessWidget {
                       themeController.setMode(set.first);
                     },
                   ),
+                  const SizedBox(height: 12),
+                  SegmentedButton<String>(
+                    segments: const [
+                      ButtonSegment(
+                        value: 'en',
+                        icon: Icon(Icons.translate_rounded),
+                        label: Text('English'),
+                      ),
+                      ButtonSegment(
+                        value: 'es',
+                        icon: Icon(Icons.translate_rounded),
+                        label: Text('Español'),
+                      ),
+                    ],
+                    selected: {studioController.locale.languageCode},
+                    onSelectionChanged: (set) {
+                      studioController.setLocale(Locale(set.first));
+                    },
+                  ),
                   const SizedBox(height: 16),
                   GridView.builder(
                     shrinkWrap: true,

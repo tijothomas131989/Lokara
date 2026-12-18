@@ -103,6 +103,7 @@ class LokaraStudioController extends ChangeNotifier {
   LokaraMediaCodecProbeInfo? _codecProbe;
   String? _probeEncodeSummary;
   bool _phase02ProbesRunning = false;
+  Locale _locale = const Locale('en');
   LokaraDiagnosticsReport? _diagnosticsReport;
   String? _lastExportMessage;
 
@@ -117,6 +118,7 @@ class LokaraStudioController extends ChangeNotifier {
   int get deviceTotalRamMb => _deviceTotalRamMb;
   int get deviceAvailRamMb => _deviceAvailRamMb;
   String? get lastBridgeError => _lastBridgeError;
+  Locale get locale => _locale;
   LokaraProductScopeSpec get productSpec => _productSpec;
   LokaraTechInvestigationSpec get techSpec => _techSpec;
   LokaraArchitectureSpec get archSpec => _archSpec;
@@ -289,6 +291,17 @@ class LokaraStudioController extends ChangeNotifier {
 
   void selectProject(String projectId) {
     _activeProjectId = projectId;
+    notifyListeners();
+  }
+
+  void setLocale(Locale next) {
+    if (_locale == next) return;
+    _locale = next;
+    notifyListeners();
+  }
+
+  void dismissBridgeError() {
+    _lastBridgeError = null;
     notifyListeners();
   }
 

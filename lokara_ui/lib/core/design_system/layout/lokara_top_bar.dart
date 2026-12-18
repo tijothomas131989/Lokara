@@ -63,14 +63,17 @@ class LokaraTopBar extends StatelessWidget implements PreferredSizeWidget {
               ),
               Expanded(
                 child: Center(
-                  child: Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                      color: c.heading,
-                      fontWeight: FontWeight.w700,
+                  child: Semantics(
+                    header: true,
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        color: c.heading,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                 ),

@@ -4,6 +4,7 @@ import 'package:lokara_ui/app/lokara_app.dart';
 import 'package:lokara_ui/core/bridge/lokara_models.dart';
 import 'package:lokara_ui/core/bridge/lokara_studio_controller.dart';
 import 'package:lokara_ui/core/design_system/theme/lokara_theme_engine.dart';
+import 'package:lokara_ui/core/design_system/widgets/lokara_feedback.dart';
 import 'package:lokara_ui/features/diagnostics/diagnostics_screen.dart';
 import 'package:lokara_ui/features/settings/settings_screen.dart';
 
@@ -348,4 +349,74 @@ void main() {
     expect(conflict, isNotNull);
     expect(conflict, contains('Scope conflict'));
   });
+
+  testWidgets(
+    'Reusable feedback views, scalable text & Spanish localization work cleanly',
+    (tester) async {
+      bool cancelled = false;
+      bool retried = false;
+      final themeCtrl = LokaraThemeController();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LokaraThemeFactory.buildThemeData(
+            family: themeCtrl.family,
+            mode: themeCtrl.mode,
+          ),
+          home: MediaQuery(
+            data: const MediaQueryData(textScaler: TextScaler.linear(1.55)),
+            child: Scaffold(
+              body: SingleChildScrollView(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    LokaraProgressView(
+                      title: 'Generating Terrain',
+                      progress: 0.65,
+                      onCancel: () => cancelled = true,
+                    ),
+                    const SizedBox(height: 12),
+                    LokaraErrorView(
+                      title: 'Bridge Error',
+                      message: 'Manifest corrupted',
+                      onRetry: () => retried = true,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.text('Generating Terrain (65%)'), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.tap(find.text('Retry'));
+      expect(cancelled, isTrue);
+      expect(retried, isTrue);
+
+      // Verify live English -> Spanish localization switch in LokaraApp
+      await tester.pumpWidget(const LokaraApp());
+      await tester.pumpAndSettle();
+      expect(find.text('Projects'), findsWidgets);
+
+      await tester.tap(find.text('Settings'));
+      await tester.pumpAndSettle();
+
+      final esBtn = find.text('Español');
+      await tester.scrollUntilVisible(
+        esBtn,
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(esBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(esBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Proyectos'), findsWidgets);
+    },
+  );
 }

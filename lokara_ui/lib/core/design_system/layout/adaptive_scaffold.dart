@@ -171,51 +171,56 @@ class _LokaraBottomNav extends StatelessWidget {
               final d = destinations[i];
               final selected = i == selectedIndex;
               return Expanded(
-                child: InkWell(
-                  onTap: () => onSelectIndex(i),
-                  child: Container(
-                    constraints: const BoxConstraints(minHeight: 48),
-                    margin: const EdgeInsets.symmetric(
-                      horizontal: 4,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: selected
-                          ? c.navigationSelected
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(14),
-                      border: selected
-                          ? Border.all(color: c.cardSelectedBorder, width: 1)
-                          : null,
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          selected ? d.selectedIcon : d.icon,
-                          size: 22,
-                          color: selected ? c.iconSelected : c.navigationIcon,
-                        ),
-                        if (!hideLabels) ...[
-                          const SizedBox(height: 2),
-                          Text(
-                            d.label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                            style: Theme.of(context).textTheme.bodySmall
-                                ?.copyWith(
-                                  fontSize: 11,
-                                  fontWeight: selected
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                                  color: selected
-                                      ? c.iconSelected
-                                      : c.navigationText,
-                                ),
+                child: Semantics(
+                  button: true,
+                  selected: selected,
+                  label: d.label,
+                  child: InkWell(
+                    onTap: () => onSelectIndex(i),
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 48),
+                      margin: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: selected
+                            ? c.navigationSelected
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(14),
+                        border: selected
+                            ? Border.all(color: c.cardSelectedBorder, width: 1)
+                            : null,
+                      ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            selected ? d.selectedIcon : d.icon,
+                            size: 22,
+                            color: selected ? c.iconSelected : c.navigationIcon,
                           ),
+                          if (!hideLabels) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              d.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(
+                                    fontSize: 11,
+                                    fontWeight: selected
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    color: selected
+                                        ? c.iconSelected
+                                        : c.navigationText,
+                                  ),
+                            ),
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 ),
@@ -335,6 +340,7 @@ class _LokaraDrawerPane extends StatelessWidget {
                     width: 64,
                     height: 64,
                     fit: BoxFit.cover,
+                    semanticLabel: 'LOKARA Studio emblem',
                   ),
                 ),
                 const SizedBox(height: 8),

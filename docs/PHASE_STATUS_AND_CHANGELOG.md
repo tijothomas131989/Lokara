@@ -16,8 +16,8 @@
 | Sub-Phase | Scope | Status | Verification Evidence |
 | :--- | :--- | :--- | :--- |
 | **1.1** | Repository Foundation (8 sub-items: repo layout, README/CONTRIBUTING, Apache-2.0 LICENSE + SPDX notices, `.gitignore`, `rustfmt`/`.editorconfig`/`analysis_options`, Debug & Release build guide, CI gates, Versioning Convention & `lokara_get_build_info` FFI) | **`DONE`** | [11_repository_foundation.md](phase_1/11_repository_foundation.md), [LICENSE](../LICENSE), `lokara_domain::versioning`, `lokara_get_build_info` FFI + Settings Build Identity badge |
-| **1.2** | Flutter Application Shell (12 sub-items: metadata, launcher pipeline, 20-theme engine, responsive chrome, reusable dialogs/progress/error views, accessibility & l10n) | `NEXT` | Next incremental step after user reviews `1.1` |
-| **1.3** | Rust Integration & Error/Progress/Cancellation Bridge (10 sub-items) | `PENDING` | Queued after `1.2` |
+| **1.2** | Flutter Application Shell (12 sub-items: metadata, launcher pipeline, 20-theme engine, responsive chrome, reusable dialogs/progress/error views, accessibility semantics + clamped text scaling, & live `en`/`es` l10n) | **`DONE`** | [12_flutter_application.md](phase_1/12_flutter_application.md), `lokara_feedback.dart` (`LokaraConfirmDialog`, `LokaraProgressView`, `LokaraErrorView`), `LokaraStrings` l10n switcher, widget tests |
+| **1.3** | Rust Integration & Error/Progress/Cancellation Bridge (10 sub-items) | `NEXT` | Next incremental step after user reviews `1.2` |
 | **1.4** | App Lifecycle, Pause/Resume & Low-Memory State Persistence (6 sub-items) | `PENDING` | Queued after `1.3` |
 
 ## Honest Status of Later Master Plan Phases
