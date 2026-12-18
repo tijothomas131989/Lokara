@@ -9,7 +9,13 @@ import '../../core/design_system/widgets/lokara_cards.dart';
 import '../../core/design_system/widgets/lokara_feedback.dart';
 import '../../core/l10n/lokara_strings.dart';
 
-enum _ProjectMenuAction { rename, duplicate, toggleArchive, delete }
+enum _ProjectMenuAction {
+  inspectStructure,
+  rename,
+  duplicate,
+  toggleArchive,
+  delete,
+}
 
 class ProjectsHomeScreen extends StatelessWidget {
   const ProjectsHomeScreen({
@@ -60,12 +66,31 @@ class ProjectsHomeScreen extends StatelessWidget {
     }
   }
 
+  void _openStructureInspectorSheet(
+    BuildContext context,
+    LokaraProjectSummary project,
+  ) {
+    final c = LokaraColors.of(context);
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: c.elevatedSurfaceMiddle,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (_) =>
+          _ProjectStructureSheet(controller: controller, project: project),
+    );
+  }
+
   Future<void> _handleMenuAction(
     BuildContext context,
     LokaraProjectSummary project,
     _ProjectMenuAction action,
   ) async {
     switch (action) {
+      case _ProjectMenuAction.inspectStructure:
+        _openStructureInspectorSheet(context, project);
       case _ProjectMenuAction.rename:
         await _showRenameDialog(context, project);
       case _ProjectMenuAction.duplicate:
@@ -184,6 +209,20 @@ class ProjectsHomeScreen extends StatelessWidget {
                           onPressed: onOpenCreate,
                           icon: const Icon(Icons.add_circle_outline_rounded),
                           label: Text(s.newStoryWorldLabel),
+                        ),
+                        OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(140, 48),
+                            foregroundColor: c.textPrimary,
+                            side: BorderSide(color: c.cardBorder),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(16),
+                            ),
+                          ),
+                          onPressed: () =>
+                              _openStructureInspectorSheet(context, active),
+                          icon: const Icon(Icons.folder_copy_outlined),
+                          label: const Text('Structure & Cache'),
                         ),
                       ],
                     ),
@@ -336,6 +375,10 @@ class ProjectsHomeScreen extends StatelessWidget {
                                 onSelected: (action) =>
                                     _handleMenuAction(context, p, action),
                                 itemBuilder: (_) => [
+                                  const PopupMenuItem(
+                                    value: _ProjectMenuAction.inspectStructure,
+                                    child: Text('Structure & Cache'),
+                                  ),
                                   PopupMenuItem(
                                     value: _ProjectMenuAction.rename,
                                     child: Text(s.renameLabel),
@@ -506,6 +549,217 @@ class _RenameProjectDialogState extends State<_RenameProjectDialog> {
           child: Text(widget.renameLabel),
         ),
       ],
+    );
+  }
+}
+
+class _ProjectStructureSheet extends StatefulWidget {
+  const _ProjectStructureSheet({
+    required this.controller,
+    required this.project,
+  });
+
+  final LokaraStudioController controller;
+  final LokaraProjectSummary project;
+
+  @override
+  State<_ProjectStructureSheet> createState() => _ProjectStructureSheetState();
+}
+
+class _ProjectStructureSheetState extends State<_ProjectStructureSheet> {
+  late LokaraProjectStructureSnapshot _snap;
+  String? _statusMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _snap = widget.controller.inspectProjectStructure(widget.project.projectId);
+  }
+
+  void _clearCache() {
+    final next = widget.controller.clearProjectGeneratedCache(
+      widget.project.projectId,
+    );
+    setState(() {
+      _snap = next;
+      _statusMessage =
+          'Regenerable cache cleared safely. All Source Data preserved (${formatBytesReadable(next.storage.sourceBytes)}).';
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = LokaraColors.of(context);
+    final st = _snap.storage;
+    return DraggableScrollableSheet(
+      expand: false,
+      initialChildSize: 0.85,
+      maxChildSize: 0.95,
+      minChildSize: 0.5,
+      builder: (_, scrollCtrl) {
+        return ListView(
+          controller: scrollCtrl,
+          padding: const EdgeInsets.all(20),
+          children: [
+            Text(
+              'Phase 2.2 — Structure & Storage (${widget.project.title})',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.titleLarge
+                  ?.copyWith(color: c.heading),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              _snap.loadedFromRustFfi
+                  ? 'Inspected live on disk via lokara_inspect_project_structure FFI'
+                  : 'Host preview mode (attach Android runtime for on-disk FFI layout)',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: _snap.loadedFromRustFfi ? c.success : c.warning,
+              ),
+            ),
+            const SizedBox(height: 14),
+            LokaraCard(
+              type: LokaraCardType.blueprint,
+              child: Column(
+                children: [
+                  Text(
+                    'Manifest Schema v${_snap.schemaVersion} • Rev v${_snap.revision} • Seed ${_snap.deterministicSeed}',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.titleSmall
+                        ?.copyWith(color: c.heading),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Engine v${_snap.engineVersion} • Generator v${_snap.generatorVersion}\n'
+                    'Stable Object IDs: ${_snap.stableObjectIdCount} (${_snap.uniqueObjectIdsVerified ? "All Unique & Valid" : "Needs Check"})',
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: c.textSecondary),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            LokaraCard(
+              type: LokaraCardType.highlight,
+              child: Column(
+                children: [
+                  const LokaraSectionHeader(
+                    title: 'Cache vs Source Data Classification',
+                    subtitle: 'Clearing generated/ cache reclaims storage without ever touching story, world, or logic source files',
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      _MetricPill(
+                        label: 'Source Data',
+                        value: formatBytesReadable(st.sourceBytes),
+                      ),
+                      _MetricPill(
+                        label: 'Generated Cache',
+                        value: formatBytesReadable(st.cacheBytes),
+                      ),
+                      _MetricPill(
+                        label: 'Exports',
+                        value: formatBytesReadable(st.exportsBytes),
+                      ),
+                      _MetricPill(
+                        label: 'Snapshots (.bak)',
+                        value: formatBytesReadable(st.historyBytes),
+                      ),
+                    ],
+                  ),
+                  if (_statusMessage != null) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      _statusMessage!,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: c.success,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  LokaraPrimaryButton(
+                    label: 'Clear Generated Cache',
+                    icon: Icons.cleaning_services_rounded,
+                    onPressed: _clearCache,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            LokaraCard(
+              child: Column(
+                children: [
+                  const LokaraSectionHeader(
+                    title: 'Migration Policy Contract',
+                    subtitle: 'Protects newer schemas from silent corruption and repairs legacy folders safely',
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Supported schemas: v${_snap.migrationPolicy.minSupportedSchema}..=v${_snap.migrationPolicy.maxSupportedSchema} • Snapshot before migrate: ${_snap.migrationPolicy.snapshotBeforeMigration ? "Required" : "No"}\n'
+                    '• ${_snap.migrationPolicy.forwardIncompatibleAction}\n'
+                    '• ${_snap.migrationPolicy.additiveRepairRule}',
+                    textAlign: TextAlign.start,
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: c.textSecondary, height: 1.4),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+            LokaraCard(
+              child: Column(
+                children: [
+                  LokaraSectionHeader(
+                    title:
+                        'Versioned Folder Layout (${_snap.entries.length} paths)',
+                    subtitle:
+                        'All asset paths are strictly relative to project root',
+                  ),
+                  const SizedBox(height: 8),
+                  for (final entry in _snap.entries)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 3),
+                      child: Row(
+                        children: [
+                          Icon(
+                            entry.isDir
+                                ? Icons.folder_rounded
+                                : Icons.description_outlined,
+                            size: 18,
+                            color: entry.exists ? c.accent : c.textMuted,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              entry.relativePath,
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(color: c.textPrimary),
+                            ),
+                          ),
+                          Text(
+                            '${entry.classification.label} • ${entry.exists ? formatBytesReadable(entry.sizeBytes) : "STAGED"}',
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: entry.exists ? c.success : c.warning,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                          ),
+                        ],
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

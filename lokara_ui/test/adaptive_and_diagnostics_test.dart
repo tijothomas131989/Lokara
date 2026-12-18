@@ -685,4 +685,113 @@ void main() {
       expect(find.text('Renamed Valley'), findsNothing);
     },
   );
+
+  test('Phase 2.2 ProjectStructureSnapshot parses Rust layout, classification & migration policy', () {
+    final snap = LokaraProjectStructureSnapshot.fromRustJson({
+      'project_id': 'mountain_valley_01',
+      'schema_version': 1,
+      'revision': 2,
+      'deterministic_seed': 98765,
+      'generator_version': '1.0.0',
+      'engine_version': '0.1.0',
+      'stable_object_id_count': 11,
+      'unique_object_ids_verified': true,
+      'storage': {
+        'source_bytes': 4096,
+        'cache_bytes': 512,
+        'exports_bytes': 0,
+        'history_bytes': 1024,
+        'total_bytes': 5632,
+      },
+      'migration_policy': {
+        'min_supported_schema': 1,
+        'max_supported_schema': 1,
+        'forward_incompatible_action': 'Refuse newer schemas',
+        'additive_repair_rule': 'Non-destructive scaffold',
+        'snapshot_before_migration': true,
+      },
+      'entries': [
+        {
+          'relative_path': 'story/brief.json',
+          'is_dir': false,
+          'classification': 'source_data',
+          'exists': true,
+          'size_bytes': 512,
+        },
+        {
+          'relative_path': 'generated/',
+          'is_dir': true,
+          'classification': 'regenerable_cache',
+          'exists': true,
+          'size_bytes': 512,
+        },
+      ],
+    });
+    expect(snap.loadedFromRustFfi, isTrue);
+    expect(snap.uniqueObjectIdsVerified, isTrue);
+    expect(snap.storage.sourceBytes, 4096);
+    expect(snap.storage.cacheBytes, 512);
+    expect(
+      snap.entries.last.classification,
+      LokaraDataClassification.regenerableCache,
+    );
+  });
+
+  testWidgets(
+    'Phase 2.2 Structure & Cache modal inspects layout and clears generated cache safely',
+    (tester) async {
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      final themeCtrl = LokaraThemeController();
+      addTearDown(themeCtrl.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LokaraThemeFactory.buildThemeData(
+            family: themeCtrl.family,
+            mode: themeCtrl.mode,
+          ),
+          home: Scaffold(
+            body: ListenableBuilder(
+              listenable: ctrl,
+              builder: (context, _) => ProjectsHomeScreen(
+                controller: ctrl,
+                onOpenEditor: () {},
+                onOpenCreate: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final structBtn = find.text('Structure & Cache');
+      await tester.scrollUntilVisible(
+        structBtn,
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.ensureVisible(structBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(structBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Cache vs Source Data Classification'), findsOneWidget);
+      expect(find.text('Generated Cache: 512 B'), findsOneWidget);
+
+      final clearBtn = find.text('Clear Generated Cache');
+      await tester.scrollUntilVisible(
+        clearBtn,
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.ensureVisible(clearBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(clearBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('Generated Cache: 0 B'), findsOneWidget);
+      expect(find.textContaining('All Source Data preserved'), findsOneWidget);
+    },
+  );
 }

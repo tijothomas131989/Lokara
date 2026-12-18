@@ -230,6 +230,14 @@ class LokaraNativeBridge {
           .lookupFunction<_LokaraTwoStrNative, _LokaraTwoStrDart>(
             'lokara_recover_project',
           );
+      _inspectStructure = _lib!
+          .lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
+            'lokara_inspect_project_structure',
+          );
+      _clearCache = _lib!
+          .lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
+            'lokara_clear_project_cache',
+          );
       _free = _lib!.lookupFunction<_LokaraFreeNative, _LokaraFreeDart>(
         'lokara_free_string',
       );
@@ -266,6 +274,8 @@ class LokaraNativeBridge {
   _LokaraArchiveProjDart? _archiveProject;
   _LokaraOneStrDart? _deleteProject;
   _LokaraTwoStrDart? _recoverProject;
+  _LokaraOneStrDart? _inspectStructure;
+  _LokaraOneStrDart? _clearCache;
   _LokaraFreeDart? _free;
 
   bool get isNativeLoaded => _lib != null;
@@ -563,6 +573,28 @@ class LokaraNativeBridge {
 
   String? tryRecoverProject(String projectId, String timestampUtc) =>
       _callTwoStr(_recoverProject, projectId, timestampUtc);
+
+  String? tryInspectProjectStructure(String projectId) {
+    final fn = _inspectStructure;
+    if (fn == null) return null;
+    final p1 = _allocUtf8(projectId);
+    try {
+      return _consumeUtf8(fn(p1));
+    } finally {
+      _freeAlloc(p1);
+    }
+  }
+
+  String? tryClearProjectCache(String projectId) {
+    final fn = _clearCache;
+    if (fn == null) return null;
+    final p1 = _allocUtf8(projectId);
+    try {
+      return _consumeUtf8(fn(p1));
+    } finally {
+      _freeAlloc(p1);
+    }
+  }
 
   String? _callTwoStr(_LokaraTwoStrDart? fn, String a, String b) {
     if (fn == null) return null;

@@ -25,12 +25,13 @@
 | Sub-Phase | Scope | Status | Verification Evidence |
 | :--- | :--- | :--- | :--- |
 | **2.1** | Project Lifecycle, Health Detection & Recovery (10 sub-items: create, open, rename, duplicate, archive, confirmed delete, last-opened time, storage usage, unsupported version detection, backup & seed recovery flow) | **`DONE`** | [21_project_lifecycle.md](phase_2/21_project_lifecycle.md), `lokara_domain::project::ProjectInventoryItem`, `FileProjectRepository` health/size/recovery, 8 new `lokara_*` project FFI APIs & upgraded `ProjectsHomeScreen` |
-| **2.2** | Project Structure & Schema Contracts (`project.json`, `story/`, `world/`, `characters/`, `animation/`, `camera/`, `materials/`, `references/`, `generated/`, `exports/`, `history/`, stable object IDs, relative asset paths & migration policy) | `NEXT` | Next incremental step after user reviews `2.1` |
+| **2.2** | Project Structure & Schema Contracts (`project.json`, `story/`, `world/`, `characters/`, `animation/`, `camera/`, `materials/`, `references/`, `generated/`, `exports/`, `history/`, stable object IDs, relative asset paths, cache vs source separation & migration policy) | **`DONE`** | [22_project_structure.md](phase_2/22_project_structure.md), `lokara_domain::project::structure`, non-destructive scaffolding + `lokara_inspect_project_structure` / `lokara_clear_project_cache` FFI & Structure Inspector sheet |
+| **2.3** | Storage Reliability & Integrity Auditing (atomic replacement validation, checksum verification, `.bak` rotation, crash-safe writes & corruption resilience) | `NEXT` | Next incremental step after user reviews `2.2` |
 
 ## Honest Status of Later Master Plan Phases
 
 | Gate / Scope | Honest Current State | Notes |
 | :--- | :--- | :--- |
-| **Core Rust Libraries (`lokara_domain`, `lokara_engine`, `lokara_app`, `lokara_adapters`)** | `BACKEND_ONLY` (Specs, Lifecycle & Project Lifecycle `DONE`) | Verified by `24` Rust tests and `cargo clippy`; Phase 2.2+ directory structure, model manager, world generators, agent runner & video renderer still need phase-by-phase wiring |
+| **Core Rust Libraries (`lokara_domain`, `lokara_engine`, `lokara_app`, `lokara_adapters`)** | `BACKEND_ONLY` (Specs, Lifecycle, Project Lifecycle & Structure `DONE`) | Verified by `25` Rust tests and `cargo clippy`; Phase 2.3+ reliability audit, model manager, world generators, agent runner & video renderer still need phase-by-phase wiring |
 | **Flutter UI & 20-Theme Adaptive Design System** | `CONNECTED` (`0.1`–`2.1` FFI) + `UI_STAGED` (Workflow) | Project lifecycle (`create`/`open`/`rename`/`duplicate`/`archive`/`delete`/`recover`/storage usage/version detection), diagnostics, theme engine, l10n & lifecycle FFI connected end-to-end |
 | **GitHub Actions CI & Android APK Build** | `PASSING` | Compiles `liblokara_bridge.so` (`arm64-v8a`, `x86_64`) via `cargo-ndk` and packages debug-signed release APKs |

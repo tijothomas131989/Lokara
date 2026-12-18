@@ -16,8 +16,11 @@ use lokara_domain::geometry::{MeshBuffer, PrintValidationReport};
 use lokara_domain::lifecycle::UiSessionState;
 use lokara_domain::logic::parse_world_logic_markdown;
 use lokara_domain::project::{
-    validate_project_id, ProjectDomainError, ProjectHealthStatus, ProjectInventoryItem,
-    ProjectManifest, CURRENT_PROJECT_SCHEMA_VERSION,
+    validate_project_id, verify_unique_object_ids, CameraShotsFile, CameraTimelineFile,
+    DataClassification, ProjectDomainError, ProjectHealthStatus, ProjectInventoryItem,
+    ProjectManifest, ProjectMigrationPolicy, ProjectPathEntry, ProjectStorageBreakdown,
+    ProjectStructureSnapshot, StoryBriefFile, StoryPlanFile, WorldMetadataFile,
+    CURRENT_PROJECT_SCHEMA_VERSION, PROJECT_STANDARD_DIRS, PROJECT_STANDARD_FILES,
 };
 use lokara_engine::{generate_vertical_slice_scene, SceneGraph};
 use serde::{Deserialize, Serialize};
@@ -410,6 +413,161 @@ impl ProjectRepository for FileProjectRepository {
             diagnostic_message: None,
             manifest: Some(manifest),
         })
+    }
+
+    fn scaffold_project_structure(
+        &self,
+        manifest: &ProjectManifest,
+        story_brief: &str,
+    ) -> Result<ProjectStructureSnapshot, AppError> {
+        let dir = self.project_dir(&manifest.project_id)?;
+        for rel in PROJECT_STANDARD_DIRS {
+            fs::create_dir_all(dir.join(rel)).map_err(|e| AppError::Project(e.to_string()))?;
+        }
+        Self::seed_json_if_missing(
+            &dir,
+            "story/brief.json",
+            &StoryBriefFile::from_manifest(manifest, story_brief),
+        )?;
+        Self::seed_json_if_missing(
+            &dir,
+            "story/story_plan.json",
+            &StoryPlanFile::from_manifest(manifest),
+        )?;
+        Self::seed_json_if_missing(
+            &dir,
+            "world/world.json",
+            &WorldMetadataFile::from_manifest(manifest),
+        )?;
+        Self::seed_json_if_missing(
+            &dir,
+            "camera/shots.json",
+            &CameraShotsFile::default_for_project(&manifest.project_id),
+        )?;
+        Self::seed_json_if_missing(
+            &dir,
+            "camera/timeline.json",
+            &CameraTimelineFile::default_for_project(&manifest.project_id),
+        )?;
+        self.inspect_project_structure(&manifest.project_id)
+    }
+
+    fn inspect_project_structure(
+        &self,
+        project_id: &str,
+    ) -> Result<ProjectStructureSnapshot, AppError> {
+        let dir = self.project_dir(project_id)?;
+        let manifest = self.load_manifest(project_id)?;
+        let scene = self.load_scene(project_id).ok();
+        let (stable_object_id_count, unique_object_ids_verified) = match scene.as_ref() {
+            Some(s) => match verify_unique_object_ids(s.nodes.iter().map(|n| n.object_id.as_str()))
+            {
+                Ok(n) => (n, true),
+                Err(_) => (s.nodes.len(), false),
+            },
+            None => (0, false),
+        };
+
+        let cache_bytes = Self::dir_size_recursive(&dir.join("generated"));
+        let exports_bytes = Self::dir_size_recursive(&dir.join("exports"));
+        let history_bytes = Self::dir_size_recursive(&dir.join("history"));
+        let total_bytes = Self::dir_size_recursive(&dir);
+        let source_bytes = total_bytes.saturating_sub(cache_bytes + exports_bytes + history_bytes);
+
+        let mut entries =
+            Vec::with_capacity(PROJECT_STANDARD_DIRS.len() + PROJECT_STANDARD_FILES.len());
+        for rel in PROJECT_STANDARD_FILES {
+            let full = dir.join(rel);
+            let exists = full.is_file();
+            let size_bytes = if exists {
+                fs::metadata(&full).map(|m| m.len()).unwrap_or(0)
+            } else {
+                0
+            };
+            entries.push(ProjectPathEntry {
+                relative_path: rel.to_string(),
+                is_dir: false,
+                classification: DataClassification::for_relative_path(rel),
+                exists,
+                size_bytes,
+            });
+        }
+        for rel in PROJECT_STANDARD_DIRS {
+            let full = dir.join(rel);
+            let exists = full.is_dir();
+            let size_bytes = if exists {
+                Self::dir_size_recursive(&full)
+            } else {
+                0
+            };
+            entries.push(ProjectPathEntry {
+                relative_path: format!("{rel}/"),
+                is_dir: true,
+                classification: DataClassification::for_relative_path(rel),
+                exists,
+                size_bytes,
+            });
+        }
+
+        Ok(ProjectStructureSnapshot {
+            project_id: manifest.project_id,
+            schema_version: manifest.schema_version,
+            revision: manifest.revision,
+            deterministic_seed: manifest.deterministic_seed,
+            generator_version: manifest.generator_version,
+            engine_version: manifest.engine_version,
+            stable_object_id_count,
+            unique_object_ids_verified,
+            storage: ProjectStorageBreakdown {
+                source_bytes,
+                cache_bytes,
+                exports_bytes,
+                history_bytes,
+                total_bytes,
+            },
+            migration_policy: ProjectMigrationPolicy::v1(),
+            entries,
+        })
+    }
+
+    fn clear_generated_cache(
+        &self,
+        project_id: &str,
+    ) -> Result<ProjectStructureSnapshot, AppError> {
+        let dir = self.project_dir(project_id)?;
+        let cache_dir = dir.join("generated");
+        if cache_dir.exists() {
+            for item in fs::read_dir(&cache_dir)
+                .map_err(|e| AppError::Project(e.to_string()))?
+                .flatten()
+            {
+                let p = item.path();
+                if p.is_dir() {
+                    fs::remove_dir_all(&p).map_err(|e| AppError::Project(e.to_string()))?;
+                } else {
+                    fs::remove_file(&p).map_err(|e| AppError::Project(e.to_string()))?;
+                }
+            }
+        }
+        fs::create_dir_all(&cache_dir).map_err(|e| AppError::Project(e.to_string()))?;
+        self.inspect_project_structure(project_id)
+    }
+}
+
+impl FileProjectRepository {
+    fn seed_json_if_missing<T: Serialize>(
+        project_dir: &Path,
+        rel_path: &str,
+        value: &T,
+    ) -> Result<(), AppError> {
+        let full = project_dir.join(rel_path);
+        if full.exists() {
+            return Ok(());
+        }
+        let bytes =
+            serde_json::to_vec_pretty(value).map_err(|e| AppError::Project(e.to_string()))?;
+        atomic_write_with_snapshot(&full, None, &bytes)?;
+        Ok(())
     }
 }
 

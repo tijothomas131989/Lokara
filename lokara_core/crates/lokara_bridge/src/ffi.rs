@@ -336,6 +336,54 @@ pub unsafe extern "C" fn lokara_recover_project(
     }
 }
 
+/// Inspects Phase 2.2 project folder layout, classification breakdown & schema metadata.
+///
+/// # Safety
+/// `project_id` must be a valid null-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_inspect_project_structure(
+    project_id: *const c_char,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let pid = read_c_str(project_id)?;
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.inspect_project_structure(&pid))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_inspect_project_structure"),
+    }
+}
+
+/// Purges only `generated/` regenerable cache while preserving all Source Data (`2.2.8`).
+///
+/// # Safety
+/// `project_id` must be a valid null-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_clear_project_cache(project_id: *const c_char) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let pid = read_c_str(project_id)?;
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.clear_project_cache(&pid))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_clear_project_cache"),
+    }
+}
+
 /// Plans a story into a validated `ProductionPlan` JSON DTO.
 ///
 /// # Safety

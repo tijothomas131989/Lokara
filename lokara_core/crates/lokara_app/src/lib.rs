@@ -16,7 +16,8 @@ use lokara_domain::director_contract::{
 };
 use lokara_domain::logic::{parse_world_logic_markdown, RuleConflict, RuleRegistry, WorldRule};
 use lokara_domain::project::{
-    validate_project_id, ProjectHealthStatus, ProjectInventoryItem, ProjectManifest, QualityTier,
+    validate_project_id, ProjectHealthStatus, ProjectInventoryItem, ProjectManifest,
+    ProjectStructureSnapshot, QualityTier,
 };
 use lokara_engine::{generate_vertical_slice_scene, SceneGraph};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -108,6 +109,17 @@ pub trait ProjectRepository: Send + Sync {
         project_id: &str,
         timestamp_utc: &str,
     ) -> Result<ProjectInventoryItem, AppError>;
+    fn scaffold_project_structure(
+        &self,
+        manifest: &ProjectManifest,
+        story_brief: &str,
+    ) -> Result<ProjectStructureSnapshot, AppError>;
+    fn inspect_project_structure(
+        &self,
+        project_id: &str,
+    ) -> Result<ProjectStructureSnapshot, AppError>;
+    fn clear_generated_cache(&self, project_id: &str)
+        -> Result<ProjectStructureSnapshot, AppError>;
 }
 
 pub trait LogicRepository: Send + Sync {
@@ -189,6 +201,8 @@ impl<R: ProjectRepository> ProjectUseCases<R> {
         self.repo.save_manifest(&manifest)?;
         let scene = generate_vertical_slice_scene(project_id, seed);
         self.repo.save_scene(&scene)?;
+        self.repo
+            .scaffold_project_structure(&manifest, description)?;
         Ok(manifest)
     }
 
@@ -213,6 +227,9 @@ impl<R: ProjectRepository> ProjectUseCases<R> {
         manifest.mark_opened(timestamp_utc);
         self.repo.save_manifest(&manifest)?;
         let scene = self.repo.load_scene(project_id)?;
+        let _ = self
+            .repo
+            .scaffold_project_structure(&manifest, &manifest.description);
         let storage_bytes = self.repo.compute_storage_bytes(project_id)?;
         Ok((
             ProjectInventoryItem {
@@ -259,6 +276,9 @@ impl<R: ProjectRepository> ProjectUseCases<R> {
         dest_scene.project_id = new_id.to_string();
         self.repo
             .duplicate_project_files(source_id, &dest_manifest, &dest_scene)?;
+        let _ = self
+            .repo
+            .scaffold_project_structure(&dest_manifest, &dest_manifest.description);
         self.inventory_item_for(dest_manifest)
     }
 
@@ -286,6 +306,24 @@ impl<R: ProjectRepository> ProjectUseCases<R> {
     ) -> Result<ProjectInventoryItem, AppError> {
         validate_project_id(project_id).map_err(|e| AppError::Project(e.to_string()))?;
         self.repo.recover_project(project_id, timestamp_utc)
+    }
+
+    pub fn inspect_project_structure(
+        &self,
+        project_id: &str,
+    ) -> Result<ProjectStructureSnapshot, AppError> {
+        validate_project_id(project_id).map_err(|e| AppError::Project(e.to_string()))?;
+        let manifest = self.repo.load_manifest(project_id)?;
+        self.repo
+            .scaffold_project_structure(&manifest, &manifest.description)
+    }
+
+    pub fn clear_generated_cache(
+        &self,
+        project_id: &str,
+    ) -> Result<ProjectStructureSnapshot, AppError> {
+        validate_project_id(project_id).map_err(|e| AppError::Project(e.to_string()))?;
+        self.repo.clear_generated_cache(project_id)
     }
 
     pub fn inspect_inventory(&self) -> Result<Vec<ProjectInventoryItem>, AppError> {

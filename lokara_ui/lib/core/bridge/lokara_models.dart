@@ -1153,3 +1153,252 @@ class LokaraUiSessionState {
     'clean_shutdown': cleanShutdown,
   };
 }
+
+enum LokaraDataClassification {
+  sourceData('SOURCE DATA'),
+  regenerableCache('CACHE'),
+  userExport('EXPORT'),
+  recoverySnapshot('SNAPSHOT');
+
+  const LokaraDataClassification(this.label);
+  final String label;
+
+  static LokaraDataClassification fromWireName(String? raw) {
+    return switch (raw) {
+      'regenerable_cache' => LokaraDataClassification.regenerableCache,
+      'user_export' => LokaraDataClassification.userExport,
+      'recovery_snapshot' => LokaraDataClassification.recoverySnapshot,
+      _ => LokaraDataClassification.sourceData,
+    };
+  }
+}
+
+String formatBytesReadable(int bytes) {
+  if (bytes < 1024) return '$bytes B';
+  if (bytes < 1024 * 1024) {
+    return '${(bytes / 1024).toStringAsFixed(1)} KB';
+  }
+  return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
+}
+
+@immutable
+class LokaraProjectStorageBreakdown {
+  const LokaraProjectStorageBreakdown({
+    required this.sourceBytes,
+    required this.cacheBytes,
+    required this.exportsBytes,
+    required this.historyBytes,
+    required this.totalBytes,
+  });
+
+  final int sourceBytes;
+  final int cacheBytes;
+  final int exportsBytes;
+  final int historyBytes;
+  final int totalBytes;
+
+  factory LokaraProjectStorageBreakdown.fromJson(Map<String, dynamic> json) {
+    return LokaraProjectStorageBreakdown(
+      sourceBytes: (json['source_bytes'] as num?)?.toInt() ?? 0,
+      cacheBytes: (json['cache_bytes'] as num?)?.toInt() ?? 0,
+      exportsBytes: (json['exports_bytes'] as num?)?.toInt() ?? 0,
+      historyBytes: (json['history_bytes'] as num?)?.toInt() ?? 0,
+      totalBytes: (json['total_bytes'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+@immutable
+class LokaraProjectPathEntry {
+  const LokaraProjectPathEntry({
+    required this.relativePath,
+    required this.isDir,
+    required this.classification,
+    required this.exists,
+    required this.sizeBytes,
+  });
+
+  final String relativePath;
+  final bool isDir;
+  final LokaraDataClassification classification;
+  final bool exists;
+  final int sizeBytes;
+
+  factory LokaraProjectPathEntry.fromJson(Map<String, dynamic> json) {
+    return LokaraProjectPathEntry(
+      relativePath: (json['relative_path'] as String?) ?? '',
+      isDir: (json['is_dir'] as bool?) ?? false,
+      classification: LokaraDataClassification.fromWireName(
+        json['classification'] as String?,
+      ),
+      exists: (json['exists'] as bool?) ?? false,
+      sizeBytes: (json['size_bytes'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+@immutable
+class LokaraProjectMigrationPolicy {
+  const LokaraProjectMigrationPolicy({
+    required this.minSupportedSchema,
+    required this.maxSupportedSchema,
+    required this.forwardIncompatibleAction,
+    required this.additiveRepairRule,
+    required this.snapshotBeforeMigration,
+  });
+
+  final int minSupportedSchema;
+  final int maxSupportedSchema;
+  final String forwardIncompatibleAction;
+  final String additiveRepairRule;
+  final bool snapshotBeforeMigration;
+
+  factory LokaraProjectMigrationPolicy.fromJson(Map<String, dynamic> json) {
+    return LokaraProjectMigrationPolicy(
+      minSupportedSchema: (json['min_supported_schema'] as num?)?.toInt() ?? 1,
+      maxSupportedSchema: (json['max_supported_schema'] as num?)?.toInt() ?? 1,
+      forwardIncompatibleAction:
+          (json['forward_incompatible_action'] as String?) ??
+          'Refuse opening newer schemas silently.',
+      additiveRepairRule:
+          (json['additive_repair_rule'] as String?) ??
+          'Auto-create missing Phase 2.2 folders non-destructively.',
+      snapshotBeforeMigration:
+          (json['snapshot_before_migration'] as bool?) ?? true,
+    );
+  }
+}
+
+@immutable
+class LokaraProjectStructureSnapshot {
+  const LokaraProjectStructureSnapshot({
+    required this.projectId,
+    required this.schemaVersion,
+    required this.revision,
+    required this.deterministicSeed,
+    required this.generatorVersion,
+    required this.engineVersion,
+    required this.stableObjectIdCount,
+    required this.uniqueObjectIdsVerified,
+    required this.storage,
+    required this.migrationPolicy,
+    required this.entries,
+    required this.loadedFromRustFfi,
+  });
+
+  final String projectId;
+  final int schemaVersion;
+  final int revision;
+  final int deterministicSeed;
+  final String generatorVersion;
+  final String engineVersion;
+  final int stableObjectIdCount;
+  final bool uniqueObjectIdsVerified;
+  final LokaraProjectStorageBreakdown storage;
+  final LokaraProjectMigrationPolicy migrationPolicy;
+  final List<LokaraProjectPathEntry> entries;
+  final bool loadedFromRustFfi;
+
+  factory LokaraProjectStructureSnapshot.fromRustJson(
+    Map<String, dynamic> json,
+  ) {
+    final storageJson = (json['storage'] as Map<String, dynamic>?) ?? const {};
+    final polJson =
+        (json['migration_policy'] as Map<String, dynamic>?) ?? const {};
+    final rawEntries = (json['entries'] as List<dynamic>?) ?? const [];
+    return LokaraProjectStructureSnapshot(
+      projectId: (json['project_id'] as String?) ?? 'unknown',
+      schemaVersion: (json['schema_version'] as num?)?.toInt() ?? 1,
+      revision: (json['revision'] as num?)?.toInt() ?? 1,
+      deterministicSeed: (json['deterministic_seed'] as num?)?.toInt() ?? 98765,
+      generatorVersion: (json['generator_version'] as String?) ?? '1.0.0',
+      engineVersion: (json['engine_version'] as String?) ?? '0.1.0',
+      stableObjectIdCount:
+          (json['stable_object_id_count'] as num?)?.toInt() ?? 0,
+      uniqueObjectIdsVerified:
+          (json['unique_object_ids_verified'] as bool?) ?? false,
+      storage: LokaraProjectStorageBreakdown.fromJson(storageJson),
+      migrationPolicy: LokaraProjectMigrationPolicy.fromJson(polJson),
+      entries: rawEntries
+          .whereType<Map<String, dynamic>>()
+          .map(LokaraProjectPathEntry.fromJson)
+          .toList(),
+      loadedFromRustFfi: true,
+    );
+  }
+
+  factory LokaraProjectStructureSnapshot.fallbackFor(
+    LokaraProjectSummary project, {
+    bool clearCache = false,
+  }) {
+    final cache = clearCache ? 0 : 512;
+    final src = project.storageBytes > cache
+        ? project.storageBytes - cache
+        : project.storageBytes;
+    const files = [
+      ('project.json', LokaraDataClassification.sourceData),
+      ('story/brief.json', LokaraDataClassification.sourceData),
+      ('story/story_plan.json', LokaraDataClassification.sourceData),
+      ('world/world.json', LokaraDataClassification.sourceData),
+      ('world/scene_graph.json', LokaraDataClassification.sourceData),
+      ('camera/shots.json', LokaraDataClassification.sourceData),
+      ('camera/timeline.json', LokaraDataClassification.sourceData),
+    ];
+    const dirs = [
+      ('story/', LokaraDataClassification.sourceData),
+      ('world/', LokaraDataClassification.sourceData),
+      ('world/regions/', LokaraDataClassification.sourceData),
+      ('characters/', LokaraDataClassification.sourceData),
+      ('animation/', LokaraDataClassification.sourceData),
+      ('camera/', LokaraDataClassification.sourceData),
+      ('materials/', LokaraDataClassification.sourceData),
+      ('references/', LokaraDataClassification.sourceData),
+      ('generated/', LokaraDataClassification.regenerableCache),
+      ('exports/', LokaraDataClassification.userExport),
+      ('history/', LokaraDataClassification.recoverySnapshot),
+    ];
+    return LokaraProjectStructureSnapshot(
+      projectId: project.projectId,
+      schemaVersion: project.detectedSchemaVersion,
+      revision: project.revision,
+      deterministicSeed: project.seed,
+      generatorVersion: '1.0.0',
+      engineVersion: '0.1.0',
+      stableObjectIdCount: project.nodeCount,
+      uniqueObjectIdsVerified: project.nodeCount > 0,
+      storage: LokaraProjectStorageBreakdown(
+        sourceBytes: src,
+        cacheBytes: cache,
+        exportsBytes: 0,
+        historyBytes: 0,
+        totalBytes: src + cache,
+      ),
+      migrationPolicy: const LokaraProjectMigrationPolicy(
+        minSupportedSchema: 1,
+        maxSupportedSchema: 1,
+        forwardIncompatibleAction: 'Refuse opening or silent overwrite when schema_version > max_supported; prompt user update.',
+        additiveRepairRule: 'Auto-create missing Phase 2.2 directories and seed files non-destructively without overwriting edited files.',
+        snapshotBeforeMigration: true,
+      ),
+      entries: [
+        for (final (p, cls) in files)
+          LokaraProjectPathEntry(
+            relativePath: p,
+            isDir: false,
+            classification: cls,
+            exists: true,
+            sizeBytes: 512,
+          ),
+        for (final (p, cls) in dirs)
+          LokaraProjectPathEntry(
+            relativePath: p,
+            isDir: true,
+            classification: cls,
+            exists: true,
+            sizeBytes: p == 'generated/' ? cache : 0,
+          ),
+      ],
+      loadedFromRustFfi: false,
+    );
+  }
+}

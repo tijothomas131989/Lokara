@@ -351,3 +351,44 @@ fn project_manifest_rename_duplicate_archive_and_id_validation_work() {
     assert!(!dup.archived);
     assert_eq!(dup.deterministic_seed, 777);
 }
+
+#[test]
+fn project_structure_contracts_classify_cache_vs_source_and_verify_object_ids() {
+    use lokara_domain::project::{
+        validate_project_relative_asset, verify_unique_object_ids, DataClassification,
+        ProjectMigrationPolicy, RelativeAssetRef,
+    };
+
+    assert_eq!(
+        DataClassification::for_relative_path("story/brief.json"),
+        DataClassification::SourceData
+    );
+    assert_eq!(
+        DataClassification::for_relative_path("generated/chunk_0_0.bin"),
+        DataClassification::RegenerableCache
+    );
+    assert_eq!(
+        DataClassification::for_relative_path("exports/movie.mp4"),
+        DataClassification::UserExport
+    );
+    assert_eq!(
+        DataClassification::for_relative_path("history/project.json.bak"),
+        DataClassification::RecoverySnapshot
+    );
+
+    assert!(RelativeAssetRef::new("../escape.png", None).is_err());
+    let ok_ref = RelativeAssetRef::new("references/deer_ref.png", None).unwrap();
+    assert_eq!(ok_ref.classification, DataClassification::SourceData);
+    assert!(validate_project_relative_asset("proj_a", "world/world.json").is_ok());
+
+    assert_eq!(
+        verify_unique_object_ids(["terrain_01", "traveller_01", "deer-02"]).unwrap(),
+        3
+    );
+    assert!(verify_unique_object_ids(["terrain_01", "terrain_01"]).is_err());
+    assert!(verify_unique_object_ids(["bad/id"]).is_err());
+
+    let policy = ProjectMigrationPolicy::v1();
+    assert!(policy.snapshot_before_migration);
+    assert_eq!(policy.max_supported_schema, 1);
+}

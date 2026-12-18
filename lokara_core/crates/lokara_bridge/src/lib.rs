@@ -24,7 +24,9 @@ use lokara_domain::geometry::generate_cube;
 use lokara_domain::lifecycle::UiSessionState;
 use lokara_domain::logic::{RuleConflict, WorldRule};
 use lokara_domain::product_spec::ProductScopeSpec;
-use lokara_domain::project::{ProjectInventoryItem, ProjectManifest, QualityTier};
+use lokara_domain::project::{
+    ProjectInventoryItem, ProjectManifest, ProjectStructureSnapshot, QualityTier,
+};
 use lokara_domain::tech_investigations::TechInvestigationSpec;
 use lokara_engine::{generate_mountain_valley_terrain, sample_terrain_height, SceneGraph};
 use lokara_renderer::{FilamentRendererAdapter, FilamentViewportState};
@@ -522,6 +524,33 @@ impl LokaraRuntimeFacade {
     pub fn list_projects(&self) -> BridgeResponse<Vec<ProjectInventoryItem>> {
         match self.projects.inspect_inventory() {
             Ok(list) => BridgeResponse::success(list),
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    pub fn inspect_project_structure(
+        &self,
+        project_id: &str,
+    ) -> BridgeResponse<ProjectStructureSnapshot> {
+        match self.projects.inspect_project_structure(project_id) {
+            Ok(snap) => BridgeResponse::success(snap),
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    pub fn clear_project_cache(
+        &self,
+        project_id: &str,
+    ) -> BridgeResponse<ProjectStructureSnapshot> {
+        match self.projects.clear_generated_cache(project_id) {
+            Ok(snap) => {
+                self.logs.record(
+                    "INFO",
+                    "storage",
+                    &format!("Cleared regenerable cache for {project_id}; source data preserved"),
+                );
+                BridgeResponse::success(snap)
+            }
             Err(e) => BridgeResponse::from_app_error(e),
         }
     }

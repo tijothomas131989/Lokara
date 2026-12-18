@@ -882,6 +882,66 @@ class LokaraStudioController extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Inspects Phase 2.2 versioned project folder structure, schema metadata & cache breakdown.
+  LokaraProjectStructureSnapshot inspectProjectStructure(String projectId) {
+    final bridge = LokaraNativeBridge.instance;
+    if (_nativeConnected && bridge.isNativeLoaded) {
+      final decoded = _decodeBridgeResponse(
+        bridge.tryInspectProjectStructure(projectId),
+      );
+      if (decoded != null &&
+          decoded['ok'] == true &&
+          decoded['data'] is Map<String, dynamic>) {
+        return LokaraProjectStructureSnapshot.fromRustJson(
+          decoded['data'] as Map<String, dynamic>,
+        );
+      }
+    }
+    final proj = _projects.firstWhere(
+      (p) => p.projectId == projectId,
+      orElse: () => activeProject,
+    );
+    return LokaraProjectStructureSnapshot.fallbackFor(proj);
+  }
+
+  /// Clears only `generated/` regenerable cache while preserving 100% of Source Data (`2.2.8`).
+  LokaraProjectStructureSnapshot clearProjectGeneratedCache(String projectId) {
+    final bridge = LokaraNativeBridge.instance;
+    if (_nativeConnected && bridge.isNativeLoaded) {
+      final decoded = _decodeBridgeResponse(
+        bridge.tryClearProjectCache(projectId),
+      );
+      if (decoded != null &&
+          decoded['ok'] == true &&
+          decoded['data'] is Map<String, dynamic>) {
+        final snap = LokaraProjectStructureSnapshot.fromRustJson(
+          decoded['data'] as Map<String, dynamic>,
+        );
+        final idx = _projects.indexWhere((p) => p.projectId == projectId);
+        if (idx != -1) {
+          _projects[idx] = _projects[idx].copyWith(
+            storageBytes: snap.storage.totalBytes,
+          );
+        }
+        notifyListeners();
+        return snap;
+      }
+    }
+    final idx = _projects.indexWhere((p) => p.projectId == projectId);
+    final proj = idx != -1 ? _projects[idx] : activeProject;
+    final snap = LokaraProjectStructureSnapshot.fallbackFor(
+      proj,
+      clearCache: true,
+    );
+    if (idx != -1) {
+      _projects[idx] = _projects[idx].copyWith(
+        storageBytes: snap.storage.totalBytes,
+      );
+      notifyListeners();
+    }
+    return snap;
+  }
+
   /// Generates a seeded 3D terrain + cube probe mesh directly from Rust via FFI.
   LokaraProbeMeshData? fetchProbeMesh(int seed) {
     final bridge = LokaraNativeBridge.instance;

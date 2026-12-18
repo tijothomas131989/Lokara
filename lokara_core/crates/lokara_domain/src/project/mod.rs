@@ -1,5 +1,15 @@
 //! Versioned project manifest, stable object identity, and path-traversal guards.
 
+pub mod structure;
+
+pub use structure::{
+    validate_project_relative_asset, validate_stable_object_id, verify_unique_object_ids,
+    CameraShotEntry, CameraShotsFile, CameraTimelineFile, DataClassification,
+    ProjectMigrationPolicy, ProjectPathEntry, ProjectStorageBreakdown, ProjectStructureSnapshot,
+    RelativeAssetRef, StoryBriefFile, StoryPlanFile, WorldMetadataFile,
+    CURRENT_ARTIFACT_SCHEMA_VERSION, PROJECT_STANDARD_DIRS, PROJECT_STANDARD_FILES,
+};
+
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -13,6 +23,10 @@ pub enum ProjectDomainError {
     UnsupportedSchemaVersion { found: u32, max_supported: u32 },
     #[error("unsafe project id rejected: {0}")]
     InvalidProjectId(String),
+    #[error("invalid stable object id: {0}")]
+    InvalidObjectId(String),
+    #[error("duplicate stable object id: {0}")]
+    DuplicateObjectId(String),
     #[error("unsafe relative path rejected (path traversal or absolute path): {0}")]
     UnsafePath(String),
     #[error("invalid manifest checksum")]

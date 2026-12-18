@@ -253,11 +253,12 @@ fn connected_territories_chunk_lru_physics_camera_and_stl_pipeline() {
 #[test]
 fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
     use lokara_bridge::ffi::{
-        lokara_begin_task, lokara_benchmark_ffi, lokara_cancel_task, lokara_create_project,
-        lokara_create_project_with_tier, lokara_delete_project, lokara_duplicate_project,
-        lokara_free_string, lokara_get_architecture_decisions, lokara_get_build_info,
-        lokara_get_logging_policy, lokara_get_probe_mesh, lokara_get_product_spec,
-        lokara_get_tech_investigations, lokara_init, lokara_list_projects, lokara_list_world_rules,
+        lokara_begin_task, lokara_benchmark_ffi, lokara_cancel_task, lokara_clear_project_cache,
+        lokara_create_project, lokara_create_project_with_tier, lokara_delete_project,
+        lokara_duplicate_project, lokara_free_string, lokara_get_architecture_decisions,
+        lokara_get_build_info, lokara_get_logging_policy, lokara_get_probe_mesh,
+        lokara_get_product_spec, lokara_get_tech_investigations, lokara_init,
+        lokara_inspect_project_structure, lokara_list_projects, lokara_list_world_rules,
         lokara_load_ui_state, lokara_notify_lifecycle_event, lokara_open_project, lokara_ping,
         lokara_plan_story, lokara_poll_task_progress, lokara_recover_project,
         lokara_rename_project, lokara_run_diagnostics, lokara_save_ui_state,
@@ -472,6 +473,34 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         let open_fut_json = CStr::from_ptr(open_fut_ptr).to_string_lossy().into_owned();
         lokara_free_string(open_fut_ptr);
         assert!(open_fut_json.contains("ERR_UNSUPPORTED_PROJECT_VERSION"));
+
+        // Phase 2.2 Structure Inspection & Regenerable Cache Cleanup (preserves Source Data)
+        let gen_cache_file = dir
+            .join("projects")
+            .join("ffi_proj_2")
+            .join("generated")
+            .join("chunk_0_0.bin");
+        fs::write(&gen_cache_file, vec![42u8; 512]).unwrap();
+
+        let struct_ptr = lokara_inspect_project_structure(c_p2.as_ptr());
+        let struct_json = CStr::from_ptr(struct_ptr).to_string_lossy().into_owned();
+        lokara_free_string(struct_ptr);
+        assert!(struct_json.contains("\"unique_object_ids_verified\":true"));
+        assert!(struct_json.contains("story/brief.json"));
+        assert!(struct_json.contains("camera/shots.json"));
+        assert!(struct_json.contains("\"cache_bytes\":512"));
+
+        let clr_ptr = lokara_clear_project_cache(c_p2.as_ptr());
+        let clr_json = CStr::from_ptr(clr_ptr).to_string_lossy().into_owned();
+        lokara_free_string(clr_ptr);
+        assert!(clr_json.contains("\"cache_bytes\":0"));
+        assert!(!gen_cache_file.exists());
+        assert!(dir
+            .join("projects")
+            .join("ffi_proj_2")
+            .join("story")
+            .join("brief.json")
+            .exists());
     }
 
     let _ = fs::remove_dir_all(&dir);
