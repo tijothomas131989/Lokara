@@ -67,7 +67,9 @@ pub struct ProductionPlan {
 impl ProductionPlan {
     pub fn validate(&self) -> Result<(), DirectorContractError> {
         if self.schema_version == 0 || self.schema_version > CURRENT_DIRECTOR_SCHEMA_VERSION {
-            return Err(DirectorContractError::UnsupportedSchema(self.schema_version));
+            return Err(DirectorContractError::UnsupportedSchema(
+                self.schema_version,
+            ));
         }
         if self.anchors.is_empty() {
             return Err(DirectorContractError::EmptyPlan);

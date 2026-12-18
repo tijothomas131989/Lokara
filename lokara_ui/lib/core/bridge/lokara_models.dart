@@ -847,3 +847,58 @@ class LokaraArchitectureSpec {
     );
   }
 }
+
+@immutable
+class LokaraBuildInfo {
+  const LokaraBuildInfo({
+    required this.appVersion,
+    required this.androidVersionCode,
+    required this.coreCrateVersion,
+    required this.versioningScheme,
+    required this.licenceSpdx,
+    required this.targetArch,
+    required this.targetOs,
+    required this.buildProfile,
+    required this.loadedFromRustFfi,
+  });
+
+  final String appVersion;
+  final int androidVersionCode;
+  final String coreCrateVersion;
+  final String versioningScheme;
+  final String licenceSpdx;
+  final String targetArch;
+  final String targetOs;
+  final String buildProfile;
+  final bool loadedFromRustFfi;
+
+  factory LokaraBuildInfo.fromRustJson(Map<String, dynamic> json) {
+    return LokaraBuildInfo(
+      appVersion: (json['app_version'] as String?) ?? '0.1.0',
+      androidVersionCode: (json['android_version_code'] as num?)?.toInt() ?? 1,
+      coreCrateVersion: (json['core_crate_version'] as String?) ?? '0.1.0',
+      versioningScheme:
+          (json['versioning_scheme'] as String?) ??
+          'SemVer MAJOR.MINOR.PATCH+BUILD_NUMBER',
+      licenceSpdx: (json['licence_spdx'] as String?) ?? 'Apache-2.0',
+      targetArch: (json['target_arch'] as String?) ?? 'host',
+      targetOs: (json['target_os'] as String?) ?? 'flutter',
+      buildProfile: (json['build_profile'] as String?) ?? 'ui-only',
+      loadedFromRustFfi: true,
+    );
+  }
+
+  factory LokaraBuildInfo.fallbackV1() {
+    return const LokaraBuildInfo(
+      appVersion: '0.1.0',
+      androidVersionCode: 1,
+      coreCrateVersion: '0.1.0',
+      versioningScheme: 'SemVer MAJOR.MINOR.PATCH+BUILD_NUMBER',
+      licenceSpdx: 'Apache-2.0',
+      targetArch: 'host',
+      targetOs: 'flutter',
+      buildProfile: 'ui-host',
+      loadedFromRustFfi: false,
+    );
+  }
+}

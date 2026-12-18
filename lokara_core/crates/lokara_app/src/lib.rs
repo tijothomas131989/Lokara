@@ -14,9 +14,7 @@ use lokara_domain::director_contract::{
     PlannedCameraShot, PlannedPropOrSubject, ProductionPlan, SemanticAnchor,
     CURRENT_DIRECTOR_SCHEMA_VERSION,
 };
-use lokara_domain::logic::{
-    parse_world_logic_markdown, RuleConflict, RuleRegistry, WorldRule,
-};
+use lokara_domain::logic::{parse_world_logic_markdown, RuleConflict, RuleRegistry, WorldRule};
 use lokara_domain::project::{ProjectManifest, QualityTier};
 use lokara_engine::{generate_vertical_slice_scene, SceneGraph};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -69,7 +67,12 @@ pub trait LogicRepository: Send + Sync {
 pub trait RendererPort: Send + Sync {
     fn attach_surface(&self, surface_handle: u64, width: u32, height: u32) -> Result<(), AppError>;
     fn submit_scene(&self, scene: &SceneGraph, quality: QualityTier) -> Result<(), AppError>;
-    fn set_camera_orbit(&self, yaw_rad: f32, pitch_rad: f32, distance_m: f32) -> Result<(), AppError>;
+    fn set_camera_orbit(
+        &self,
+        yaw_rad: f32,
+        pitch_rad: f32,
+        distance_m: f32,
+    ) -> Result<(), AppError>;
     fn pause_surface(&self) -> Result<(), AppError>;
     fn is_surface_ready(&self) -> bool;
 }
@@ -115,7 +118,10 @@ impl<R: ProjectRepository> ProjectUseCases<R> {
         Ok(manifest)
     }
 
-    pub fn open_project(&self, project_id: &str) -> Result<(ProjectManifest, SceneGraph), AppError> {
+    pub fn open_project(
+        &self,
+        project_id: &str,
+    ) -> Result<(ProjectManifest, SceneGraph), AppError> {
         let manifest = self.repo.load_manifest(project_id)?;
         manifest
             .validate()
@@ -270,7 +276,12 @@ impl<M: ModelRuntimePort> SequentialModelOrchestrator<M> {
                     fov_deg: 40.0,
                 },
             ],
-            logic_rule_refs: vec!["PHYS-001".into(), "TERR-001".into(), "WATR-001".into(), "CAM-001".into()],
+            logic_rule_refs: vec![
+                "PHYS-001".into(),
+                "TERR-001".into(),
+                "WATR-001".into(),
+                "CAM-001".into(),
+            ],
             unsupported_features: vec![],
             warnings: vec!["Planned via deterministic offline template (no LLM loaded).".into()],
         };
@@ -301,7 +312,8 @@ impl LokaraDiagnosticsAggregator {
 
         for group in SubsystemGroup::ALL {
             if let Some(probe) = self.probes.iter().find(|p| p.group() == group) {
-                let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| probe.run_probe()));
+                let res =
+                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| probe.run_probe()));
                 match res {
                     Ok(r) => results.push(r),
                     Err(_) => results.push(SubsystemCheckResult {
@@ -369,11 +381,20 @@ impl LokaraDiagnosticsAggregator {
         out.push_str("LOKARA DIAGNOSTICS & HEALTH REPORT\n");
         out.push_str("============================================================\n");
         out.push_str(&format!("Audited At (UTC): {}\n", snapshot.audited_at_utc));
-        out.push_str(&format!("Health Score:     {}/100\n", snapshot.health_score));
+        out.push_str(&format!(
+            "Health Score:     {}/100\n",
+            snapshot.health_score
+        ));
         out.push_str(&format!("Checks Passed:    {}\n", snapshot.checks_passed));
         out.push_str(&format!("Warnings:         {}\n", snapshot.warnings_count));
-        out.push_str(&format!("Active Issues:    {}\n", snapshot.active_issues_count));
-        out.push_str(&format!("Resolved History: {}\n\n", snapshot.resolved_incidents_count));
+        out.push_str(&format!(
+            "Active Issues:    {}\n",
+            snapshot.active_issues_count
+        ));
+        out.push_str(&format!(
+            "Resolved History: {}\n\n",
+            snapshot.resolved_incidents_count
+        ));
 
         out.push_str("CURRENT HEALTH\n");
         out.push_str("------------------------------------------------------------\n");

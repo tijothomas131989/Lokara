@@ -133,9 +133,7 @@ impl RuleRegistry {
                 return Err(LogicDomainError::DuplicateRuleId(rule.id));
             }
             if !is_allowlisted_op(&rule.operation.op_id) {
-                return Err(LogicDomainError::DisallowedOperation(
-                    rule.operation.op_id,
-                ));
+                return Err(LogicDomainError::DisallowedOperation(rule.operation.op_id));
             }
             reg.by_category
                 .entry(rule.category.clone())
@@ -235,7 +233,9 @@ impl RuleRegistry {
             if existing.id == incoming.id {
                 continue;
             }
-            if existing.operation == incoming.operation && existing.conditions == incoming.conditions {
+            if existing.operation == incoming.operation
+                && existing.conditions == incoming.conditions
+            {
                 conflicts.push(RuleConflict {
                     kind: ConflictKind::ExactDuplicate,
                     existing_rule_id: Some(existing.id.clone()),
@@ -253,7 +253,8 @@ impl RuleRegistry {
                 && conditions_may_overlap(&existing.conditions, &incoming.conditions)
             {
                 if incoming.scope > existing.scope
-                    && (existing.scope == RuleScope::CorePhysical || existing.scope == RuleScope::Engine)
+                    && (existing.scope == RuleScope::CorePhysical
+                        || existing.scope == RuleScope::Engine)
                 {
                     conflicts.push(RuleConflict {
                         kind: ConflictKind::ScopeOverrideBlocked,
@@ -343,7 +344,9 @@ impl ExprNode {
                 .ok_or_else(|| LogicDomainError::InvalidExpression(format!("missing var '{k}'"))),
             ExprNode::Neg(inner) => match inner.evaluate(vars, depth + 1)? {
                 EvalValue::Number(n) => Ok(EvalValue::Number(-n)),
-                _ => Err(LogicDomainError::InvalidExpression("expected number".into())),
+                _ => Err(LogicDomainError::InvalidExpression(
+                    "expected number".into(),
+                )),
             },
             ExprNode::Add(l, r) => bin_num(l, r, vars, depth, |a, b| a + b),
             ExprNode::Sub(l, r) => bin_num(l, r, vars, depth, |a, b| a - b),
@@ -352,7 +355,9 @@ impl ExprNode {
                 let lv = expect_num(l.evaluate(vars, depth + 1)?)?;
                 let rv = expect_num(r.evaluate(vars, depth + 1)?)?;
                 if rv.abs() < 1e-12 {
-                    return Err(LogicDomainError::InvalidExpression("division by zero".into()));
+                    return Err(LogicDomainError::InvalidExpression(
+                        "division by zero".into(),
+                    ));
                 }
                 Ok(EvalValue::Number(lv / rv))
             }
@@ -379,14 +384,18 @@ impl ExprNode {
 fn expect_num(v: EvalValue) -> Result<f64, LogicDomainError> {
     match v {
         EvalValue::Number(n) if n.is_finite() => Ok(n),
-        _ => Err(LogicDomainError::InvalidExpression("expected finite number".into())),
+        _ => Err(LogicDomainError::InvalidExpression(
+            "expected finite number".into(),
+        )),
     }
 }
 
 fn expect_bool(v: EvalValue) -> Result<bool, LogicDomainError> {
     match v {
         EvalValue::Bool(b) => Ok(b),
-        _ => Err(LogicDomainError::InvalidExpression("expected boolean".into())),
+        _ => Err(LogicDomainError::InvalidExpression(
+            "expected boolean".into(),
+        )),
     }
 }
 
@@ -531,10 +540,12 @@ fn parse_simple_yaml_rule(
                         }
                     }
                     "priority" => {
-                        priority = val.parse::<i32>().map_err(|_| LogicDomainError::ParseError {
-                            line: start_line + offset,
-                            message: "invalid integer priority".into(),
-                        })?;
+                        priority =
+                            val.parse::<i32>()
+                                .map_err(|_| LogicDomainError::ParseError {
+                                    line: start_line + offset,
+                                    message: "invalid integer priority".into(),
+                                })?;
                     }
                     "override_policy" => override_policy = val.to_string(),
                     "status" => status = val.to_string(),

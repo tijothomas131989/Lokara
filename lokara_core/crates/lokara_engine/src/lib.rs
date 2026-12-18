@@ -37,7 +37,11 @@ impl SceneGraph {
         if !transform.is_finite() {
             return false;
         }
-        if let Some(node) = self.nodes.iter_mut().find(|n| n.object_id == object_id && !n.locked) {
+        if let Some(node) = self
+            .nodes
+            .iter_mut()
+            .find(|n| n.object_id == object_id && !n.locked)
+        {
             node.transform = transform;
             true
         } else {
@@ -47,7 +51,11 @@ impl SceneGraph {
 
     /// Regenerates only the selected node from a new local seed while preserving all other IDs.
     pub fn regenerate_single_node(&mut self, object_id: &str, local_seed: u64) -> bool {
-        let Some(node) = self.nodes.iter_mut().find(|n| n.object_id == object_id && !n.locked) else {
+        let Some(node) = self
+            .nodes
+            .iter_mut()
+            .find(|n| n.object_id == object_id && !n.locked)
+        else {
             return false;
         };
         node.mesh = match node.generator_id.as_str() {
@@ -127,7 +135,13 @@ pub struct TerritoryChunk {
 }
 
 impl TerritoryChunk {
-    pub fn generate(chunk_coord: (i32, i32), biome: &str, seed: u64, resolution: u32, chunk_size_m: f32) -> Self {
+    pub fn generate(
+        chunk_coord: (i32, i32),
+        biome: &str,
+        seed: u64,
+        resolution: u32,
+        chunk_size_m: f32,
+    ) -> Self {
         let res = resolution.max(2);
         let stride = (res + 1) as usize;
         let mut heights = Vec::with_capacity(stride * stride);
@@ -558,16 +572,34 @@ pub fn registered_generators() -> HashMap<&'static str, &'static str> {
     HashMap::from([
         ("primitive.cube.v1", "Closed watertight cube primitive"),
         ("primitive.plane.v1", "Subdivided horizontal ground plane"),
-        ("primitive.cylinder.v1", "Closed watertight cylinder primitive"),
+        (
+            "primitive.cylinder.v1",
+            "Closed watertight cylinder primitive",
+        ),
         ("primitive.cone.v1", "Closed watertight cone primitive"),
-        ("primitive.sphere.v1", "Closed watertight UV sphere primitive"),
-        ("terrain.mountain_valley.v1", "Deterministic mountain valley heightfield"),
+        (
+            "primitive.sphere.v1",
+            "Closed watertight UV sphere primitive",
+        ),
+        (
+            "terrain.mountain_valley.v1",
+            "Deterministic mountain valley heightfield",
+        ),
         ("water.river.v1", "Downhill river ribbon surface"),
         ("water.waterfall.v1", "Parabolic waterfall cascade surface"),
-        ("vegetation.pine_tree.v1", "Slope-aware procedural pine tree"),
+        (
+            "vegetation.pine_tree.v1",
+            "Slope-aware procedural pine tree",
+        ),
         ("props.rock.v1", "Deterministic displaced granite rock"),
-        ("character.placeholder.v1", "Grounded parametric character placeholder"),
-        ("character.traveller.v1", "Articulated Traveller humanoid rig"),
+        (
+            "character.placeholder.v1",
+            "Grounded parametric character placeholder",
+        ),
+        (
+            "character.traveller.v1",
+            "Articulated Traveller humanoid rig",
+        ),
         ("character.deer.v1", "Articulated Deer quadruped rig"),
     ])
 }

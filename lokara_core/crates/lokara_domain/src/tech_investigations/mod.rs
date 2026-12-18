@@ -168,7 +168,9 @@ impl TechInvestigationSpec {
             return Err("all 6 core architecture investigation decisions must be recorded".into());
         }
         if self.llm_quant_profiles.is_empty() || self.gpu_vendors_targeted.is_empty() {
-            return Err("LLM quantization profiles and GPU target vendors must be non-empty".into());
+            return Err(
+                "LLM quantization profiles and GPU target vendors must be non-empty".into(),
+            );
         }
         if self.dependency_licences.iter().any(|d| !d.copyleft_free) {
             return Err("copyleft dependency detected in core inventory".into());

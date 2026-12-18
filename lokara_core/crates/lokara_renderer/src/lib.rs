@@ -52,10 +52,7 @@ impl Default for FilamentRendererAdapter {
 
 impl FilamentRendererAdapter {
     pub fn snapshot_state(&self) -> FilamentViewportState {
-        self.state
-            .lock()
-            .map(|g| g.clone())
-            .unwrap_or_default()
+        self.state.lock().map(|g| g.clone()).unwrap_or_default()
     }
 }
 
@@ -81,7 +78,12 @@ impl RendererPort for FilamentRendererAdapter {
         Ok(())
     }
 
-    fn set_camera_orbit(&self, yaw_rad: f32, pitch_rad: f32, distance_m: f32) -> Result<(), AppError> {
+    fn set_camera_orbit(
+        &self,
+        yaw_rad: f32,
+        pitch_rad: f32,
+        distance_m: f32,
+    ) -> Result<(), AppError> {
         let mut guard = self
             .state
             .lock()

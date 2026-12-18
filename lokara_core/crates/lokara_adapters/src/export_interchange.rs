@@ -128,8 +128,7 @@ pub fn export_scene_gltf(scene: &SceneGraph, target_path: &Path) -> Result<(), A
         "accessors": accessors
     });
 
-    let bytes =
-        serde_json::to_vec_pretty(&gltf).map_err(|e| AppError::Project(e.to_string()))?;
+    let bytes = serde_json::to_vec_pretty(&gltf).map_err(|e| AppError::Project(e.to_string()))?;
     atomic_write_with_snapshot(target_path, None, &bytes)?;
     Ok(())
 }
@@ -152,13 +151,17 @@ pub fn export_3mf_model_xml(
     let mut xml = String::new();
     xml.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     xml.push_str("<model unit=\"millimeter\" xml:lang=\"en-US\" xmlns=\"http://schemas.microsoft.com/3dmanufacturing/core/2015/02\">\n");
-    xml.push_str("  <resources>\n    <object id=\"1\" type=\"model\">\n      <mesh>\n        <vertices>\n");
+    xml.push_str(
+        "  <resources>\n    <object id=\"1\" type=\"model\">\n      <mesh>\n        <vertices>\n",
+    );
 
     for v in &mesh.vertices {
         let x = v.position[0] * scale;
         let y = -v.position[2] * scale;
         let z = v.position[1] * scale;
-        xml.push_str(&format!("          <vertex x=\"{x:.4}\" y=\"{y:.4}\" z=\"{z:.4}\" />\n"));
+        xml.push_str(&format!(
+            "          <vertex x=\"{x:.4}\" y=\"{y:.4}\" z=\"{z:.4}\" />\n"
+        ));
     }
     xml.push_str("        </vertices>\n        <triangles>\n");
     for &[a, b, c] in mesh.indices.as_chunks::<3>().0 {

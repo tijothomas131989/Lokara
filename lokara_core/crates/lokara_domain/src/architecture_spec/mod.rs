@@ -130,7 +130,9 @@ impl ArchitectureSpec {
 
     /// Resolves a generator ID against the frozen registry.
     pub fn find_generator(&self, generator_id: &str) -> Option<&GeneratorDescriptor> {
-        self.generators.iter().find(|g| g.generator_id == generator_id)
+        self.generators
+            .iter()
+            .find(|g| g.generator_id == generator_id)
     }
 
     /// Validates all Phase 0.3 invariants.
@@ -140,10 +142,16 @@ impl ArchitectureSpec {
             || self.coordinates.up_axis != "+Y"
             || self.coordinates.forward_axis != "-Z"
         {
-            return Err("coordinate convention must stay Metres / Right-Handed / +Y Up / -Z Forward".into());
+            return Err(
+                "coordinate convention must stay Metres / Right-Handed / +Y Up / -Z Forward".into(),
+            );
         }
-        if self.agent_protocol.allow_arbitrary_code_exec || !self.agent_protocol.require_schema_validation {
-            return Err("AI agent protocol must forbid code exec and require JSON validation".into());
+        if self.agent_protocol.allow_arbitrary_code_exec
+            || !self.agent_protocol.require_schema_validation
+        {
+            return Err(
+                "AI agent protocol must forbid code exec and require JSON validation".into(),
+            );
         }
         if self.generators.is_empty() || self.resource_budgets.len() < 3 {
             return Err("generator registry and all 3 RAM resource budgets must be defined".into());

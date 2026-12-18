@@ -45,7 +45,10 @@ fn end_to_end_project_lifecycle_logic_and_diagnostics() {
     assert!(opened.ok);
     let (_, scene) = opened.data.unwrap();
     assert!(scene.nodes.len() >= 10);
-    assert_eq!(facade.viewport_state().submitted_node_count, scene.nodes.len());
+    assert_eq!(
+        facade.viewport_state().submitted_node_count,
+        scene.nodes.len()
+    );
 
     // Rules loaded cleanly and detect conflict
     let rules = facade.list_world_rules();
@@ -127,17 +130,26 @@ fn corrupted_manifest_recovers_from_snapshot_and_active_logic_never_overwritten(
     let edited = format!("{seed}\n{custom_marker}");
     logic_repo.commit_validated_markdown(&edited).unwrap();
     logic_repo.ensure_seed_initialized(seed).unwrap();
-    assert!(logic_repo.read_active_markdown().unwrap().contains(custom_marker));
+    assert!(logic_repo
+        .read_active_markdown()
+        .unwrap()
+        .contains(custom_marker));
 
     let _ = fs::remove_dir_all(&dir);
 }
 
 trait TestDiagExt {
-    fn run_full_audit_for_test(&self, ts: &str) -> lokara_domain::diagnostics_model::DiagnosticsSnapshot;
+    fn run_full_audit_for_test(
+        &self,
+        ts: &str,
+    ) -> lokara_domain::diagnostics_model::DiagnosticsSnapshot;
 }
 
 impl TestDiagExt for LokaraRuntimeFacade {
-    fn run_full_audit_for_test(&self, ts: &str) -> lokara_domain::diagnostics_model::DiagnosticsSnapshot {
+    fn run_full_audit_for_test(
+        &self,
+        ts: &str,
+    ) -> lokara_domain::diagnostics_model::DiagnosticsSnapshot {
         self.run_full_diagnostics(ts)
     }
 }
@@ -152,7 +164,10 @@ fn connected_territories_chunk_lru_physics_camera_and_stl_pipeline() {
     TerritoryChunk::blend_east_west_seam(&mut west, &mut east);
     let stride = (west.resolution + 1) as usize;
     for iz in 0..stride {
-        assert_eq!(west.heights[iz * stride + (stride - 1)], east.heights[iz * stride]);
+        assert_eq!(
+            west.heights[iz * stride + (stride - 1)],
+            east.heights[iz * stride]
+        );
     }
 
     // 2. Bounded LRU chunk cache
@@ -239,9 +254,9 @@ fn connected_territories_chunk_lru_physics_camera_and_stl_pipeline() {
 fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
     use lokara_bridge::ffi::{
         lokara_benchmark_ffi, lokara_create_project, lokara_free_string,
-        lokara_get_architecture_decisions, lokara_get_probe_mesh, lokara_get_product_spec,
-        lokara_get_tech_investigations, lokara_init, lokara_list_world_rules, lokara_ping,
-        lokara_plan_story, lokara_run_diagnostics,
+        lokara_get_architecture_decisions, lokara_get_build_info, lokara_get_probe_mesh,
+        lokara_get_product_spec, lokara_get_tech_investigations, lokara_init,
+        lokara_list_world_rules, lokara_ping, lokara_plan_story, lokara_run_diagnostics,
     };
     use std::ffi::{CStr, CString};
 
@@ -319,6 +334,11 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         lokara_free_string(arch_ptr);
         assert!(arch_json.contains("\"spec_version\":\"0.3.0\""));
         assert!(arch_json.contains("\"handedness\":\"right_handed\""));
+
+        let build_ptr = lokara_get_build_info();
+        let build_json = CStr::from_ptr(build_ptr).to_string_lossy().into_owned();
+        lokara_free_string(build_ptr);
+        assert!(build_json.contains("\"licence_spdx\":\"Apache-2.0\""));
     }
 
     let _ = fs::remove_dir_all(&dir);
@@ -341,7 +361,10 @@ fn character_animation_gltf_3mf_and_still_export_pipeline() {
     let (pos_t0, joints_t0) = traveller.evaluate_pose(MotionAction::Walk, 0.25, ground_y);
     let (_pos_t1, joints_t1) = traveller.evaluate_pose(MotionAction::Walk, 0.75, ground_y);
     assert!(pos_t0.y >= ground_y);
-    assert_ne!(joints_t0[3].rotation_euler_rad[0], joints_t1[3].rotation_euler_rad[0]);
+    assert_ne!(
+        joints_t0[3].rotation_euler_rad[0],
+        joints_t1[3].rotation_euler_rad[0]
+    );
 
     let (_deer_pos, deer_joints) = deer.evaluate_pose(MotionAction::HeadLook, 0.5, ground_y);
     assert_ne!(deer_joints[1].rotation_euler_rad[1], 0.0);
@@ -381,18 +404,12 @@ fn character_animation_gltf_3mf_and_still_export_pipeline() {
     let cam = evaluate_timeline_camera(&shots, 1.5, 42, 80.0, 0.35).unwrap();
     let ppm_path = dir.join("preview.ppm");
     let meta_path = dir.join("preview.json");
-    let meta = export_still_preview_and_metadata(
-        &scene,
-        cam,
-        160,
-        90,
-        1.5,
-        &ppm_path,
-        &meta_path,
-    )
-    .unwrap();
+    let meta = export_still_preview_and_metadata(&scene, cam, 160, 90, 1.5, &ppm_path, &meta_path)
+        .unwrap();
     assert_eq!(meta.width, 160);
-    assert!(fs::read(&ppm_path).unwrap().starts_with(b"P6\n160 90\n255\n"));
+    assert!(fs::read(&ppm_path)
+        .unwrap()
+        .starts_with(b"P6\n160 90\n255\n"));
 
     let _ = fs::remove_dir_all(&dir);
 }

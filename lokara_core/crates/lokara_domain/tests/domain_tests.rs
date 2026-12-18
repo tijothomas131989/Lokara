@@ -10,8 +10,8 @@ use lokara_domain::geometry::{
     generate_cone, generate_cube, generate_cylinder, generate_plane, generate_uv_sphere,
 };
 use lokara_domain::logic::{
-    parse_world_logic_markdown, ConflictKind, EvalValue, ExprNode, RuleRegistry, RuleScope,
-    RuleType, WorldRule, RuleOperation,
+    parse_world_logic_markdown, ConflictKind, EvalValue, ExprNode, RuleOperation, RuleRegistry,
+    RuleScope, RuleType, WorldRule,
 };
 use lokara_domain::math::{Aabb, DeterministicRng, Ray, Transform, Vec3};
 use lokara_domain::project::{validate_safe_relative_path, ProjectManifest, QualityTier};
@@ -60,8 +60,14 @@ fn path_traversal_is_blocked() {
 
 #[test]
 fn project_manifest_validates_title_and_schema() {
-    let m = ProjectManifest::new("p-1", "Mountain Valley", "Test", 123, "2026-12-17T00:00:00Z")
-        .expect("valid manifest");
+    let m = ProjectManifest::new(
+        "p-1",
+        "Mountain Valley",
+        "Test",
+        123,
+        "2026-12-17T00:00:00Z",
+    )
+    .expect("valid manifest");
     assert!(m.validate().is_ok());
     assert!(ProjectManifest::new("p-2", "   ", "Empty", 1, "2026-12-17T00:00:00Z").is_err());
 }
@@ -85,7 +91,11 @@ fn cube_is_watertight_and_plane_is_not_watertight() {
         generate_uv_sphere(1.2, 8, 12),
     ] {
         let rep = solid.validate_for_print();
-        assert!(rep.is_watertight, "{} should be watertight", solid.generator_id);
+        assert!(
+            rep.is_watertight,
+            "{} should be watertight",
+            solid.generator_id
+        );
         assert!(rep.is_manifold, "{} should be manifold", solid.generator_id);
         assert!(rep.printable, "{} should be printable", solid.generator_id);
     }
@@ -192,7 +202,8 @@ fn diagnostics_health_score_and_sanitizer_work() {
         .collect();
     assert_eq!(DiagnosticsSnapshot::compute_health_score(&results), 100);
 
-    let sanitized = sanitize_diagnostic_text("Error reading /data/user/0/com.agy/files/secret.json");
+    let sanitized =
+        sanitize_diagnostic_text("Error reading /data/user/0/com.agy/files/secret.json");
     assert!(!sanitized.contains("/data/user/0/"));
     assert!(sanitized.contains("<REDACTED_PATH>"));
 }
@@ -243,7 +254,10 @@ fn product_scope_spec_v1_validates_all_phase_0_1_invariants() {
     assert_eq!(spec.network_boundary.required_llm_models_for_core, 0);
     assert_eq!(spec.network_boundary.max_concurrent_resident_llms, 1);
     assert!(spec.ram_tiers.iter().any(|t| t.min_ram_mb == 4096));
-    assert!(spec.export_limits.iter().any(|e| e.format_id == "print_solid"));
+    assert!(spec
+        .export_limits
+        .iter()
+        .any(|e| e.format_id == "print_solid"));
 }
 
 #[test]
@@ -273,4 +287,14 @@ fn architecture_spec_v1_validates_all_phase_0_3_contracts_and_registry() {
     let s3 = derive_child_seed(98765, "deer_01");
     assert_eq!(s1, s2);
     assert_ne!(s1, s3);
+}
+
+#[test]
+fn build_versioning_spec_validates_semver_and_licence() {
+    use lokara_domain::versioning::BuildVersioningSpec;
+
+    let info = BuildVersioningSpec::current();
+    assert!(info.validate().is_ok());
+    assert_eq!(info.licence_spdx, "Apache-2.0");
+    assert_eq!(info.project_schema_version, 1);
 }

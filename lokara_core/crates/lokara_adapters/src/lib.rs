@@ -76,7 +76,10 @@ impl FileProjectRepository {
     }
 
     /// Recovers `project.json` from `history/project.json.bak` if primary manifest is missing/corrupt.
-    pub fn recover_manifest_from_snapshot(&self, project_id: &str) -> Result<ProjectManifest, AppError> {
+    pub fn recover_manifest_from_snapshot(
+        &self,
+        project_id: &str,
+    ) -> Result<ProjectManifest, AppError> {
         let dir = self.project_dir(project_id)?;
         let bak = dir.join("history").join("project.json.bak");
         let raw = fs::read_to_string(&bak).map_err(|e| AppError::Project(e.to_string()))?;
@@ -97,8 +100,8 @@ impl ProjectRepository for FileProjectRepository {
         let dir = self.project_dir(&manifest.project_id)?;
         let history = dir.join("history");
         let manifest_path = dir.join("project.json");
-        let json = serde_json::to_vec_pretty(manifest)
-            .map_err(|e| AppError::Project(e.to_string()))?;
+        let json =
+            serde_json::to_vec_pretty(manifest).map_err(|e| AppError::Project(e.to_string()))?;
         let checksum = atomic_write_with_snapshot(&manifest_path, Some(&history), &json)?;
         let sha_path = dir.join("project.sha256");
         let _ = atomic_write_with_snapshot(&sha_path, None, checksum.as_bytes());
@@ -178,8 +181,7 @@ impl LogicRepository for FileLogicRepository {
             // Constitution & Spec §10.1: Never overwrite an existing active copy on normal startup.
             return Ok(());
         }
-        parse_world_logic_markdown(seed_markdown)
-            .map_err(|e| AppError::Logic(e.to_string()))?;
+        parse_world_logic_markdown(seed_markdown).map_err(|e| AppError::Logic(e.to_string()))?;
         atomic_write_with_snapshot(&self.active_file, None, seed_markdown.as_bytes())?;
         Ok(())
     }
@@ -189,8 +191,7 @@ impl LogicRepository for FileLogicRepository {
     }
 
     fn commit_validated_markdown(&self, next_markdown: &str) -> Result<(), AppError> {
-        parse_world_logic_markdown(next_markdown)
-            .map_err(|e| AppError::Logic(e.to_string()))?;
+        parse_world_logic_markdown(next_markdown).map_err(|e| AppError::Logic(e.to_string()))?;
         atomic_write_with_snapshot(
             &self.active_file,
             Some(&self.history_dir),
@@ -314,7 +315,9 @@ pub fn recommend_models_for_purpose(
 ) -> Vec<ModelCatalogueEntry> {
     let mut matches: Vec<ModelCatalogueEntry> = catalogue
         .iter()
-        .filter(|m| m.purpose == purpose && m.measured_peak_ram_mb.saturating_add(512) <= available_ram_mb)
+        .filter(|m| {
+            m.purpose == purpose && m.measured_peak_ram_mb.saturating_add(512) <= available_ram_mb
+        })
         .cloned()
         .collect();
     matches.sort_by_key(|m| m.measured_peak_ram_mb);
@@ -415,7 +418,9 @@ pub fn export_binary_stl(
 pub fn read_binary_stl_triangle_count(path: &Path) -> Result<u32, AppError> {
     let bytes = fs::read(path).map_err(|e| AppError::Project(e.to_string()))?;
     if bytes.len() < 84 {
-        return Err(AppError::Project("invalid binary STL: shorter than 84 bytes".into()));
+        return Err(AppError::Project(
+            "invalid binary STL: shorter than 84 bytes".into(),
+        ));
     }
     let count = u32::from_le_bytes([bytes[80], bytes[81], bytes[82], bytes[83]]);
     let expected_len = 84usize + (count as usize) * 50;

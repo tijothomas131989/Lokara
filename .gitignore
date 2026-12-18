@@ -4,6 +4,11 @@
 lokara_core/target/
 Cargo.lock
 
+# Compiled native dynamic libraries & local AI model weights
+lokara_ui/android/app/src/main/jniLibs/**/*.so
+*.gguf
+*.bin.tmp
+
 # Flutter / Dart
 .dart_tool/
 .packages
@@ -15,10 +20,14 @@ lokara_ui/.flutter-plugins-dependencies
 lokara_ui/build/
 lokara_ui/.dart_tool/
 
-# Android / Gradle
+# Android / Gradle & Release Secrets
 *.iml
 .gradle/
+lokara_ui/android/.gradle/
 local.properties
+lokara_ui/android/key.properties
+*.jks
+*.keystore
 *.apk
 *.aab
 *.ap_

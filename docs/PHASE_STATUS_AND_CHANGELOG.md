@@ -11,6 +11,15 @@
 | **0.2** | Technical Investigations & Prototypes (12 sub-items: FFI latency, FRB check, live Flutter GLES3 Texture surface + GPU/MediaCodec probes, Filament vs wgpu, LLM quantisation, physics, storage, STL/3MF, licence inventory) | **`DONE`** | [02_technical_investigations.md](phase_0/02_technical_investigations.md), [LICENSE-THIRD-PARTY.md](../LICENSE-THIRD-PARTY.md), `lokara_benchmark_ffi` + `lokara_get_probe_mesh`, Android EGL14/GLES3 `Texture` viewport & `MediaCodec` probe |
 | **0.3** | Architecture Decisions & Frozen Schemas (11 sub-items: coordinates, units, manifest schema, agent protocol, logic Markdown schema, generator registry, seed policy, resource budgets, error/diagnostic format) | **`DONE`** | [03_architecture_decisions.md](phase_0/03_architecture_decisions.md), `lokara_domain::architecture_spec`, generator registry validation in `plan_story`, `lokara_get_architecture_decisions` FFI, and Settings Inspector UI |
 
+## Phase 1 — Repository, Build & Application Foundation
+
+| Sub-Phase | Scope | Status | Verification Evidence |
+| :--- | :--- | :--- | :--- |
+| **1.1** | Repository Foundation (8 sub-items: repo layout, README/CONTRIBUTING, Apache-2.0 LICENSE + SPDX notices, `.gitignore`, `rustfmt`/`.editorconfig`/`analysis_options`, Debug & Release build guide, CI gates, Versioning Convention & `lokara_get_build_info` FFI) | **`DONE`** | [11_repository_foundation.md](phase_1/11_repository_foundation.md), [LICENSE](../LICENSE), `lokara_domain::versioning`, `lokara_get_build_info` FFI + Settings Build Identity badge |
+| **1.2** | Flutter Application Shell (12 sub-items: metadata, launcher pipeline, 20-theme engine, responsive chrome, reusable dialogs/progress/error views, accessibility & l10n) | `NEXT` | Next incremental step after user reviews `1.1` |
+| **1.3** | Rust Integration & Error/Progress/Cancellation Bridge (10 sub-items) | `PENDING` | Queued after `1.2` |
+| **1.4** | App Lifecycle, Pause/Resume & Low-Memory State Persistence (6 sub-items) | `PENDING` | Queued after `1.3` |
+
 ## Honest Status of Later Master Plan Phases
 
 | Gate / Scope | Honest Current State | Notes |

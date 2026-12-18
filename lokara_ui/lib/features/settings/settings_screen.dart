@@ -321,6 +321,12 @@ class SettingsScreen extends StatelessWidget {
                         label: Text('API ${spec.minSdk}–${spec.targetSdk}'),
                         backgroundColor: c.chipBackground,
                       ),
+                      Chip(
+                        label: Text(
+                          'v${studioController.buildInfo.appVersion}+${studioController.buildInfo.androidVersionCode} • ${studioController.buildInfo.licenceSpdx}',
+                        ),
+                        backgroundColor: c.chipBackground,
+                      ),
                     ],
                   ),
                   const SizedBox(height: 8),

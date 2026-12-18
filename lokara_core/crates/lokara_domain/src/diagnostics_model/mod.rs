@@ -145,7 +145,12 @@ impl DiagnosticsSnapshot {
 /// Masks sensitive tokens, user directories, and private strings before clipboard/file export.
 pub fn sanitize_diagnostic_text(raw: &str) -> String {
     let mut out = raw.to_string();
-    for pattern in ["/data/user/0/", "/storage/emulated/0/", "/Users/", "C:\\Users\\"] {
+    for pattern in [
+        "/data/user/0/",
+        "/storage/emulated/0/",
+        "/Users/",
+        "C:\\Users\\",
+    ] {
         while let Some(idx) = out.find(pattern) {
             let end = out[idx..]
                 .find(|c: char| c.is_whitespace() || c == '"' || c == '\'')

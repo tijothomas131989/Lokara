@@ -22,7 +22,9 @@ pub struct AudioClipTrack {
 impl AudioClipTrack {
     /// Evaluates linear gain `[0.0, 1.0]` at timeline timestamp `time_s`, accounting for fade-in/out.
     pub fn gain_at_time(&self, time_s: f32) -> f32 {
-        if self.duration_s <= 0.0 || time_s < self.start_s || time_s > self.start_s + self.duration_s
+        if self.duration_s <= 0.0
+            || time_s < self.start_s
+            || time_s > self.start_s + self.duration_s
         {
             return 0.0;
         }

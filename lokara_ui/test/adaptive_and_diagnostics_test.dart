@@ -265,6 +265,19 @@ void main() {
     expect(arch.upAxis, '+Y');
     expect(arch.generators.single.generatorId, 'terrain.mountain_valley.v1');
     expect(arch.resourceBudgets.single.maxVideoHeightPx, 1080);
+
+    final buildInfo = LokaraBuildInfo.fromRustJson({
+      'app_version': '0.1.0',
+      'android_version_code': 1,
+      'core_crate_version': '0.1.0',
+      'versioning_scheme': 'SemVer MAJOR.MINOR.PATCH+BUILD_NUMBER',
+      'licence_spdx': 'Apache-2.0',
+      'target_arch': 'aarch64',
+      'target_os': 'android',
+      'build_profile': 'release',
+    });
+    expect(buildInfo.loadedFromRustFfi, isTrue);
+    expect(buildInfo.licenceSpdx, 'Apache-2.0');
   });
 
   test('ProductScopeSpec parses Rust FFI JSON payload accurately', () {

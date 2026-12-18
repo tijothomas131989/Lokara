@@ -141,7 +141,11 @@ impl LokaraRuntimeFacade {
             let terrain = generate_mountain_valley_terrain(98765 + i as u64, 24.0, 12);
             total_verts += terrain.vertices.len();
             total_tris += terrain.indices.len() / 3;
-            acc += terrain.vertices.first().map(|v| v.position[1]).unwrap_or(0.0);
+            acc += terrain
+                .vertices
+                .first()
+                .map(|v| v.position[1])
+                .unwrap_or(0.0);
         }
         let elapsed_us = start.elapsed().as_micros().min(u64::MAX as u128) as u64;
         BridgeResponse::success(FfiBenchmarkDto {

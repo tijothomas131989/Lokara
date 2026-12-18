@@ -132,19 +132,24 @@ impl MeshBuffer {
             });
 
         let is_watertight = !self.indices.is_empty() && open_boundary_edges == 0;
-        let is_manifold = !self.indices.is_empty()
-            && non_manifold_edges == 0
-            && degenerate_triangles == 0;
+        let is_manifold =
+            !self.indices.is_empty() && non_manifold_edges == 0 && degenerate_triangles == 0;
 
         let mut warnings = Vec::new();
         if open_boundary_edges > 0 {
-            warnings.push(format!("{open_boundary_edges} open boundary edge(s) detected; mesh is not watertight."));
+            warnings.push(format!(
+                "{open_boundary_edges} open boundary edge(s) detected; mesh is not watertight."
+            ));
         }
         if non_manifold_edges > 0 {
-            warnings.push(format!("{non_manifold_edges} non-manifold edge(s) detected."));
+            warnings.push(format!(
+                "{non_manifold_edges} non-manifold edge(s) detected."
+            ));
         }
         if degenerate_triangles > 0 {
-            warnings.push(format!("{degenerate_triangles} degenerate triangle(s) detected."));
+            warnings.push(format!(
+                "{degenerate_triangles} degenerate triangle(s) detected."
+            ));
         }
         if !has_consistent_normals {
             warnings.push("Inconsistent triangle winding / normals detected.".to_string());
@@ -168,12 +173,30 @@ impl MeshBuffer {
 pub fn generate_cube(size_m: f32) -> MeshBuffer {
     let h = size_m * 0.5;
     let faces: [([f32; 3], [[f32; 3]; 4]); 6] = [
-        ([0.0, 0.0, 1.0], [[-h, -h, h], [h, -h, h], [h, h, h], [-h, h, h]]),
-        ([0.0, 0.0, -1.0], [[h, -h, -h], [-h, -h, -h], [-h, h, -h], [h, h, -h]]),
-        ([1.0, 0.0, 0.0], [[h, -h, h], [h, -h, -h], [h, h, -h], [h, h, h]]),
-        ([-1.0, 0.0, 0.0], [[-h, -h, -h], [-h, -h, h], [-h, h, h], [-h, h, -h]]),
-        ([0.0, 1.0, 0.0], [[-h, h, h], [h, h, h], [h, h, -h], [-h, h, -h]]),
-        ([0.0, -1.0, 0.0], [[-h, -h, -h], [h, -h, -h], [h, -h, h], [-h, -h, h]]),
+        (
+            [0.0, 0.0, 1.0],
+            [[-h, -h, h], [h, -h, h], [h, h, h], [-h, h, h]],
+        ),
+        (
+            [0.0, 0.0, -1.0],
+            [[h, -h, -h], [-h, -h, -h], [-h, h, -h], [h, h, -h]],
+        ),
+        (
+            [1.0, 0.0, 0.0],
+            [[h, -h, h], [h, -h, -h], [h, h, -h], [h, h, h]],
+        ),
+        (
+            [-1.0, 0.0, 0.0],
+            [[-h, -h, -h], [-h, -h, h], [-h, h, h], [-h, h, -h]],
+        ),
+        (
+            [0.0, 1.0, 0.0],
+            [[-h, h, h], [h, h, h], [h, h, -h], [-h, h, -h]],
+        ),
+        (
+            [0.0, -1.0, 0.0],
+            [[-h, -h, -h], [h, -h, -h], [h, -h, h], [-h, -h, h]],
+        ),
     ];
 
     let mut vertices = Vec::with_capacity(24);
@@ -201,7 +224,12 @@ pub fn generate_cube(size_m: f32) -> MeshBuffer {
 }
 
 /// Generates a subdivided horizontal plane in XZ (`+Y` up).
-pub fn generate_plane(width_m: f32, depth_m: f32, subdivisions_x: u32, subdivisions_z: u32) -> MeshBuffer {
+pub fn generate_plane(
+    width_m: f32,
+    depth_m: f32,
+    subdivisions_x: u32,
+    subdivisions_z: u32,
+) -> MeshBuffer {
     let sx = subdivisions_x.max(1);
     let sz = subdivisions_z.max(1);
     let mut vertices = Vec::with_capacity(((sx + 1) * (sz + 1)) as usize);
@@ -381,7 +409,10 @@ pub fn generate_uv_sphere(radius_m: f32, rings: u32, sectors: u32) -> MeshBuffer
             vertices.push(Vertex {
                 position: [radius * nx, radius * ny, radius * nz],
                 normal: [nx, ny, nz],
-                uv: [sec as f32 / s_count as f32, 1.0 - (ring as f32 / r_count as f32)],
+                uv: [
+                    sec as f32 / s_count as f32,
+                    1.0 - (ring as f32 / r_count as f32),
+                ],
             });
         }
     }

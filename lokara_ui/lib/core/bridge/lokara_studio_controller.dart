@@ -97,6 +97,7 @@ class LokaraStudioController extends ChangeNotifier {
   LokaraTechInvestigationSpec _techSpec =
       LokaraTechInvestigationSpec.fallbackV1();
   LokaraArchitectureSpec _archSpec = LokaraArchitectureSpec.fallbackV1();
+  LokaraBuildInfo _buildInfo = LokaraBuildInfo.fallbackV1();
   LokaraFfiBenchmarkResult? _ffiBenchmark;
   LokaraGpuProbeInfo? _gpuProbe;
   LokaraMediaCodecProbeInfo? _codecProbe;
@@ -119,6 +120,7 @@ class LokaraStudioController extends ChangeNotifier {
   LokaraProductScopeSpec get productSpec => _productSpec;
   LokaraTechInvestigationSpec get techSpec => _techSpec;
   LokaraArchitectureSpec get archSpec => _archSpec;
+  LokaraBuildInfo get buildInfo => _buildInfo;
   LokaraFfiBenchmarkResult? get ffiBenchmark => _ffiBenchmark;
   LokaraGpuProbeInfo? get gpuProbe => _gpuProbe;
   LokaraMediaCodecProbeInfo? get codecProbe => _codecProbe;
@@ -226,6 +228,17 @@ class LokaraStudioController extends ChangeNotifier {
         archDecoded['data'] is Map<String, dynamic>) {
       _archSpec = LokaraArchitectureSpec.fromRustJson(
         archDecoded['data'] as Map<String, dynamic>,
+      );
+    }
+
+    // Load Phase 1.1 Build Version & Licence Identity from Rust FFI.
+    final buildRaw = bridge.tryGetBuildInfo();
+    final buildDecoded = _decodeBridgeResponse(buildRaw);
+    if (buildDecoded != null &&
+        buildDecoded['ok'] == true &&
+        buildDecoded['data'] is Map<String, dynamic>) {
+      _buildInfo = LokaraBuildInfo.fromRustJson(
+        buildDecoded['data'] as Map<String, dynamic>,
       );
     }
 

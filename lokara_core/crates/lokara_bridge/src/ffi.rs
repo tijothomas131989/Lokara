@@ -162,7 +162,9 @@ pub unsafe extern "C" fn lokara_run_diagnostics(audited_at_utc: *const c_char) -
         let facade = guard
             .as_ref()
             .ok_or_else(|| "lokara_init has not been called".to_string())?;
-        Ok::<_, String>(crate::BridgeResponse::success(facade.run_full_diagnostics(&ts)))
+        Ok::<_, String>(crate::BridgeResponse::success(
+            facade.run_full_diagnostics(&ts),
+        ))
     }));
     match res {
         Ok(Ok(resp)) => into_c_json(&resp),
@@ -265,6 +267,22 @@ pub extern "C" fn lokara_get_architecture_decisions() -> *mut c_char {
     match res {
         Ok(resp) => into_c_json(&resp),
         Err(_) => error_c_json("panic inside lokara_get_architecture_decisions"),
+    }
+}
+
+/// Returns Phase 1.1 build version, target arch/OS, build profile, and licence identity JSON DTO.
+#[no_mangle]
+pub extern "C" fn lokara_get_build_info() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let info = lokara_domain::versioning::BuildVersioningSpec::current();
+        match info.validate() {
+            Ok(()) => crate::BridgeResponse::success(info),
+            Err(e) => crate::BridgeResponse::failure(e),
+        }
+    }));
+    match res {
+        Ok(resp) => into_c_json(&resp),
+        Err(_) => error_c_json("panic inside lokara_get_build_info"),
     }
 }
 
