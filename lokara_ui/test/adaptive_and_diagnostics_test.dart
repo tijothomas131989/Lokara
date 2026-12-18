@@ -942,17 +942,33 @@ void main() {
       expect(find.text('PHYS-001'), findsNothing);
 
       final allChip = find.widgetWithText(ChoiceChip, 'all (11)');
+      await tester.ensureVisible(allChip);
+      await tester.pumpAndSettle();
       await tester.tap(allChip);
       await tester.pumpAndSettle();
 
       final inspectBtn = find.text('Inspect 3.1 Spec & Taxonomies');
       await tester.ensureVisible(inspectBtn);
+      await tester.pumpAndSettle();
       await tester.tap(inspectBtn);
       await tester.pumpAndSettle();
 
       expect(find.text('WORLD_LOGIC_MASTER Spec v1.0.0'), findsOneWidget);
-      expect(find.text('10-Category Taxonomy (10)'), findsOneWidget);
-      expect(find.text('6-Tier Scope Hierarchy (6)'), findsOneWidget);
+      final sheetScrollable = find.byType(Scrollable).last;
+      final taxTitle = find.text('10-Category Taxonomy (10)');
+      await tester.scrollUntilVisible(
+        taxTitle,
+        200,
+        scrollable: sheetScrollable,
+      );
+      expect(taxTitle, findsOneWidget);
+      final scopeTitle = find.text('6-Tier Scope Hierarchy (6)');
+      await tester.scrollUntilVisible(
+        scopeTitle,
+        200,
+        scrollable: sheetScrollable,
+      );
+      expect(scopeTitle, findsOneWidget);
     },
   );
 }
