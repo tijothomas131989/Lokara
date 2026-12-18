@@ -4,6 +4,8 @@
 //! plus use cases for Projects, World Logic, Procedural World Generation,
 //! Sequential AI Specialist Orchestration, and Diagnostics Aggregation.
 
+pub mod telemetry_budget;
+
 use lokara_domain::diagnostics_model::{
     sanitize_diagnostic_text, DiagnosticSeverity, DiagnosticsSnapshot, IncidentRecord,
     RootCauseReport, SubsystemCheckResult, SubsystemGroup, SubsystemStatus,

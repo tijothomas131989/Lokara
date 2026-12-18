@@ -2,6 +2,7 @@
 //! (Phases 5, 7, 8, 12, 13 & 14).
 
 pub mod animation;
+pub mod audio;
 
 use animation::ArticulatedCharacter;
 use lokara_domain::geometry::{

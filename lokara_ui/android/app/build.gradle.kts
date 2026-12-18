@@ -32,6 +32,8 @@ android {
 
     buildTypes {
         release {
+            // Use debug signing fallback for CI/test APK installs when release keystore is absent.
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

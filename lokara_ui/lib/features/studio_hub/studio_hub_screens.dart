@@ -203,13 +203,15 @@ class _StudioProductionScreenState extends State<StudioProductionScreen> {
             const SizedBox(height: 16),
 
             // 3. Export Studio + Model Hub
-            GridView.count(
+            GridView(
               shrinkWrap: true,
               physics: const NeverScrollableScrollPhysics(),
-              crossAxisCount: metrics.isMultiPane ? 2 : 1,
-              crossAxisSpacing: 14,
-              mainAxisSpacing: 14,
-              childAspectRatio: metrics.isMultiPane ? 1.45 : 1.35,
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: metrics.isMultiPane ? 2 : 1,
+                crossAxisSpacing: 14,
+                mainAxisSpacing: 14,
+                mainAxisExtent: 250,
+              ),
               children: [
                 LokaraCard(
                   child: Column(

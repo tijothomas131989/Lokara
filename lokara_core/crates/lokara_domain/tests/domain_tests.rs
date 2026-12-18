@@ -196,3 +196,36 @@ fn diagnostics_health_score_and_sanitizer_work() {
     assert!(!sanitized.contains("/data/user/0/"));
     assert!(sanitized.contains("<REDACTED_PATH>"));
 }
+
+#[test]
+fn reference_images_enforce_format_consent_and_honest_multiview_coverage() {
+    use lokara_domain::references::{
+        evaluate_multiview_coverage, ReferenceAttachment, ReferenceKind,
+    };
+
+    let unconsented = ReferenceAttachment {
+        reference_id: "ref_1".into(),
+        relative_path: "references/person.jpg".into(),
+        kind: ReferenceKind::IdentifiablePersonMultiView,
+        file_size_bytes: 1024,
+        consent_confirmed: false,
+        source_notes: "portrait".into(),
+        view_angle_deg: Some(0.0),
+    };
+    assert!(unconsented.validate().is_err());
+
+    let valid_env = ReferenceAttachment {
+        reference_id: "ref_2".into(),
+        relative_path: "references/valley.png".into(),
+        kind: ReferenceKind::EnvironmentMood,
+        file_size_bytes: 2048,
+        consent_confirmed: true,
+        source_notes: "landscape".into(),
+        view_angle_deg: Some(45.0),
+    };
+    assert!(valid_env.validate().is_ok());
+
+    let coverage = evaluate_multiview_coverage(&[valid_env]);
+    assert_eq!(coverage.confidence_label, "low_single_or_partial_view");
+    assert!(!coverage.warnings.is_empty());
+}

@@ -364,3 +364,41 @@ fn character_animation_gltf_3mf_and_still_export_pipeline() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn audio_timeline_fade_and_adaptive_thermal_budget_governor_work() {
+    use lokara_app::telemetry_budget::{
+        evaluate_adaptive_budget, DeviceTelemetrySnapshot, ThermalState,
+    };
+    use lokara_domain::project::QualityTier;
+    use lokara_engine::audio::AudioClipTrack;
+
+    let clip = AudioClipTrack {
+        clip_id: "waterfall_ambience".into(),
+        relative_asset_path: "audio/waterfall.wav".into(),
+        start_s: 1.0,
+        duration_s: 5.0,
+        trim_in_s: 0.0,
+        volume: 0.8,
+        fade_in_s: 1.0,
+        fade_out_s: 1.0,
+        ambient_position: Some([0.0, 2.0, -10.0]),
+        licence: "CC0-1.0".into(),
+        attribution: "LOKARA Field Sample".into(),
+    };
+    assert_eq!(clip.gain_at_time(0.5), 0.0);
+    assert!((clip.gain_at_time(1.5) - 0.4).abs() < 1e-4);
+    assert!((clip.gain_at_time(3.5) - 0.8).abs() < 1e-4);
+    assert!((clip.gain_at_time(5.5) - 0.4).abs() < 1e-4);
+
+    let critical_dev = DeviceTelemetrySnapshot {
+        free_ram_mb: 750,
+        thermal_state: ThermalState::Critical,
+        p95_frame_ms: 48.0,
+        available_storage_mb: 1200,
+    };
+    let decision = evaluate_adaptive_budget(QualityTier::Advanced, &critical_dev);
+    assert_eq!(decision.recommended_tier, QualityTier::Simplified);
+    assert!(!decision.allow_ai_model_load);
+    assert!(decision.pause_background_chunks);
+}

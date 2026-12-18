@@ -143,17 +143,20 @@ class _DiagnosticsControlCenterScreenState
                           ),
                           const SizedBox(height: 14),
                           if (report != null)
-                            GridView.count(
+                            GridView(
                               shrinkWrap: true,
                               physics: const NeverScrollableScrollPhysics(),
-                              crossAxisCount:
-                                  metrics.sizeClass ==
-                                      LokaraWindowSizeClass.compact
-                                  ? 2
-                                  : 4,
-                              crossAxisSpacing: 10,
-                              mainAxisSpacing: 10,
-                              childAspectRatio: 1.5,
+                              gridDelegate:
+                                  SliverGridDelegateWithFixedCrossAxisCount(
+                                    crossAxisCount:
+                                        metrics.sizeClass ==
+                                            LokaraWindowSizeClass.compact
+                                        ? 2
+                                        : 4,
+                                    crossAxisSpacing: 10,
+                                    mainAxisSpacing: 10,
+                                    mainAxisExtent: 118,
+                                  ),
                               children: [
                                 LokaraKpiTile(
                                   icon: Icons.check_circle_rounded,
