@@ -217,6 +217,8 @@ void main() {
       250,
       scrollable: find.byType(Scrollable).first,
     );
+    await tester.ensureVisible(archBtn);
+    await tester.pumpAndSettle();
     await tester.tap(archBtn);
     await tester.pumpAndSettle();
 
