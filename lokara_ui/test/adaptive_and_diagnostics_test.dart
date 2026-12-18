@@ -680,7 +680,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text('Delete "Renamed Valley"?'), findsOneWidget);
-      await tester.tap(find.widgetWithText(FilledButton, 'Delete'));
+      await tester.tap(find.widgetWithText(ElevatedButton, 'Delete'));
       await tester.pumpAndSettle();
       expect(find.text('Renamed Valley'), findsNothing);
     },
