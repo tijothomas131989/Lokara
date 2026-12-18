@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-import '../../core/bridge/lokara_models.dart';
 import '../../core/bridge/lokara_studio_controller.dart';
 import '../../core/design_system/layout/window_size_class.dart';
 import '../../core/design_system/theme/lokara_color_tokens.dart';

@@ -321,7 +321,7 @@ class LokaraStudioController extends ChangeNotifier {
     final rustBridgeReportedOk = rustDiagResp?['ok'] == true;
 
     final items = <LokaraSubsystemHealth>[
-      LokaraSubsystemHealth(
+      const LokaraSubsystemHealth(
         id: 'app_startup',
         name: 'Application & Startup',
         status: LokaraSubsystemStatus.healthy,
@@ -329,7 +329,7 @@ class LokaraStudioController extends ChangeNotifier {
         summary: 'Frame 1 rendered non-blocking; zero uncaught exceptions.',
         latencyMs: 1,
       ),
-      LokaraSubsystemHealth(
+      const LokaraSubsystemHealth(
         id: 'ui_adaptive',
         name: 'UI, Adaptive Layout & Navigation',
         status: LokaraSubsystemStatus.healthy,
@@ -378,7 +378,7 @@ class LokaraStudioController extends ChangeNotifier {
             '${_rules.length} WORLD_LOGIC_MASTER.md rules loaded (${_nativeConnected ? "Rust synced" : "UI seed"}).',
         latencyMs: 1,
       ),
-      LokaraSubsystemHealth(
+      const LokaraSubsystemHealth(
         id: 'world_engine',
         name: 'Procedural Geometry & World Engine',
         status: LokaraSubsystemStatus.warning,
@@ -386,7 +386,7 @@ class LokaraStudioController extends ChangeNotifier {
         summary: 'Rust generators unit-tested; live viewport mesh streaming queued after Phase 0.2/5.',
         latencyMs: 1,
       ),
-      LokaraSubsystemHealth(
+      const LokaraSubsystemHealth(
         id: 'physics_sim',
         name: 'Physics & Environmental Simulation',
         status: LokaraSubsystemStatus.warning,
@@ -394,7 +394,7 @@ class LokaraStudioController extends ChangeNotifier {
         summary: 'Fixed-timestep Rust tests pass; real-time simulation loop queued for Phase 8.',
         latencyMs: 1,
       ),
-      LokaraSubsystemHealth(
+      const LokaraSubsystemHealth(
         id: 'model_hub',
         name: 'Model Hub & Local Model Storage',
         status: LokaraSubsystemStatus.warning,
@@ -402,7 +402,7 @@ class LokaraStudioController extends ChangeNotifier {
         summary: 'Offline 0-model baseline guaranteed; HTTPS GGUF downloader queued for Phase 9.',
         latencyMs: 1,
       ),
-      LokaraSubsystemHealth(
+      const LokaraSubsystemHealth(
         id: 'ai_director',
         name: 'AI Runtime Orchestrator & Director',
         status: LokaraSubsystemStatus.warning,
@@ -410,7 +410,7 @@ class LokaraStudioController extends ChangeNotifier {
         summary: 'Deterministic plan schema ready in Rust; local llama.cpp adapter queued for Phase 10.',
         latencyMs: 1,
       ),
-      LokaraSubsystemHealth(
+      const LokaraSubsystemHealth(
         id: 'camera_timeline',
         name: 'Camera, Animation & Timeline',
         status: LokaraSubsystemStatus.warning,
@@ -418,7 +418,7 @@ class LokaraStudioController extends ChangeNotifier {
         summary: 'UI scrubber staged; live 3-shot viewport playback queued for Phase 14.',
         latencyMs: 1,
       ),
-      LokaraSubsystemHealth(
+      const LokaraSubsystemHealth(
         id: 'export_pipelines',
         name: 'Video, Still-Image & 3D-Print Export',
         status: LokaraSubsystemStatus.warning,
@@ -436,7 +436,7 @@ class LokaraStudioController extends ChangeNotifier {
             : 'Scoped storage policy validated.',
         latencyMs: 1,
       ),
-      LokaraSubsystemHealth(
+      const LokaraSubsystemHealth(
         id: 'security_privacy',
         name: 'Security, Privacy & Rights',
         status: LokaraSubsystemStatus.healthy,
@@ -444,7 +444,7 @@ class LokaraStudioController extends ChangeNotifier {
         summary: 'Phase 0.1 product_spec & PII path masking active.',
         latencyMs: 1,
       ),
-      LokaraSubsystemHealth(
+      const LokaraSubsystemHealth(
         id: 'l10n_a11y_theme',
         name: 'Localization, Accessibility & Theme',
         status: LokaraSubsystemStatus.healthy,
