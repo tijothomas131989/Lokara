@@ -30,6 +30,7 @@ class LokaraNativeBridge {
     required int seed,
   }) => null;
   String? tryListWorldRules() => null;
+  String? tryGetMasterLogicSpec() => null;
   String? tryRunDiagnostics(String auditedAtUtc) => null;
   String? trySaveUiState(String stateJson) => null;
   String? tryLoadUiState() => null;

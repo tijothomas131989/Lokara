@@ -9,6 +9,7 @@ import 'package:lokara_ui/core/design_system/widgets/lokara_feedback.dart';
 import 'package:lokara_ui/features/diagnostics/diagnostics_screen.dart';
 import 'package:lokara_ui/features/projects/projects_screen.dart';
 import 'package:lokara_ui/features/settings/settings_screen.dart';
+import 'package:lokara_ui/features/world_logic/world_logic_screen.dart';
 
 void main() {
   testWidgets(
@@ -826,4 +827,132 @@ void main() {
     expect(dirty.storageExhaustionRisk, isTrue);
     expect(dirty.orphanTmpFiles, ['project.json.tmp']);
   });
+
+  test('Phase 3.1 LogicMasterSpec & WorldRuleItem parse taxonomies, variables & tests', () {
+    final spec = LokaraLogicMasterSpec.fromRustJson({
+      'schema_version': '1.0.0',
+      'rule_id_convention': 'UPPERCASE_PREFIX-NNN',
+      'categories': [
+        {
+          'key': 'lighting',
+          'label': 'lighting',
+          'description': 'Sun elevation and contrast',
+        },
+      ],
+      'rule_types': [
+        {
+          'key': 'creative_override',
+          'label': 'Creative Override',
+          'description': 'Safe artistic tuning',
+        },
+      ],
+      'scopes': [
+        {
+          'key': 'core_physical',
+          'label': '1. Core Physical',
+          'description': 'Fundamental physics',
+        },
+      ],
+      'override_policies': ['forbid', 'allow_within_scope'],
+      'priority_override_rule': 'Lower scope cannot override forbid',
+      'metadata_block_syntax': 'yaml block',
+      'formula_unit_syntax': 'safe AST',
+      'allowed_units': ['m', 'deg', 'm/s^2'],
+      'allowlisted_ops': ['physics.set_gravity_y', 'lighting.sun_elevation'],
+      'introduction': 'Curated read-only seed',
+      'limitations': ['Bounded mobile rule budget'],
+    });
+    expect(spec.loadedFromRustFfi, isTrue);
+    expect(spec.schemaVersion, '1.0.0');
+    expect(spec.categories.first.key, 'lighting');
+    expect(spec.allowedUnits, contains('m/s^2'));
+
+    final parsedRule = LokaraWorldRuleItem.fromRustJson({
+      'id': 'LIGHT-001',
+      'heading': 'Golden Hour Solar Elevation Floor',
+      'category': 'lighting',
+      'rule_type': 'creative_override',
+      'scope': 'scene',
+      'priority': 60,
+      'override_policy': 'allow_within_scope',
+      'dependencies': ['WATR-001'],
+      'operation': {
+        'op_id': 'lighting.sun_elevation',
+        'expr': 'max(8.0, sun_elevation_deg)',
+      },
+      'variables': [
+        {
+          'name': 'sun_elevation_deg',
+          'value_type': 'float',
+          'unit': 'deg',
+          'default_value': 22.0,
+          'min_value': 8.0,
+          'max_value': 85.0,
+        },
+      ],
+      'tests': [
+        {'name': 'raises_horizon_sun'},
+      ],
+      'explanation': 'Keeps terrain relief readable.',
+    });
+    expect(parsedRule.id, 'LIGHT-001');
+    expect(parsedRule.priority, 60);
+    expect(parsedRule.variables.first.unit, 'deg');
+    expect(parsedRule.dependencies, ['WATR-001']);
+    expect(parsedRule.tests.first.name, 'raises_horizon_sun');
+  });
+
+  testWidgets(
+    'Phase 3.1 WorldLogicScreen filters categories and inspects schema v1.0.0 taxonomies',
+    (tester) async {
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      final themeCtrl = LokaraThemeController();
+      addTearDown(themeCtrl.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LokaraThemeFactory.buildThemeData(
+            family: themeCtrl.family,
+            mode: themeCtrl.mode,
+          ),
+          home: Scaffold(
+            body: ListenableBuilder(
+              listenable: ctrl,
+              builder: (context, _) => WorldLogicScreen(controller: ctrl),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Schema v1.0.0 • 11 curated rules • 10 categories'),
+        findsOneWidget,
+      );
+      expect(find.text('PHYS-001'), findsOneWidget);
+      expect(find.text('PERF-001'), findsNothing); // offscreen until scrolled
+
+      final lightingChip = find.widgetWithText(ChoiceChip, 'lighting');
+      await tester.ensureVisible(lightingChip);
+      await tester.tap(lightingChip);
+      await tester.pumpAndSettle();
+
+      expect(find.text('LIGHT-001'), findsOneWidget);
+      expect(find.text('PHYS-001'), findsNothing);
+
+      final allChip = find.widgetWithText(ChoiceChip, 'all (11)');
+      await tester.tap(allChip);
+      await tester.pumpAndSettle();
+
+      final inspectBtn = find.text('Inspect 3.1 Spec & Taxonomies');
+      await tester.ensureVisible(inspectBtn);
+      await tester.tap(inspectBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.text('WORLD_LOGIC_MASTER Spec v1.0.0'), findsOneWidget);
+      expect(find.text('10-Category Taxonomy (10)'), findsOneWidget);
+      expect(find.text('6-Tier Scope Hierarchy (6)'), findsOneWidget);
+    },
+  );
 }

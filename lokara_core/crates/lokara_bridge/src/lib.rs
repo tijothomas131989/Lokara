@@ -22,7 +22,7 @@ use lokara_domain::diagnostics_model::{DiagnosticsSnapshot, SubsystemGroup};
 use lokara_domain::director_contract::ProductionPlan;
 use lokara_domain::geometry::generate_cube;
 use lokara_domain::lifecycle::UiSessionState;
-use lokara_domain::logic::{RuleConflict, WorldRule};
+use lokara_domain::logic::{LogicMasterSpec, RuleConflict, WorldRule};
 use lokara_domain::product_spec::ProductScopeSpec;
 use lokara_domain::project::{
     ProjectHealthStatus, ProjectIntegrityReport, ProjectInventoryItem, ProjectManifest,
@@ -601,6 +601,10 @@ impl LokaraRuntimeFacade {
             Ok(reg) => BridgeResponse::success(reg.list_all().into_iter().cloned().collect()),
             Err(e) => BridgeResponse::from_app_error(e),
         }
+    }
+
+    pub fn get_master_logic_spec(&self) -> BridgeResponse<LogicMasterSpec> {
+        BridgeResponse::success(LogicMasterSpec::v1())
     }
 
     pub fn check_rule_conflicts(&self, rule: &WorldRule) -> BridgeResponse<Vec<RuleConflict>> {

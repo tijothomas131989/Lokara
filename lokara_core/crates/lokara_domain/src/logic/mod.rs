@@ -7,10 +7,18 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use thiserror::Error;
 
+pub const MASTER_LOGIC_SCHEMA_VERSION: &str = "1.0.0";
+
 #[derive(Debug, Error)]
 pub enum LogicDomainError {
     #[error("rule parsing error at line {line}: {message}")]
     ParseError { line: usize, message: String },
+    #[error("invalid rule ID '{0}': expected UPPERCASE_PREFIX-NNN (e.g. PHYS-001)")]
+    InvalidRuleId(String),
+    #[error("unknown rule category '{0}'")]
+    UnknownCategory(String),
+    #[error("unknown override_policy '{0}'")]
+    InvalidOverridePolicy(String),
     #[error("duplicate rule ID: {0}")]
     DuplicateRuleId(String),
     #[error("unknown operation ID (not in allowlist): {0}")]
@@ -69,6 +77,241 @@ pub struct RuleOperation {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RuleVariableSpec {
+    pub name: String,
+    pub value_type: String,
+    pub unit: String,
+    pub default_value: serde_json::Value,
+    pub min_value: Option<f64>,
+    pub max_value: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RuleTestCase {
+    pub name: String,
+    pub inputs: HashMap<String, serde_json::Value>,
+    pub expected: HashMap<String, serde_json::Value>,
+}
+
+pub const RULE_CATEGORY_TAXONOMY: [(&str, &str); 10] = [
+    (
+        "physics",
+        "Gravity, rigid bodies, collision response & kinetic conservation",
+    ),
+    (
+        "terrain",
+        "Heightfields, slope thresholds, valley drainage & rock strata",
+    ),
+    (
+        "vegetation",
+        "Tree scatter density, slope caps & biome placement bounds",
+    ),
+    (
+        "water",
+        "River downhill gradients, waterfalls, lakes & pool buoyancy",
+    ),
+    (
+        "cinematography",
+        "Camera clearance, spline speed, focal lengths & framing",
+    ),
+    (
+        "character",
+        "Locomotion speed bounds, foot-planting & joint angle caps",
+    ),
+    (
+        "lighting",
+        "Sun elevation, golden hour color temperature & shadow contrast",
+    ),
+    (
+        "weather",
+        "Valley mist opacity, waterfall spray height & wind sway",
+    ),
+    (
+        "export_print",
+        "Manifold watertightness, wall thickness & video frame bounds",
+    ),
+    (
+        "performance",
+        "RAM/thermal LOD scaling, draw-call & texture memory budgets",
+    ),
+];
+
+pub const OVERRIDE_POLICIES: [&str; 4] = [
+    "forbid",
+    "explicit_approval_only",
+    "allow_conditional",
+    "allow_within_scope",
+];
+
+pub const ALLOWED_FORMULA_UNITS: [&str; 8] =
+    ["m", "m/s", "m/s^2", "deg", "mm", "s", "ratio", "bool"];
+
+/// Validates rule IDs against `PREFIX-NNN` (e.g., `PHYS-001`, `LIGHT-001`).
+pub fn validate_rule_id(id: &str) -> Result<(), LogicDomainError> {
+    let Some((prefix, suffix)) = id.split_once('-') else {
+        return Err(LogicDomainError::InvalidRuleId(id.to_string()));
+    };
+    if !(3..=8).contains(&prefix.len()) || !prefix.bytes().all(|b| b.is_ascii_uppercase()) {
+        return Err(LogicDomainError::InvalidRuleId(id.to_string()));
+    }
+    if !(3..=4).contains(&suffix.len()) || !suffix.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(LogicDomainError::InvalidRuleId(id.to_string()));
+    }
+    Ok(())
+}
+
+pub fn is_valid_category(category: &str) -> bool {
+    RULE_CATEGORY_TAXONOMY.iter().any(|(c, _)| *c == category)
+}
+
+pub fn is_valid_override_policy(policy: &str) -> bool {
+    OVERRIDE_POLICIES.contains(&policy)
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SpecEntryDto {
+    pub key: String,
+    pub label: String,
+    pub description: String,
+}
+
+/// Machine-readable Phase 3.1 contract for `WORLD_LOGIC_MASTER.md` UI & Agent inspection.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogicMasterSpec {
+    pub schema_version: String,
+    pub rule_id_convention: String,
+    pub categories: Vec<SpecEntryDto>,
+    pub rule_types: Vec<SpecEntryDto>,
+    pub scopes: Vec<SpecEntryDto>,
+    pub override_policies: Vec<String>,
+    pub priority_override_rule: String,
+    pub metadata_block_syntax: String,
+    pub formula_unit_syntax: String,
+    pub allowed_units: Vec<String>,
+    pub allowlisted_ops: Vec<String>,
+    pub introduction: String,
+    pub limitations: Vec<String>,
+}
+
+impl LogicMasterSpec {
+    pub fn v1() -> Self {
+        Self {
+            schema_version: MASTER_LOGIC_SCHEMA_VERSION.into(),
+            rule_id_convention:
+                "UPPERCASE_PREFIX-NNN (3..8 uppercase letters, dash, 3..4 digits, e.g. PHYS-001)"
+                    .into(),
+            categories: RULE_CATEGORY_TAXONOMY
+                .iter()
+                .map(|(k, d)| SpecEntryDto {
+                    key: (*k).into(),
+                    label: (*k).replace('_', " "),
+                    description: (*d).into(),
+                })
+                .collect(),
+            rule_types: vec![
+                SpecEntryDto {
+                    key: "physical_truth".into(),
+                    label: "Physical Truth".into(),
+                    description: "Real-world physical laws such as gravity and downhill flow."
+                        .into(),
+                },
+                SpecEntryDto {
+                    key: "simulation_approximation".into(),
+                    label: "Simulation Approximation".into(),
+                    description:
+                        "Bounded heuristics keeping procedural worlds believable on mobile."
+                            .into(),
+                },
+                SpecEntryDto {
+                    key: "creative_override".into(),
+                    label: "Creative Override".into(),
+                    description: "Artistic or story-specific adjustments within safe scope bounds."
+                        .into(),
+                },
+                SpecEntryDto {
+                    key: "engine_constraint".into(),
+                    label: "Engine Constraint".into(),
+                    description:
+                        "Safety invariants protecting viewport rendering, printing & memory."
+                            .into(),
+                },
+            ],
+            scopes: vec![
+                SpecEntryDto {
+                    key: "core_physical".into(),
+                    label: "1. core_physical".into(),
+                    description: "Highest authority; requires explicit user approval to override."
+                        .into(),
+                },
+                SpecEntryDto {
+                    key: "engine".into(),
+                    label: "2. engine".into(),
+                    description: "Engine invariants & export print/camera clearance gates.".into(),
+                },
+                SpecEntryDto {
+                    key: "project".into(),
+                    label: "3. project".into(),
+                    description: "Project-wide rules persisting across all scenes.".into(),
+                },
+                SpecEntryDto {
+                    key: "scene".into(),
+                    label: "4. scene".into(),
+                    description: "Scene-specific conditions and local overrides.".into(),
+                },
+                SpecEntryDto {
+                    key: "object".into(),
+                    label: "5. object".into(),
+                    description: "Single object transform or material overrides.".into(),
+                },
+                SpecEntryDto {
+                    key: "temporary_preview".into(),
+                    label: "6. temporary_preview".into(),
+                    description: "Lowest authority; non-persistent live viewport experiment.".into(),
+                },
+            ],
+            override_policies: OVERRIDE_POLICIES.iter().map(|s| (*s).into()).collect(),
+            priority_override_rule:
+                "Higher scope authority takes precedence. Within equal scope, higher integer priority wins; equal priorities require explicit conflict resolution."
+                    .into(),
+            metadata_block_syntax:
+                "Each rule begins with a level-2 Markdown heading followed by a fenced ```yaml or ```json block specifying id, heading, category, rule_type, scope, priority, override_policy, status, version, author, tags, variables, conditions, operation, dependencies, and tests."
+                    .into(),
+            formula_unit_syntax:
+                "Pure sandboxed expressions supporting +, -, *, /, max(), <=, >=, && over declared SI variables (no loops, I/O, or arbitrary calls)."
+                    .into(),
+            allowed_units: ALLOWED_FORMULA_UNITS.iter().map(|s| (*s).into()).collect(),
+            allowlisted_ops: vec![
+                "physics.set_gravity_y",
+                "scatter.allow_vegetation",
+                "water.validate_downhill",
+                "camera.enforce_clearance",
+                "camera.fov_bounds",
+                "mesh.validate_printable",
+                "terrain.clamp_slope",
+                "character.ground_snap",
+                "lighting.sun_elevation",
+                "weather.mist_density",
+                "perf.lod_budget",
+            ]
+            .into_iter()
+            .map(Into::into)
+            .collect(),
+            introduction:
+                "WORLD_LOGIC_MASTER.md is LOKARA's single authoritative declarative knowledge file governing how 3D worlds behave physically, visually, and safely on mobile hardware."
+                    .into(),
+            limitations: vec![
+                "Evaluates pure declarative math & comparisons only (depth <= 64); no arbitrary code or network calls."
+                    .into(),
+                "Cannot execute GPU shaders or real-time fluid CFD; approximations guide procedural Rust generators."
+                    .into(),
+                "Lower scopes (project/scene/object) cannot silently override CorePhysical or Engine rules."
+                    .into(),
+            ],
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct WorldRule {
     pub id: String,
     pub heading: String,
@@ -79,11 +322,21 @@ pub struct WorldRule {
     pub override_policy: String,
     pub status: String,
     pub version: String,
+    #[serde(default = "default_author")]
+    pub author: String,
     pub tags: Vec<String>,
+    #[serde(default)]
+    pub variables: Vec<RuleVariableSpec>,
     pub conditions: Vec<RuleCondition>,
     pub operation: RuleOperation,
     pub dependencies: Vec<String>,
+    #[serde(default)]
+    pub tests: Vec<RuleTestCase>,
     pub explanation: String,
+}
+
+fn default_author() -> String {
+    "lokara_core_seed".to_string()
 }
 
 /// Allowlisted safe operations that declarative rules may bind to.
@@ -94,8 +347,13 @@ pub fn is_allowlisted_op(op_id: &str) -> bool {
             | "scatter.allow_vegetation"
             | "water.validate_downhill"
             | "camera.enforce_clearance"
+            | "camera.fov_bounds"
             | "mesh.validate_printable"
             | "terrain.clamp_slope"
+            | "character.ground_snap"
+            | "lighting.sun_elevation"
+            | "weather.mist_density"
+            | "perf.lod_budget"
     )
 }
 
@@ -129,6 +387,15 @@ impl RuleRegistry {
     pub fn from_rules(rules: Vec<WorldRule>) -> Result<Self, LogicDomainError> {
         let mut reg = Self::default();
         for rule in rules {
+            validate_rule_id(&rule.id)?;
+            if !is_valid_category(&rule.category) {
+                return Err(LogicDomainError::UnknownCategory(rule.category));
+            }
+            if !is_valid_override_policy(&rule.override_policy) {
+                return Err(LogicDomainError::InvalidOverridePolicy(
+                    rule.override_policy,
+                ));
+            }
             if reg.rules.contains_key(&rule.id) {
                 return Err(LogicDomainError::DuplicateRuleId(rule.id));
             }
@@ -484,15 +751,66 @@ fn parse_simple_yaml_rule(
     let mut override_policy = "explicit_approval_only".to_string();
     let mut status = "active".to_string();
     let mut version = "1.0.0".to_string();
+    let mut author = default_author();
     let mut tags = Vec::new();
+    let mut variables: Vec<RuleVariableSpec> = Vec::new();
     let mut op_id = String::new();
     let mut expr = String::new();
     let mut dependencies = Vec::new();
     let mut conditions = Vec::new();
+    let mut tests: Vec<RuleTestCase> = Vec::new();
 
     let mut section = "";
     let mut cond_field = String::new();
     let mut cond_op = ConditionOp::Eq;
+    let mut cur_var_name = String::new();
+    let mut cur_var_type = "float".to_string();
+    let mut cur_var_unit = "m".to_string();
+    let mut cur_var_default = serde_json::json!(0.0);
+    let mut cur_var_min: Option<f64> = None;
+    let mut cur_var_max: Option<f64> = None;
+    let mut cur_test_name = String::new();
+    let mut cur_test_sub = "";
+    let mut cur_test_inputs: HashMap<String, serde_json::Value> = HashMap::new();
+    let mut cur_test_expected: HashMap<String, serde_json::Value> = HashMap::new();
+
+    let flush_var = |variables: &mut Vec<RuleVariableSpec>,
+                     name: &mut String,
+                     vtype: &mut String,
+                     unit: &mut String,
+                     def: &mut serde_json::Value,
+                     min_v: &mut Option<f64>,
+                     max_v: &mut Option<f64>| {
+        if !name.is_empty() {
+            variables.push(RuleVariableSpec {
+                name: name.clone(),
+                value_type: vtype.clone(),
+                unit: unit.clone(),
+                default_value: def.clone(),
+                min_value: *min_v,
+                max_value: *max_v,
+            });
+            name.clear();
+            *vtype = "float".to_string();
+            *unit = "m".to_string();
+            *def = serde_json::json!(0.0);
+            *min_v = None;
+            *max_v = None;
+        }
+    };
+    let flush_test = |tests: &mut Vec<RuleTestCase>,
+                      name: &mut String,
+                      inputs: &mut HashMap<String, serde_json::Value>,
+                      expected: &mut HashMap<String, serde_json::Value>| {
+        if !name.is_empty() {
+            tests.push(RuleTestCase {
+                name: name.clone(),
+                inputs: std::mem::take(inputs),
+                expected: std::mem::take(expected),
+            });
+            name.clear();
+        }
+    };
 
     for (offset, raw) in yaml.lines().enumerate() {
         let line = raw.trim();
@@ -501,7 +819,23 @@ fn parse_simple_yaml_rule(
         }
         let indent = raw.len() - raw.trim_start().len();
         if indent == 0 {
+            flush_var(
+                &mut variables,
+                &mut cur_var_name,
+                &mut cur_var_type,
+                &mut cur_var_unit,
+                &mut cur_var_default,
+                &mut cur_var_min,
+                &mut cur_var_max,
+            );
+            flush_test(
+                &mut tests,
+                &mut cur_test_name,
+                &mut cur_test_inputs,
+                &mut cur_test_expected,
+            );
             section = "";
+            cur_test_sub = "";
             if let Some((k, v)) = line.split_once(':') {
                 let key = k.trim();
                 let val = v.trim().trim_matches('"');
@@ -550,10 +884,36 @@ fn parse_simple_yaml_rule(
                     "override_policy" => override_policy = val.to_string(),
                     "status" => status = val.to_string(),
                     "version" => version = val.to_string(),
+                    "author" => author = val.to_string(),
                     "tags" => tags = parse_inline_list(val),
                     "dependencies" => dependencies = parse_inline_list(val),
+                    "variables" => section = "variables",
                     "conditions" => section = "conditions",
                     "operation" => section = "operation",
+                    "tests" => section = "tests",
+                    _ => {}
+                }
+            }
+        } else if section == "variables" {
+            if indent <= 2 && line.ends_with(':') {
+                flush_var(
+                    &mut variables,
+                    &mut cur_var_name,
+                    &mut cur_var_type,
+                    &mut cur_var_unit,
+                    &mut cur_var_default,
+                    &mut cur_var_min,
+                    &mut cur_var_max,
+                );
+                cur_var_name = line.trim_end_matches(':').trim().to_string();
+            } else if let Some((k, v)) = line.split_once(':') {
+                let val = v.trim().trim_matches('"');
+                match k.trim() {
+                    "type" => cur_var_type = val.to_string(),
+                    "unit" => cur_var_unit = val.to_string(),
+                    "default" => cur_var_default = parse_yaml_scalar(val),
+                    "min" => cur_var_min = val.parse::<f64>().ok(),
+                    "max" => cur_var_max = val.parse::<f64>().ok(),
                     _ => {}
                 }
             }
@@ -583,29 +943,62 @@ fn parse_simple_yaml_rule(
                             _ => ConditionOp::Eq,
                         }
                     }
-                    "value" => {
-                        let json_val = if val == "true" {
-                            serde_json::Value::Bool(true)
-                        } else if val == "false" {
-                            serde_json::Value::Bool(false)
-                        } else if let Ok(n) = val.parse::<f64>() {
-                            serde_json::json!(n)
-                        } else {
-                            serde_json::Value::String(val.to_string())
-                        };
-                        if !cond_field.is_empty() {
-                            conditions.push(RuleCondition {
-                                field: cond_field.clone(),
-                                op: cond_op,
-                                value: json_val,
-                            });
-                        }
+                    "value" if !cond_field.is_empty() => {
+                        conditions.push(RuleCondition {
+                            field: cond_field.clone(),
+                            op: cond_op,
+                            value: parse_yaml_scalar(val),
+                        });
+                    }
+                    _ => {}
+                }
+            }
+        } else if section == "tests" {
+            if line.starts_with("- ") {
+                let cleaned = line.trim_start_matches("- ").trim();
+                if let Some(("name", v)) = cleaned.split_once(':') {
+                    flush_test(
+                        &mut tests,
+                        &mut cur_test_name,
+                        &mut cur_test_inputs,
+                        &mut cur_test_expected,
+                    );
+                    cur_test_name = v.trim().trim_matches('"').to_string();
+                    cur_test_sub = "";
+                }
+            } else if line == "inputs:" {
+                cur_test_sub = "inputs";
+            } else if line == "expected:" {
+                cur_test_sub = "expected";
+            } else if let Some((k, v)) = line.split_once(':') {
+                let scalar = parse_yaml_scalar(v.trim().trim_matches('"'));
+                match cur_test_sub {
+                    "inputs" => {
+                        cur_test_inputs.insert(k.trim().to_string(), scalar);
+                    }
+                    "expected" => {
+                        cur_test_expected.insert(k.trim().to_string(), scalar);
                     }
                     _ => {}
                 }
             }
         }
     }
+    flush_var(
+        &mut variables,
+        &mut cur_var_name,
+        &mut cur_var_type,
+        &mut cur_var_unit,
+        &mut cur_var_default,
+        &mut cur_var_min,
+        &mut cur_var_max,
+    );
+    flush_test(
+        &mut tests,
+        &mut cur_test_name,
+        &mut cur_test_inputs,
+        &mut cur_test_expected,
+    );
 
     if id.is_empty() || heading.is_empty() || category.is_empty() || op_id.is_empty() {
         return Err(LogicDomainError::ParseError {
@@ -625,12 +1018,27 @@ fn parse_simple_yaml_rule(
         override_policy,
         status,
         version,
+        author,
         tags,
+        variables,
         conditions,
         operation: RuleOperation { op_id, expr },
         dependencies,
+        tests,
         explanation,
     })
+}
+
+fn parse_yaml_scalar(val: &str) -> serde_json::Value {
+    if val == "true" {
+        serde_json::Value::Bool(true)
+    } else if val == "false" {
+        serde_json::Value::Bool(false)
+    } else if let Ok(n) = val.parse::<f64>() {
+        serde_json::json!(n)
+    } else {
+        serde_json::Value::String(val.to_string())
+    }
 }
 
 fn parse_inline_list(raw: &str) -> Vec<String> {

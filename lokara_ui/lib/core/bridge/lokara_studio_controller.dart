@@ -43,6 +43,24 @@ class LokaraStudioController extends ChangeNotifier {
       opId: 'physics.set_gravity_y',
       expression: '-9.80665',
       explanation: 'Applies downward terrestrial gravity along the world -Y axis in metres per second squared.',
+      priority: 100,
+      overridePolicy: 'forbid',
+      variables: [
+        LokaraRuleVariableSpec(
+          name: 'gravity_y',
+          valueType: 'float',
+          unit: 'm/s^2',
+          defaultValue: -9.80665,
+          minValue: -20.0,
+          maxValue: -0.5,
+        ),
+      ],
+      tests: [
+        LokaraRuleTestCase(
+          name: 'earth_gravity_locked',
+          expected: {'gravity_y': -9.80665},
+        ),
+      ],
     ),
     const LokaraWorldRuleItem(
       id: 'TERR-001',
@@ -53,6 +71,46 @@ class LokaraStudioController extends ChangeNotifier {
       opId: 'scatter.allow_vegetation',
       expression: 'terrain.slope_deg <= 38.0',
       explanation: 'Prevents trees from spawning on sheer cliff faces by limiting scatter to slopes <= 38 degrees.',
+      priority: 75,
+      overridePolicy: 'allow_within_scope',
+      dependencies: ['TERR-002'],
+      variables: [
+        LokaraRuleVariableSpec(
+          name: 'slope_deg',
+          valueType: 'float',
+          unit: 'deg',
+          defaultValue: 38.0,
+          minValue: 0.0,
+          maxValue: 90.0,
+        ),
+      ],
+      tests: [
+        LokaraRuleTestCase(name: 'gentle_slope_allows_pine'),
+        LokaraRuleTestCase(name: 'cliff_face_blocks_pine'),
+      ],
+    ),
+    const LokaraWorldRuleItem(
+      id: 'TERR-002',
+      heading: 'Mountain Cliff Slope Clamp',
+      category: 'terrain',
+      ruleType: 'simulation_approximation',
+      scope: 'territory',
+      opId: 'terrain.clamp_slope',
+      expression: 'min(terrain.slope_deg, 72.0)',
+      explanation: 'Prevents vertical UV stretching and unstable footing along mountain valley ridges.',
+      priority: 70,
+      overridePolicy: 'allow_conditional',
+      variables: [
+        LokaraRuleVariableSpec(
+          name: 'max_slope_deg',
+          valueType: 'float',
+          unit: 'deg',
+          defaultValue: 72.0,
+          minValue: 25.0,
+          maxValue: 85.0,
+        ),
+      ],
+      tests: [LokaraRuleTestCase(name: 'steep_ridge_clamped')],
     ),
     const LokaraWorldRuleItem(
       id: 'WATR-001',
@@ -63,6 +121,20 @@ class LokaraStudioController extends ChangeNotifier {
       opId: 'water.validate_downhill',
       expression: 'elevation_start - elevation_end >= 0.01',
       explanation: 'Ensures river paths follow non-ascending terrain elevations toward waterfall drops.',
+      priority: 95,
+      overridePolicy: 'forbid',
+      dependencies: ['PHYS-001'],
+      variables: [
+        LokaraRuleVariableSpec(
+          name: 'min_drop_m',
+          valueType: 'float',
+          unit: 'm',
+          defaultValue: 0.01,
+          minValue: 0.01,
+          maxValue: 500.0,
+        ),
+      ],
+      tests: [LokaraRuleTestCase(name: 'mountain_river_drops_valid')],
     ),
     const LokaraWorldRuleItem(
       id: 'CAM-001',
@@ -73,6 +145,137 @@ class LokaraStudioController extends ChangeNotifier {
       opId: 'camera.enforce_clearance',
       expression: 'max(camera_y, terrain_y + 0.35)',
       explanation: 'Prevents cameras from clipping beneath terrain surfaces during orbit or spline shots.',
+      priority: 90,
+      overridePolicy: 'forbid',
+      variables: [
+        LokaraRuleVariableSpec(
+          name: 'clearance_m',
+          valueType: 'float',
+          unit: 'm',
+          defaultValue: 0.35,
+          minValue: 0.25,
+          maxValue: 5.0,
+        ),
+      ],
+      tests: [LokaraRuleTestCase(name: 'lifts_subsurface_camera')],
+    ),
+    const LokaraWorldRuleItem(
+      id: 'CAM-002',
+      heading: 'Cinematic Field-of-View Guard',
+      category: 'cinematography',
+      ruleType: 'creative_override',
+      scope: 'scene',
+      opId: 'camera.fov_bounds',
+      expression: 'max(24.0, min(75.0, camera.fov_deg))',
+      explanation: 'Keeps wide valley panoramas and close dialogue lenses free from extreme distortion.',
+      priority: 65,
+      overridePolicy: 'allow_within_scope',
+      dependencies: ['CAM-001'],
+      variables: [
+        LokaraRuleVariableSpec(
+          name: 'fov_deg',
+          valueType: 'float',
+          unit: 'deg',
+          defaultValue: 48.0,
+          minValue: 24.0,
+          maxValue: 75.0,
+        ),
+      ],
+      tests: [LokaraRuleTestCase(name: 'wide_lens_clamped_safe')],
+    ),
+    const LokaraWorldRuleItem(
+      id: 'CHAR-001',
+      heading: 'Character Ground Snap & Walk Speed',
+      category: 'character',
+      ruleType: 'simulation_approximation',
+      scope: 'scene',
+      opId: 'character.ground_snap',
+      expression: 'max(0.0, min(4.2, character.speed_mps))',
+      explanation: 'Keeps the traveller planted on trails and caps locomotion speed so feet avoid sliding.',
+      priority: 72,
+      overridePolicy: 'allow_conditional',
+      dependencies: ['PHYS-001'],
+      variables: [
+        LokaraRuleVariableSpec(
+          name: 'speed_mps',
+          valueType: 'float',
+          unit: 'm/s',
+          defaultValue: 1.45,
+          minValue: 0.0,
+          maxValue: 4.2,
+        ),
+      ],
+      tests: [LokaraRuleTestCase(name: 'normal_walk_preserved')],
+    ),
+    const LokaraWorldRuleItem(
+      id: 'LIGHT-001',
+      heading: 'Golden Hour Solar Elevation Floor',
+      category: 'lighting',
+      ruleType: 'creative_override',
+      scope: 'scene',
+      opId: 'lighting.sun_elevation',
+      expression: 'max(8.0, sun_elevation_deg)',
+      explanation: 'Maintains readable terrain relief and warm specular highlights without pitch-black cliffs.',
+      priority: 60,
+      overridePolicy: 'allow_within_scope',
+      variables: [
+        LokaraRuleVariableSpec(
+          name: 'sun_elevation_deg',
+          valueType: 'float',
+          unit: 'deg',
+          defaultValue: 22.0,
+          minValue: 8.0,
+          maxValue: 85.0,
+        ),
+      ],
+      tests: [LokaraRuleTestCase(name: 'raises_horizon_sun')],
+    ),
+    const LokaraWorldRuleItem(
+      id: 'WEAT-001',
+      heading: 'Waterfall Valley Mist & Haze Ratio',
+      category: 'weather',
+      ruleType: 'simulation_approximation',
+      scope: 'sequence',
+      opId: 'weather.mist_density',
+      expression: 'max(0.05, min(0.55, mist_density))',
+      explanation: 'Adds atmospheric depth near cascades while keeping hero characters legible in fog.',
+      priority: 55,
+      overridePolicy: 'allow_within_scope',
+      dependencies: ['WATR-001', 'LIGHT-001'],
+      variables: [
+        LokaraRuleVariableSpec(
+          name: 'mist_density',
+          valueType: 'float',
+          unit: 'ratio',
+          defaultValue: 0.18,
+          minValue: 0.05,
+          maxValue: 0.55,
+        ),
+      ],
+      tests: [LokaraRuleTestCase(name: 'caps_excessive_fog')],
+    ),
+    const LokaraWorldRuleItem(
+      id: 'PERF-001',
+      heading: 'Mobile Frame & LOD Memory Budget',
+      category: 'performance',
+      ruleType: 'engine_constraint',
+      scope: 'engine',
+      opId: 'perf.lod_budget',
+      expression: 'max(0.35, min(1.0, lod_scale))',
+      explanation: 'Prevents GPU memory exhaustion on mobile devices during thermal throttling or low RAM.',
+      priority: 92,
+      overridePolicy: 'forbid',
+      variables: [
+        LokaraRuleVariableSpec(
+          name: 'lod_scale',
+          valueType: 'float',
+          unit: 'ratio',
+          defaultValue: 1.0,
+          minValue: 0.35,
+          maxValue: 1.0,
+        ),
+      ],
+      tests: [LokaraRuleTestCase(name: 'clamps_excess_detail_scale')],
     ),
     const LokaraWorldRuleItem(
       id: 'EXPT-001',
@@ -83,8 +286,23 @@ class LokaraStudioController extends ChangeNotifier {
       opId: 'mesh.validate_printable',
       expression: 'is_watertight && is_manifold && wall_thickness_mm >= 1.2',
       explanation: 'Blocks STL/3MF export when open boundaries, non-manifold edges, or thin walls are detected.',
+      priority: 98,
+      overridePolicy: 'forbid',
+      variables: [
+        LokaraRuleVariableSpec(
+          name: 'wall_thickness_mm',
+          valueType: 'float',
+          unit: 'mm',
+          defaultValue: 2.0,
+          minValue: 1.2,
+          maxValue: 50.0,
+        ),
+      ],
+      tests: [LokaraRuleTestCase(name: 'valid_print_shell_passes')],
     ),
   ];
+
+  LokaraLogicMasterSpec _masterLogicSpec = LokaraLogicMasterSpec.fallbackV1();
 
   String _activeProjectId = 'mountain_valley_01';
   bool _diagnosticsRunning = false;
@@ -152,6 +370,7 @@ class LokaraStudioController extends ChangeNotifier {
   LokaraTechInvestigationSpec get techSpec => _techSpec;
   LokaraArchitectureSpec get archSpec => _archSpec;
   LokaraBuildInfo get buildInfo => _buildInfo;
+  LokaraLogicMasterSpec get masterLogicSpec => _masterLogicSpec;
   LokaraFfiBenchmarkResult? get ffiBenchmark => _ffiBenchmark;
   LokaraGpuProbeInfo? get gpuProbe => _gpuProbe;
   LokaraMediaCodecProbeInfo? get codecProbe => _codecProbe;
@@ -312,6 +531,17 @@ class LokaraStudioController extends ChangeNotifier {
       );
     }
 
+    // Load Phase 3.1 Master World Logic Specification & Taxonomies from Rust FFI.
+    final masterSpecRaw = bridge.tryGetMasterLogicSpec();
+    final masterSpecDecoded = _decodeBridgeResponse(masterSpecRaw);
+    if (masterSpecDecoded != null &&
+        masterSpecDecoded['ok'] == true &&
+        masterSpecDecoded['data'] is Map<String, dynamic>) {
+      _masterLogicSpec = LokaraLogicMasterSpec.fromRustJson(
+        masterSpecDecoded['data'] as Map<String, dynamic>,
+      );
+    }
+
     // Sync active WORLD_LOGIC_MASTER.md rules from Rust repository when available.
     final rulesRaw = bridge.tryListWorldRules();
     final rulesDecoded = _decodeBridgeResponse(rulesRaw);
@@ -321,19 +551,7 @@ class LokaraStudioController extends ChangeNotifier {
       final parsed = <LokaraWorldRuleItem>[];
       for (final item in rulesDecoded['data'] as List<dynamic>) {
         if (item is Map<String, dynamic>) {
-          final op = (item['operation'] as Map<String, dynamic>?) ?? const {};
-          parsed.add(
-            LokaraWorldRuleItem(
-              id: (item['id'] as String?) ?? 'RULE',
-              heading: (item['heading'] as String?) ?? '',
-              category: (item['category'] as String?) ?? 'general',
-              ruleType: (item['rule_type'] as String?) ?? 'rule',
-              scope: (item['scope'] as String?) ?? 'project',
-              opId: (op['op_id'] as String?) ?? '',
-              expression: (op['expr'] as String?) ?? '',
-              explanation: (item['explanation'] as String?) ?? '',
-            ),
-          );
+          parsed.add(LokaraWorldRuleItem.fromRustJson(item));
         }
       }
       if (parsed.isNotEmpty) {

@@ -32,12 +32,13 @@
 
 | Sub-Phase | Scope | Status | Verification Evidence |
 | :--- | :--- | :--- | :--- |
-| **3.1** | Master Logic File Specification (`WORLD_LOGIC_MASTER.md` schema version, rule ID convention, category/type/scope taxonomies, override rules, metadata block syntax, formulas/units & curated baseline) | `NEXT` | Next incremental step after user reviews `2.3` (completing Phase 2) |
+| **3.1** | Master Logic File Specification (`WORLD_LOGIC_MASTER.md` schema `1.0.0`, `PREFIX-NNN` rule ID convention, 10-category taxonomy, 4 rule types, 6 scope tiers, priority/override rules, metadata block syntax, formulas/units, dependencies, test cases, 11 curated baseline rules, & limitations) | **`DONE`** | [31_master_world_logic_file.md](phase_3/31_master_world_logic_file.md), `lokara_core/assets/WORLD_LOGIC_MASTER.md`, `LogicMasterSpec::v1` + `lokara_get_master_logic_spec` FFI + `WorldLogicScreen` Spec Inspector & category filters |
+| **3.2** | Writable Active Copy (`WORLD_LOGIC_ACTIVE.md` per-project copy on project creation, provenance/timestamp header & read-only enforcement of master seed) | `NEXT` | Next incremental step after user reviews `3.1` |
 
 ## Honest Status of Later Master Plan Phases
 
 | Gate / Scope | Honest Current State | Notes |
 | :--- | :--- | :--- |
-| **Core Rust Libraries (`lokara_domain`, `lokara_engine`, `lokara_app`, `lokara_adapters`)** | `BACKEND_ONLY` (Specs, Lifecycle & Full Phase 2 `DONE`) | Verified by `26` Rust tests and `cargo clippy`; Phase 3+ writable logic editor UI, model manager, world generators, agent runner & video renderer still need phase-by-phase wiring |
-| **Flutter UI & 20-Theme Adaptive Design System** | `CONNECTED` (`0.1`–`2.1` FFI) + `UI_STAGED` (Workflow) | Project lifecycle (`create`/`open`/`rename`/`duplicate`/`archive`/`delete`/`recover`/storage usage/version detection), diagnostics, theme engine, l10n & lifecycle FFI connected end-to-end |
+| **Core Rust Libraries (`lokara_domain`, `lokara_engine`, `lokara_app`, `lokara_adapters`)** | `BACKEND_ONLY` (Specs, Lifecycle, Phase 2 & `3.1` `DONE`) | Verified by `26` Rust tests and `cargo clippy`; Phase `3.2`–`3.7` writable editor/parser/sandbox/conflict resolution UI, model manager, world generators, agent runner & video renderer still need phase-by-phase wiring |
+| **Flutter UI & 20-Theme Adaptive Design System** | `CONNECTED` (`0.1`–`3.1` FFI) + `UI_STAGED` (Workflow) | Project lifecycle + structure/integrity audit + `WORLD_LOGIC_MASTER.md` schema v1.0.0 taxonomy & rule inspector, diagnostics, theme engine, l10n & lifecycle FFI connected end-to-end |
 | **GitHub Actions CI & Android APK Build** | `PASSING` | Compiles `liblokara_bridge.so` (`arm64-v8a`, `x86_64`) via `cargo-ndk` and packages debug-signed release APKs |

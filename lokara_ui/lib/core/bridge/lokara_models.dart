@@ -172,6 +172,63 @@ class LokaraProjectSummary {
 }
 
 @immutable
+class LokaraRuleVariableSpec {
+  const LokaraRuleVariableSpec({
+    required this.name,
+    required this.valueType,
+    required this.unit,
+    required this.defaultValue,
+    this.minValue,
+    this.maxValue,
+  });
+
+  final String name;
+  final String valueType;
+  final String unit;
+  final Object? defaultValue;
+  final double? minValue;
+  final double? maxValue;
+
+  factory LokaraRuleVariableSpec.fromRustJson(Map<String, dynamic> json) {
+    return LokaraRuleVariableSpec(
+      name: (json['name'] as String?) ?? 'var',
+      valueType: (json['value_type'] as String?) ?? 'float',
+      unit: (json['unit'] as String?) ?? 'ratio',
+      defaultValue: json['default_value'],
+      minValue: (json['min_value'] as num?)?.toDouble(),
+      maxValue: (json['max_value'] as num?)?.toDouble(),
+    );
+  }
+}
+
+@immutable
+class LokaraRuleTestCase {
+  const LokaraRuleTestCase({
+    required this.name,
+    this.inputs = const {},
+    this.expected = const {},
+  });
+
+  final String name;
+  final Map<String, Object?> inputs;
+  final Map<String, Object?> expected;
+
+  factory LokaraRuleTestCase.fromRustJson(Map<String, dynamic> json) {
+    final rawInputs = json['inputs'];
+    final rawExpected = json['expected'];
+    return LokaraRuleTestCase(
+      name: (json['name'] as String?) ?? 'test_case',
+      inputs: rawInputs is Map<String, dynamic>
+          ? Map<String, Object?>.from(rawInputs)
+          : const {},
+      expected: rawExpected is Map<String, dynamic>
+          ? Map<String, Object?>.from(rawExpected)
+          : const {},
+    );
+  }
+}
+
+@immutable
 class LokaraWorldRuleItem {
   const LokaraWorldRuleItem({
     required this.id,
@@ -182,6 +239,15 @@ class LokaraWorldRuleItem {
     required this.opId,
     required this.expression,
     required this.explanation,
+    this.priority = 50,
+    this.overridePolicy = 'explicit_approval_only',
+    this.status = 'active',
+    this.version = '1.0.0',
+    this.author = 'lokara_core_seed',
+    this.tags = const [],
+    this.dependencies = const [],
+    this.variables = const [],
+    this.tests = const [],
   });
 
   final String id;
@@ -192,6 +258,292 @@ class LokaraWorldRuleItem {
   final String opId;
   final String expression;
   final String explanation;
+  final int priority;
+  final String overridePolicy;
+  final String status;
+  final String version;
+  final String author;
+  final List<String> tags;
+  final List<String> dependencies;
+  final List<LokaraRuleVariableSpec> variables;
+  final List<LokaraRuleTestCase> tests;
+
+  factory LokaraWorldRuleItem.fromRustJson(Map<String, dynamic> json) {
+    final op = (json['operation'] as Map<String, dynamic>?) ?? const {};
+    final rawVars = (json['variables'] as List<dynamic>?) ?? const [];
+    final rawTests = (json['tests'] as List<dynamic>?) ?? const [];
+    return LokaraWorldRuleItem(
+      id: (json['id'] as String?) ?? 'RULE',
+      heading: (json['heading'] as String?) ?? '',
+      category: (json['category'] as String?) ?? 'physics',
+      ruleType: (json['rule_type'] as String?) ?? 'physical_truth',
+      scope: (json['scope'] as String?) ?? 'project',
+      opId: (op['op_id'] as String?) ?? '',
+      expression: (op['expr'] as String?) ?? '',
+      explanation: (json['explanation'] as String?) ?? '',
+      priority: (json['priority'] as num?)?.toInt() ?? 50,
+      overridePolicy:
+          (json['override_policy'] as String?) ?? 'explicit_approval_only',
+      status: (json['status'] as String?) ?? 'active',
+      version: (json['version'] as String?) ?? '1.0.0',
+      author: (json['author'] as String?) ?? 'lokara_core_seed',
+      tags: ((json['tags'] as List<dynamic>?) ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+      dependencies: ((json['dependencies'] as List<dynamic>?) ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+      variables: rawVars
+          .whereType<Map<String, dynamic>>()
+          .map(LokaraRuleVariableSpec.fromRustJson)
+          .toList(),
+      tests: rawTests
+          .whereType<Map<String, dynamic>>()
+          .map(LokaraRuleTestCase.fromRustJson)
+          .toList(),
+    );
+  }
+}
+
+@immutable
+class LokaraLogicSpecEntry {
+  const LokaraLogicSpecEntry({
+    required this.key,
+    required this.label,
+    required this.description,
+  });
+
+  final String key;
+  final String label;
+  final String description;
+
+  factory LokaraLogicSpecEntry.fromRustJson(Map<String, dynamic> json) {
+    return LokaraLogicSpecEntry(
+      key: (json['key'] as String?) ?? '',
+      label: (json['label'] as String?) ?? '',
+      description: (json['description'] as String?) ?? '',
+    );
+  }
+}
+
+@immutable
+class LokaraLogicMasterSpec {
+  const LokaraLogicMasterSpec({
+    required this.schemaVersion,
+    required this.ruleIdConvention,
+    required this.categories,
+    required this.ruleTypes,
+    required this.scopes,
+    required this.overridePolicies,
+    required this.priorityOverrideRule,
+    required this.metadataBlockSyntax,
+    required this.formulaUnitSyntax,
+    required this.allowedUnits,
+    required this.allowlistedOps,
+    required this.introduction,
+    required this.limitations,
+    required this.loadedFromRustFfi,
+  });
+
+  final String schemaVersion;
+  final String ruleIdConvention;
+  final List<LokaraLogicSpecEntry> categories;
+  final List<LokaraLogicSpecEntry> ruleTypes;
+  final List<LokaraLogicSpecEntry> scopes;
+  final List<String> overridePolicies;
+  final String priorityOverrideRule;
+  final String metadataBlockSyntax;
+  final String formulaUnitSyntax;
+  final List<String> allowedUnits;
+  final List<String> allowlistedOps;
+  final String introduction;
+  final List<String> limitations;
+  final bool loadedFromRustFfi;
+
+  factory LokaraLogicMasterSpec.fromRustJson(Map<String, dynamic> json) {
+    List<LokaraLogicSpecEntry> parseEntries(String key) {
+      return ((json[key] as List<dynamic>?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(LokaraLogicSpecEntry.fromRustJson)
+          .toList();
+    }
+
+    List<String> parseStrings(String key) {
+      return ((json[key] as List<dynamic>?) ?? const [])
+          .map((e) => e.toString())
+          .toList();
+    }
+
+    return LokaraLogicMasterSpec(
+      schemaVersion: (json['schema_version'] as String?) ?? '1.0.0',
+      ruleIdConvention: (json['rule_id_convention'] as String?) ?? '',
+      categories: parseEntries('categories'),
+      ruleTypes: parseEntries('rule_types'),
+      scopes: parseEntries('scopes'),
+      overridePolicies: parseStrings('override_policies'),
+      priorityOverrideRule: (json['priority_override_rule'] as String?) ?? '',
+      metadataBlockSyntax: (json['metadata_block_syntax'] as String?) ?? '',
+      formulaUnitSyntax: (json['formula_unit_syntax'] as String?) ?? '',
+      allowedUnits: parseStrings('allowed_units'),
+      allowlistedOps: parseStrings('allowlisted_ops'),
+      introduction: (json['introduction'] as String?) ?? '',
+      limitations: parseStrings('limitations'),
+      loadedFromRustFfi: true,
+    );
+  }
+
+  factory LokaraLogicMasterSpec.fallbackV1() {
+    return const LokaraLogicMasterSpec(
+      schemaVersion: '1.0.0',
+      ruleIdConvention: 'UPPERCASE_PREFIX-NNN (3..8 uppercase letters, dash, 3..4 digits, e.g. PHYS-001)',
+      categories: [
+        LokaraLogicSpecEntry(
+          key: 'physics',
+          label: 'physics',
+          description: 'Gravity, rigid bodies, collision response & kinetic conservation',
+        ),
+        LokaraLogicSpecEntry(
+          key: 'terrain',
+          label: 'terrain',
+          description:
+              'Heightfields, slope thresholds, valley drainage & rock strata',
+        ),
+        LokaraLogicSpecEntry(
+          key: 'vegetation',
+          label: 'vegetation',
+          description:
+              'Tree scatter density, slope caps & biome placement bounds',
+        ),
+        LokaraLogicSpecEntry(
+          key: 'water',
+          label: 'water',
+          description:
+              'River downhill gradients, waterfalls, lakes & pool buoyancy',
+        ),
+        LokaraLogicSpecEntry(
+          key: 'cinematography',
+          label: 'cinematography',
+          description:
+              'Camera clearance, spline speed, focal lengths & framing',
+        ),
+        LokaraLogicSpecEntry(
+          key: 'character',
+          label: 'character',
+          description:
+              'Locomotion speed bounds, foot-planting & joint angle caps',
+        ),
+        LokaraLogicSpecEntry(
+          key: 'lighting',
+          label: 'lighting',
+          description:
+              'Sun elevation, golden hour color temperature & shadow contrast',
+        ),
+        LokaraLogicSpecEntry(
+          key: 'weather',
+          label: 'weather',
+          description:
+              'Valley mist opacity, waterfall spray height & wind sway',
+        ),
+        LokaraLogicSpecEntry(
+          key: 'export_print',
+          label: 'export print',
+          description:
+              'Manifold watertightness, wall thickness & video frame bounds',
+        ),
+        LokaraLogicSpecEntry(
+          key: 'performance',
+          label: 'performance',
+          description:
+              'RAM/thermal LOD scaling, draw-call & texture memory budgets',
+        ),
+      ],
+      ruleTypes: [
+        LokaraLogicSpecEntry(
+          key: 'physical_truth',
+          label: 'Physical Truth',
+          description:
+              'Real-world physical laws such as gravity and downhill flow.',
+        ),
+        LokaraLogicSpecEntry(
+          key: 'simulation_approximation',
+          label: 'Simulation Approximation',
+          description: 'Bounded heuristics keeping procedural worlds believable on mobile.',
+        ),
+        LokaraLogicSpecEntry(
+          key: 'creative_override',
+          label: 'Creative Override',
+          description: 'Artistic or story-specific adjustments within safe scope bounds.',
+        ),
+        LokaraLogicSpecEntry(
+          key: 'engine_constraint',
+          label: 'Engine Constraint',
+          description: 'Safety invariants protecting viewport rendering, printing & memory.',
+        ),
+      ],
+      scopes: [
+        LokaraLogicSpecEntry(
+          key: 'core_physical',
+          label: '1. Core Physical',
+          description: 'Fundamental physical truths',
+        ),
+        LokaraLogicSpecEntry(
+          key: 'engine',
+          label: '2. Engine Safety',
+          description: 'Viewport & print safety constraints',
+        ),
+        LokaraLogicSpecEntry(
+          key: 'project',
+          label: '3. Project',
+          description: 'World-level baseline rules',
+        ),
+        LokaraLogicSpecEntry(
+          key: 'territory',
+          label: '4. Territory',
+          description: 'Biome or territory overrides',
+        ),
+        LokaraLogicSpecEntry(
+          key: 'scene',
+          label: '5. Scene',
+          description: 'Specific shot/scene rules',
+        ),
+        LokaraLogicSpecEntry(
+          key: 'sequence',
+          label: '6. Sequence',
+          description: 'Frame/timeline local rules',
+        ),
+      ],
+      overridePolicies: [
+        'forbid',
+        'explicit_approval_only',
+        'allow_conditional',
+        'allow_within_scope',
+      ],
+      priorityOverrideRule: 'Lower scope never overrides core_physical or engine when override_policy == forbid; higher priority wins only inside explicitly permitted scopes.',
+      metadataBlockSyntax: 'Each rule requires a ```yaml fenced block with id, category, rule_type, scope, priority, override_policy, status, version, author, conditions, operation, variables, tests, dependencies, and explanation.',
+      formulaUnitSyntax: 'Expressions use pure allowlisted safe AST arithmetic/boolean operators with explicit units (e.g. m, m/s, m/s^2, deg, mm, s, ratio, bool).',
+      allowedUnits: ['m', 'm/s', 'm/s^2', 'deg', 'mm', 's', 'ratio', 'bool'],
+      allowlistedOps: [
+        'physics.set_gravity_y',
+        'terrain.clamp_slope',
+        'scatter.allow_vegetation',
+        'water.validate_downhill',
+        'camera.enforce_clearance',
+        'camera.fov_bounds',
+        'character.ground_snap',
+        'lighting.sun_elevation',
+        'weather.mist_density',
+        'mesh.validate_printable',
+        'perf.lod_budget',
+      ],
+      introduction: 'WORLD_LOGIC_MASTER.md is the curated, read-only constitutional seed shipped inside LOKARA. Every project copies it on creation into a writable active copy.',
+      limitations: [
+        'Bounded rule count on mobile to guarantee sub-millisecond evaluation.',
+        'Does not run arbitrary scripts or unverified user code inside rules.',
+        'Simulation approximations favor frame pacing stability over CFD/FEM fidelity.',
+      ],
+      loadedFromRustFfi: false,
+    );
+  }
 }
 
 @immutable

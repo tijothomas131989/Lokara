@@ -506,6 +506,25 @@ pub extern "C" fn lokara_list_world_rules() -> *mut c_char {
     }
 }
 
+/// Returns Phase 3.1 Master World Logic taxonomies, conventions, units & limitations.
+#[no_mangle]
+pub extern "C" fn lokara_get_master_logic_spec() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.get_master_logic_spec())
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_get_master_logic_spec"),
+    }
+}
+
 /// Returns the frozen Phase 0.1 Product & Scope specification JSON DTO.
 #[no_mangle]
 pub extern "C" fn lokara_get_product_spec() -> *mut c_char {

@@ -10,8 +10,8 @@ use lokara_domain::geometry::{
     generate_cone, generate_cube, generate_cylinder, generate_plane, generate_uv_sphere,
 };
 use lokara_domain::logic::{
-    parse_world_logic_markdown, ConflictKind, EvalValue, ExprNode, RuleOperation, RuleRegistry,
-    RuleScope, RuleType, WorldRule,
+    parse_world_logic_markdown, validate_rule_id, ConflictKind, EvalValue, ExprNode,
+    LogicMasterSpec, RuleOperation, RuleRegistry, RuleScope, RuleType, WorldRule,
 };
 use lokara_domain::math::{Aabb, DeterministicRng, Ray, Transform, Vec3};
 use lokara_domain::project::{validate_safe_relative_path, ProjectManifest, QualityTier};
@@ -105,7 +105,12 @@ fn cube_is_watertight_and_plane_is_not_watertight() {
 fn world_logic_seed_parses_and_detects_gravity_contradiction() {
     let seed = include_str!("../../../assets/WORLD_LOGIC_MASTER.md");
     let rules = parse_world_logic_markdown(seed).expect("seed markdown parses cleanly");
-    assert!(rules.len() >= 5);
+    assert!(rules.len() >= 10);
+
+    let phys = rules.iter().find(|r| r.id == "PHYS-001").unwrap();
+    assert_eq!(phys.author, "lokara_core_seed");
+    assert_eq!(phys.variables.first().unwrap().unit, "m/s^2");
+    assert!(!phys.tests.is_empty());
 
     let registry = RuleRegistry::from_rules(rules).expect("registry builds");
     let conflicting_gravity = WorldRule {
@@ -118,13 +123,16 @@ fn world_logic_seed_parses_and_detects_gravity_contradiction() {
         override_policy: "allow_conditional".to_string(),
         status: "active".to_string(),
         version: "1.0.0".to_string(),
+        author: "test".to_string(),
         tags: vec!["gravity".to_string()],
+        variables: vec![],
         conditions: vec![],
         operation: RuleOperation {
             op_id: "physics.set_gravity_y".to_string(),
             expr: "0.0".to_string(),
         },
         dependencies: vec![],
+        tests: vec![],
         explanation: "Attempts to override terrestrial gravity.".to_string(),
     };
 
@@ -132,6 +140,14 @@ fn world_logic_seed_parses_and_detects_gravity_contradiction() {
     assert!(conflicts
         .iter()
         .any(|c| c.kind == ConflictKind::ScopeOverrideBlocked));
+
+    // Verify Phase 3.1 contract spec and ID convention
+    assert!(validate_rule_id("LIGHT-001").is_ok());
+    assert!(validate_rule_id("bad_id").is_err());
+    let logic_spec = LogicMasterSpec::v1();
+    assert_eq!(logic_spec.categories.len(), 10);
+    assert_eq!(logic_spec.scopes.len(), 6);
+    assert!(!logic_spec.limitations.is_empty());
 }
 
 #[test]

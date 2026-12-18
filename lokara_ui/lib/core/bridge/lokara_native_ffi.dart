@@ -192,6 +192,10 @@ class LokaraNativeBridge {
       _listRules = _lib!.lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
         'lokara_list_world_rules',
       );
+      _masterLogicSpec = _lib!
+          .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+            'lokara_get_master_logic_spec',
+          );
       _diag = _lib!.lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
         'lokara_run_diagnostics',
       );
@@ -279,6 +283,7 @@ class LokaraNativeBridge {
   _LokaraCreateProjDart? _createProject;
   _LokaraPlanStoryDart? _planStory;
   _LokaraNoArgDart? _listRules;
+  _LokaraNoArgDart? _masterLogicSpec;
   _LokaraOneStrDart? _diag;
   _LokaraOneStrDart? _saveUiState;
   _LokaraNoArgDart? _loadUiState;
@@ -443,6 +448,12 @@ class LokaraNativeBridge {
 
   String? tryListWorldRules() {
     final fn = _listRules;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryGetMasterLogicSpec() {
+    final fn = _masterLogicSpec;
     if (fn == null) return null;
     return _consumeUtf8(fn());
   }

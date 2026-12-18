@@ -53,10 +53,10 @@ fn end_to_end_project_lifecycle_logic_and_diagnostics() {
     // Rules loaded cleanly and detect conflict
     let rules = facade.list_world_rules();
     assert!(rules.ok);
-    assert!(rules.data.unwrap().len() >= 5);
+    assert!(rules.data.unwrap().len() >= 10);
 
     let bad_gravity = WorldRule {
-        id: "PHYS-BAD".into(),
+        id: "PHYS-099".into(),
         heading: "Negative Zero Gravity".into(),
         category: "physics".into(),
         rule_type: RuleType::CreativeOverride,
@@ -65,6 +65,7 @@ fn end_to_end_project_lifecycle_logic_and_diagnostics() {
         override_policy: "allow_conditional".into(),
         status: "active".into(),
         version: "1.0.0".into(),
+        author: "test".into(),
         tags: vec!["gravity".into()],
         conditions: vec![],
         operation: RuleOperation {
@@ -72,6 +73,8 @@ fn end_to_end_project_lifecycle_logic_and_diagnostics() {
             expr: "0.0".into(),
         },
         dependencies: vec![],
+        variables: vec![],
+        tests: vec![],
         explanation: "Contradicts core gravity.".into(),
     };
     let conflicts = facade.check_rule_conflicts(&bad_gravity);
@@ -256,13 +259,13 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         lokara_begin_task, lokara_benchmark_ffi, lokara_cancel_task, lokara_clear_project_cache,
         lokara_create_project, lokara_create_project_with_tier, lokara_delete_project,
         lokara_duplicate_project, lokara_free_string, lokara_get_architecture_decisions,
-        lokara_get_build_info, lokara_get_logging_policy, lokara_get_probe_mesh,
-        lokara_get_product_spec, lokara_get_tech_investigations, lokara_init,
-        lokara_inspect_project_structure, lokara_list_projects, lokara_list_world_rules,
-        lokara_load_ui_state, lokara_notify_lifecycle_event, lokara_open_project, lokara_ping,
-        lokara_plan_story, lokara_poll_task_progress, lokara_recover_project,
-        lokara_rename_project, lokara_run_diagnostics, lokara_save_ui_state,
-        lokara_set_project_archived,
+        lokara_get_build_info, lokara_get_logging_policy, lokara_get_master_logic_spec,
+        lokara_get_probe_mesh, lokara_get_product_spec, lokara_get_tech_investigations,
+        lokara_init, lokara_inspect_project_structure, lokara_list_projects,
+        lokara_list_world_rules, lokara_load_ui_state, lokara_notify_lifecycle_event,
+        lokara_open_project, lokara_ping, lokara_plan_story, lokara_poll_task_progress,
+        lokara_recover_project, lokara_rename_project, lokara_run_diagnostics,
+        lokara_save_ui_state, lokara_set_project_archived,
     };
     use std::ffi::{CStr, CString};
 
@@ -300,6 +303,16 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         let rules_json = CStr::from_ptr(rules_ptr).to_string_lossy().into_owned();
         lokara_free_string(rules_ptr);
         assert!(rules_json.contains("PHYS-001"));
+        assert!(rules_json.contains("LIGHT-001"));
+        assert!(rules_json.contains("PERF-001"));
+
+        let master_spec_ptr = lokara_get_master_logic_spec();
+        let master_spec_json = CStr::from_ptr(master_spec_ptr)
+            .to_string_lossy()
+            .into_owned();
+        lokara_free_string(master_spec_ptr);
+        assert!(master_spec_json.contains("\"schema_version\":\"1.0.0\""));
+        assert!(master_spec_json.contains("UPPERCASE_PREFIX-NNN"));
 
         let plan_ptr = lokara_plan_story(c_pid.as_ptr(), c_brief.as_ptr(), 4242);
         let plan_json = CStr::from_ptr(plan_ptr).to_string_lossy().into_owned();
