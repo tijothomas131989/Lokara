@@ -112,11 +112,95 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
+  void _openTechInvestigationSheet(BuildContext context) {
+    final tech = studioController.techSpec;
+    final c = LokaraColors.of(context);
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: c.elevatedSurfaceMiddle,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.85,
+          maxChildSize: 0.95,
+          minChildSize: 0.5,
+          builder: (_, scrollCtrl) {
+            return ListView(
+              controller: scrollCtrl,
+              padding: const EdgeInsets.all(20),
+              children: [
+                Text(
+                  'Phase 0.2 — Technical Investigations (v${tech.specVersion})',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(ctx).textTheme.titleLarge
+                      ?.copyWith(color: c.heading),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  tech.loadedFromRustFfi
+                      ? 'Loaded from Rust domain via lokara_get_tech_investigations FFI'
+                      : 'Loaded from synchronized UI baseline (Rust FFI not attached on this host)',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                    color: tech.loadedFromRustFfi ? c.success : c.warning,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                _SpecSectionCard(
+                  title: '0.2.1–0.2.11 Evaluated Stack Decisions',
+                  body: tech.comparisons
+                      .map(
+                        (e) =>
+                            '• ${e.area}: ${e.selectedOption} (vs ${e.alternativeEvaluated})\n  ${e.decisionRationale}',
+                      )
+                      .join('\n\n'),
+                ),
+                const SizedBox(height: 12),
+                _SpecSectionCard(
+                  title: '0.2.5 & 0.2.6 Android GPU & MediaCodec Targets',
+                  body:
+                      'GPUs: ${tech.gpuVendorsTargeted.join(" • ")}\nVideo Codec: ${tech.hardwareVideoCodec}',
+                ),
+                const SizedBox(height: 12),
+                _SpecSectionCard(
+                  title: '0.2.8 GGUF Quantisation & RAM Profiles',
+                  body: tech.llmQuantProfiles
+                      .map(
+                        (q) =>
+                            '• ${q.quantId} (${q.bitsPerWeight}, >= ${q.ramFloorMb} MB RAM) — ${q.targetRamTier}\n  ${q.tradeOff}',
+                      )
+                      .join('\n'),
+                ),
+                const SizedBox(height: 12),
+                _SpecSectionCard(
+                  title: '0.2.12 Permissive Dependency Licence Inventory',
+                  body: tech.dependencyLicences
+                      .map(
+                        (d) =>
+                            '• ${d.name} (${d.version}) — ${d.spdxLicence} [${d.layer}]',
+                      )
+                      .join('\n'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = LokaraColors.of(context);
     final metrics = LokaraAdaptiveMetrics.fromContext(context);
     final spec = studioController.productSpec;
+    final bench = studioController.ffiBenchmark;
+    final gpu = studioController.gpuProbe;
+    final codec = studioController.codecProbe;
 
     return Center(
       child: ConstrainedBox(
@@ -172,6 +256,87 @@ class SettingsScreen extends StatelessWidget {
                     label: 'Inspect Phase 0.1 Spec',
                     icon: Icons.fact_check_rounded,
                     onPressed: () => _openProductSpecSheet(context),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
+            LokaraCard(
+              type: LokaraCardType.blueprint,
+              child: Column(
+                children: [
+                  const LokaraSectionHeader(
+                    title: 'Phase 0.2 — Technical Probes & Licences',
+                    subtitle: 'Runs live Rust FFI compute benchmark, Android GPU driver scan, and MediaCodec H.264 encode verification',
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      Chip(
+                        label: Text(
+                          bench != null
+                              ? 'FFI 200x: ${(bench.elapsedUs / 1000.0).toStringAsFixed(2)} ms'
+                              : 'FFI Benchmark: Ready',
+                        ),
+                        backgroundColor: bench != null
+                            ? c.chipSelected
+                            : c.chipBackground,
+                      ),
+                      Chip(
+                        label: Text(
+                          gpu != null
+                              ? 'GPU: ${gpu.renderer}'
+                              : 'GPU Probe: Ready',
+                        ),
+                        backgroundColor: gpu != null
+                            ? c.chipSelected
+                            : c.chipBackground,
+                      ),
+                      Chip(
+                        label: Text(
+                          codec != null
+                              ? 'H.264 HW: ${codec.hardwareAvcAvailable ? "YES" : "SW"}'
+                              : 'MediaCodec: Ready',
+                        ),
+                        backgroundColor: codec != null
+                            ? c.chipSelected
+                            : c.chipBackground,
+                      ),
+                    ],
+                  ),
+                  if (studioController.probeEncodeSummary != null) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      studioController.probeEncodeSummary!,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: c.textSecondary),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 10,
+                    runSpacing: 8,
+                    children: [
+                      LokaraPrimaryButton(
+                        label: studioController.phase02ProbesRunning
+                            ? 'Probing Hardware...'
+                            : 'Run 0.2 Live Probes',
+                        icon: Icons.speed_rounded,
+                        onPressed: studioController.phase02ProbesRunning
+                            ? () {}
+                            : () => studioController.runPhase02Probes(),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => _openTechInvestigationSheet(context),
+                        icon: const Icon(Icons.inventory_2_rounded),
+                        label: const Text('Inspect Phase 0.2 Report'),
+                      ),
+                    ],
                   ),
                 ],
               ),

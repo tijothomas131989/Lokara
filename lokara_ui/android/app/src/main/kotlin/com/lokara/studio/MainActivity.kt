@@ -18,7 +18,7 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
-        viewportPlugin = LokaraFilamentViewportPlugin(flutterEngine.renderer).also {
+        viewportPlugin = LokaraFilamentViewportPlugin(flutterEngine.renderer, this).also {
             it.register(flutterEngine)
         }
         videoExporter = LokaraMediaCodecExporter().also {

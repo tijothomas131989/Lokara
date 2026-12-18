@@ -12,7 +12,43 @@ class LokaraAndroidRuntimeEnv {
   final int availRamMb;
 }
 
-/// Platform channel wrappers for native Google Filament SurfaceTexture,
+class LokaraGpuProbeInfo {
+  const LokaraGpuProbeInfo({
+    required this.vendor,
+    required this.renderer,
+    required this.version,
+    required this.vulkanSupported,
+    required this.surfaceAttached,
+    required this.vertexCount,
+    required this.triangleCount,
+  });
+
+  final String vendor;
+  final String renderer;
+  final String version;
+  final bool vulkanSupported;
+  final bool surfaceAttached;
+  final int vertexCount;
+  final int triangleCount;
+}
+
+class LokaraMediaCodecProbeInfo {
+  const LokaraMediaCodecProbeInfo({
+    required this.hardwareAvcAvailable,
+    required this.colorSurfaceSupported,
+    required this.encoderNames,
+    required this.maxWidth,
+    required this.maxHeight,
+  });
+
+  final bool hardwareAvcAvailable;
+  final bool colorSurfaceSupported;
+  final List<String> encoderNames;
+  final int maxWidth;
+  final int maxHeight;
+}
+
+/// Platform channel wrappers for native SurfaceTexture / GLES3 / Filament viewport,
 /// runtime storage/RAM telemetry, and Android MediaCodec hardware video export.
 class LokaraPlatformChannels {
   LokaraPlatformChannels._();
@@ -57,6 +93,32 @@ class LokaraPlatformChannels {
     }
   }
 
+  static Future<void> uploadSceneMesh({
+    required List<double> positions,
+    required List<double> colors,
+    required List<int> indices,
+  }) async {
+    try {
+      await _viewportChannel.invokeMethod<void>('uploadSceneMesh', {
+        'positions': positions,
+        'colors': colors,
+        'indices': indices,
+      });
+    } on MissingPluginException {
+      // Safe no-op on non-Android host
+    }
+  }
+
+  static Future<void> setShowGrid(bool showGrid) async {
+    try {
+      await _viewportChannel.invokeMethod<void>('setShowGrid', {
+        'showGrid': showGrid,
+      });
+    } on MissingPluginException {
+      // Safe no-op
+    }
+  }
+
   static Future<void> updateOrbit({
     required double yawRad,
     required double pitchRad,
@@ -70,6 +132,68 @@ class LokaraPlatformChannels {
       });
     } on MissingPluginException {
       // Safe no-op on platforms without native plugin attached yet
+    }
+  }
+
+  static Future<void> disposeFilamentSurface() async {
+    try {
+      await _viewportChannel.invokeMethod<void>('disposeSurface');
+    } on MissingPluginException {
+      // Safe no-op
+    }
+  }
+
+  static Future<LokaraGpuProbeInfo?> getGpuProbeInfo() async {
+    try {
+      final raw = await _viewportChannel.invokeMapMethod<String, dynamic>(
+        'getGpuProbeInfo',
+      );
+      if (raw == null) return null;
+      return LokaraGpuProbeInfo(
+        vendor: (raw['vendor'] as String?) ?? 'Unknown',
+        renderer: (raw['renderer'] as String?) ?? 'Unknown',
+        version: (raw['version'] as String?) ?? 'GLES 3.0',
+        vulkanSupported: (raw['vulkanSupported'] as bool?) ?? false,
+        surfaceAttached: (raw['surfaceAttached'] as bool?) ?? false,
+        vertexCount: (raw['vertexCount'] as num?)?.toInt() ?? 0,
+        triangleCount: (raw['triangleCount'] as num?)?.toInt() ?? 0,
+      );
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  static Future<LokaraMediaCodecProbeInfo?>
+  probeMediaCodecCapabilities() async {
+    try {
+      final raw = await _videoExportChannel.invokeMapMethod<String, dynamic>(
+        'probeCapabilities',
+      );
+      if (raw == null) return null;
+      return LokaraMediaCodecProbeInfo(
+        hardwareAvcAvailable: (raw['hardwareAvcAvailable'] as bool?) ?? false,
+        colorSurfaceSupported: (raw['colorSurfaceSupported'] as bool?) ?? false,
+        encoderNames: ((raw['encoderNames'] as List<dynamic>?) ?? const [])
+            .map((e) => e.toString())
+            .toList(),
+        maxWidth: (raw['maxWidth'] as num?)?.toInt() ?? 0,
+        maxHeight: (raw['maxHeight'] as num?)?.toInt() ?? 0,
+      );
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  static Future<Map<String, dynamic>?> runMediaCodecProbeEncode(
+    String outputPath,
+  ) async {
+    try {
+      return await _videoExportChannel.invokeMapMethod<String, dynamic>(
+        'runProbeEncode',
+        {'outputPath': outputPath},
+      );
+    } on MissingPluginException {
+      return null;
     }
   }
 

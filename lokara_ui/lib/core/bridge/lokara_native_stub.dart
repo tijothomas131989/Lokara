@@ -8,6 +8,9 @@ class LokaraNativeBridge {
   String? tryInit(String appDataRoot, int freeRamMb) => null;
   String? tryPing() => null;
   String? tryGetProductSpec() => null;
+  String? tryGetTechInvestigations() => null;
+  String? tryBenchmarkFfi(int iterations) => null;
+  String? tryGetProbeMesh(int seed) => null;
   String? tryCreateProject({
     required String projectId,
     required String title,

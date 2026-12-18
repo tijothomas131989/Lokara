@@ -446,3 +446,237 @@ class LokaraProductScopeSpec {
     );
   }
 }
+
+@immutable
+class LokaraTechComparisonEntry {
+  const LokaraTechComparisonEntry({
+    required this.area,
+    required this.selectedOption,
+    required this.alternativeEvaluated,
+    required this.decisionRationale,
+  });
+
+  final String area;
+  final String selectedOption;
+  final String alternativeEvaluated;
+  final String decisionRationale;
+
+  factory LokaraTechComparisonEntry.fromJson(Map<String, dynamic> json) {
+    return LokaraTechComparisonEntry(
+      area: (json['area'] as String?) ?? '',
+      selectedOption: (json['selected_option'] as String?) ?? '',
+      alternativeEvaluated: (json['alternative_evaluated'] as String?) ?? '',
+      decisionRationale: (json['decision_rationale'] as String?) ?? '',
+    );
+  }
+}
+
+@immutable
+class LokaraLlmQuantProfile {
+  const LokaraLlmQuantProfile({
+    required this.quantId,
+    required this.bitsPerWeight,
+    required this.ramFloorMb,
+    required this.targetRamTier,
+    required this.tradeOff,
+  });
+
+  final String quantId;
+  final String bitsPerWeight;
+  final int ramFloorMb;
+  final String targetRamTier;
+  final String tradeOff;
+
+  factory LokaraLlmQuantProfile.fromJson(Map<String, dynamic> json) {
+    return LokaraLlmQuantProfile(
+      quantId: (json['quant_id'] as String?) ?? '',
+      bitsPerWeight: (json['bits_per_weight'] as String?) ?? '',
+      ramFloorMb: (json['ram_floor_mb'] as num?)?.toInt() ?? 1100,
+      targetRamTier: (json['target_ram_tier'] as String?) ?? '',
+      tradeOff: (json['trade_off'] as String?) ?? '',
+    );
+  }
+}
+
+@immutable
+class LokaraDependencyLicenceEntry {
+  const LokaraDependencyLicenceEntry({
+    required this.name,
+    required this.version,
+    required this.spdxLicence,
+    required this.layer,
+    required this.copyleftFree,
+  });
+
+  final String name;
+  final String version;
+  final String spdxLicence;
+  final String layer;
+  final bool copyleftFree;
+
+  factory LokaraDependencyLicenceEntry.fromJson(Map<String, dynamic> json) {
+    return LokaraDependencyLicenceEntry(
+      name: (json['name'] as String?) ?? '',
+      version: (json['version'] as String?) ?? '',
+      spdxLicence: (json['spdx_licence'] as String?) ?? '',
+      layer: (json['layer'] as String?) ?? '',
+      copyleftFree: (json['copyleft_free'] as bool?) ?? true,
+    );
+  }
+}
+
+@immutable
+class LokaraTechInvestigationSpec {
+  const LokaraTechInvestigationSpec({
+    required this.specVersion,
+    required this.comparisons,
+    required this.llmQuantProfiles,
+    required this.dependencyLicences,
+    required this.gpuVendorsTargeted,
+    required this.hardwareVideoCodec,
+    required this.loadedFromRustFfi,
+  });
+
+  final String specVersion;
+  final List<LokaraTechComparisonEntry> comparisons;
+  final List<LokaraLlmQuantProfile> llmQuantProfiles;
+  final List<LokaraDependencyLicenceEntry> dependencyLicences;
+  final List<String> gpuVendorsTargeted;
+  final String hardwareVideoCodec;
+  final bool loadedFromRustFfi;
+
+  factory LokaraTechInvestigationSpec.fromRustJson(Map<String, dynamic> json) {
+    return LokaraTechInvestigationSpec(
+      specVersion: (json['spec_version'] as String?) ?? '0.2.0',
+      comparisons: ((json['comparisons'] as List<dynamic>?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(LokaraTechComparisonEntry.fromJson)
+          .toList(),
+      llmQuantProfiles:
+          ((json['llm_quant_profiles'] as List<dynamic>?) ?? const [])
+              .whereType<Map<String, dynamic>>()
+              .map(LokaraLlmQuantProfile.fromJson)
+              .toList(),
+      dependencyLicences:
+          ((json['dependency_licences'] as List<dynamic>?) ?? const [])
+              .whereType<Map<String, dynamic>>()
+              .map(LokaraDependencyLicenceEntry.fromJson)
+              .toList(),
+      gpuVendorsTargeted:
+          ((json['gpu_vendors_targeted'] as List<dynamic>?) ?? const [])
+              .map((e) => e.toString())
+              .toList(),
+      hardwareVideoCodec: (json['hardware_video_codec'] as String?) ?? '',
+      loadedFromRustFfi: true,
+    );
+  }
+
+  factory LokaraTechInvestigationSpec.fallbackV1() {
+    return const LokaraTechInvestigationSpec(
+      specVersion: '0.2.0',
+      comparisons: [
+        LokaraTechComparisonEntry(
+          area: '0.2.2 Flutter-Rust Bridge',
+          selectedOption:
+              'Audited C-ABI dart:ffi + serde_json & binary buffers',
+          alternativeEvaluated: 'flutter_rust_bridge v2.x codegen',
+          decisionRationale:
+              'Zero codegen overhead with clean facade boundary.',
+        ),
+        LokaraTechComparisonEntry(
+          area: '0.2.3–0.2.4 Native 3D Surface & Renderer',
+          selectedOption: 'SurfaceTexture + EGL14/GLES3 prototype -> Google Filament (ADR-0002)',
+          alternativeEvaluated: 'Rust wgpu custom PBR stack',
+          decisionRationale: 'GLES3 SurfaceTexture proves live GPU rendering immediately on API 26+.',
+        ),
+      ],
+      llmQuantProfiles: [
+        LokaraLlmQuantProfile(
+          quantId: 'GGUF Q4_K_M',
+          bitsPerWeight: '~4.8 bpw',
+          ramFloorMb: 1650,
+          targetRamTier: '6-8 GB Recommended (1.5B-3B params)',
+          tradeOff: 'Best accuracy vs mobile RAM balance.',
+        ),
+      ],
+      dependencyLicences: [
+        LokaraDependencyLicenceEntry(
+          name: 'glam / serde / sha2 / thiserror',
+          version: 'workspace',
+          spdxLicence: 'MIT OR Apache-2.0',
+          layer: 'lokara_core',
+          copyleftFree: true,
+        ),
+      ],
+      gpuVendorsTargeted: [
+        'Qualcomm Adreno',
+        'ARM Mali / Immortalis',
+        'Samsung Xclipse',
+        'Imagination PowerVR',
+      ],
+      hardwareVideoCodec:
+          'video/avc (H.264) + COLOR_FormatSurface -> MediaMuxer',
+      loadedFromRustFfi: false,
+    );
+  }
+}
+
+@immutable
+class LokaraFfiBenchmarkResult {
+  const LokaraFfiBenchmarkResult({
+    required this.iterations,
+    required this.elapsedUs,
+    required this.verticesGenerated,
+    required this.trianglesGenerated,
+  });
+
+  final int iterations;
+  final int elapsedUs;
+  final int verticesGenerated;
+  final int trianglesGenerated;
+
+  factory LokaraFfiBenchmarkResult.fromJson(Map<String, dynamic> json) {
+    return LokaraFfiBenchmarkResult(
+      iterations: (json['iterations'] as num?)?.toInt() ?? 0,
+      elapsedUs: (json['elapsed_us'] as num?)?.toInt() ?? 0,
+      verticesGenerated: (json['vertices_generated'] as num?)?.toInt() ?? 0,
+      trianglesGenerated: (json['triangles_generated'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+@immutable
+class LokaraProbeMeshData {
+  const LokaraProbeMeshData({
+    required this.seed,
+    required this.vertexCount,
+    required this.triangleCount,
+    required this.positions,
+    required this.colors,
+    required this.indices,
+  });
+
+  final int seed;
+  final int vertexCount;
+  final int triangleCount;
+  final List<double> positions;
+  final List<double> colors;
+  final List<int> indices;
+
+  factory LokaraProbeMeshData.fromJson(Map<String, dynamic> json) {
+    return LokaraProbeMeshData(
+      seed: (json['seed'] as num?)?.toInt() ?? 0,
+      vertexCount: (json['vertex_count'] as num?)?.toInt() ?? 0,
+      triangleCount: (json['triangle_count'] as num?)?.toInt() ?? 0,
+      positions: ((json['positions'] as List<dynamic>?) ?? const [])
+          .map((e) => (e as num).toDouble())
+          .toList(),
+      colors: ((json['colors'] as List<dynamic>?) ?? const [])
+          .map((e) => (e as num).toDouble())
+          .toList(),
+      indices: ((json['indices'] as List<dynamic>?) ?? const [])
+          .map((e) => (e as num).toInt())
+          .toList(),
+    );
+  }
+}

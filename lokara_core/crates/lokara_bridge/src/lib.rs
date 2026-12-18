@@ -15,14 +15,17 @@ use lokara_app::{
 };
 use lokara_domain::diagnostics_model::{DiagnosticsSnapshot, SubsystemGroup};
 use lokara_domain::director_contract::ProductionPlan;
+use lokara_domain::geometry::generate_cube;
 use lokara_domain::logic::{RuleConflict, WorldRule};
 use lokara_domain::product_spec::ProductScopeSpec;
 use lokara_domain::project::ProjectManifest;
-use lokara_engine::SceneGraph;
+use lokara_domain::tech_investigations::TechInvestigationSpec;
+use lokara_engine::{generate_mountain_valley_terrain, sample_terrain_height, SceneGraph};
 use lokara_renderer::{FilamentRendererAdapter, FilamentViewportState};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Instant;
 
 pub const WORLD_LOGIC_SEED_MD: &str = include_str!("../../../assets/WORLD_LOGIC_MASTER.md");
 
@@ -59,6 +62,25 @@ pub struct LokaraRuntimeFacade {
     renderer: FilamentRendererAdapter,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FfiBenchmarkDto {
+    pub iterations: u32,
+    pub elapsed_us: u64,
+    pub vertices_generated: usize,
+    pub triangles_generated: usize,
+    pub checksum: f32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProbeMeshDto {
+    pub seed: u64,
+    pub vertex_count: usize,
+    pub triangle_count: usize,
+    pub positions: Vec<f32>,
+    pub colors: Vec<f32>,
+    pub indices: Vec<u32>,
+}
+
 impl LokaraRuntimeFacade {
     pub fn initialize(app_data_root: impl Into<PathBuf>, free_ram_mb: u64) -> Self {
         let root: PathBuf = app_data_root.into();
@@ -88,6 +110,84 @@ impl LokaraRuntimeFacade {
         match spec.validate() {
             Ok(()) => BridgeResponse::success(spec),
             Err(e) => BridgeResponse::failure(e),
+        }
+    }
+
+    pub fn get_tech_investigations(&self) -> BridgeResponse<TechInvestigationSpec> {
+        let spec = TechInvestigationSpec::v1();
+        match spec.validate() {
+            Ok(()) => BridgeResponse::success(spec),
+            Err(e) => BridgeResponse::failure(e),
+        }
+    }
+
+    /// Phase 0.2.1 benchmark exercising math & mesh generation across FFI.
+    pub fn benchmark_ffi(&self, iterations: u32) -> BridgeResponse<FfiBenchmarkDto> {
+        let count = iterations.clamp(1, 2000);
+        let start = Instant::now();
+        let mut total_verts = 0usize;
+        let mut total_tris = 0usize;
+        let mut acc = 0.0f32;
+        for i in 0..count {
+            let terrain = generate_mountain_valley_terrain(98765 + i as u64, 24.0, 12);
+            total_verts += terrain.vertices.len();
+            total_tris += terrain.indices.len() / 3;
+            acc += terrain.vertices.first().map(|v| v.position[1]).unwrap_or(0.0);
+        }
+        let elapsed_us = start.elapsed().as_micros().min(u64::MAX as u128) as u64;
+        BridgeResponse::success(FfiBenchmarkDto {
+            iterations: count,
+            elapsed_us,
+            vertices_generated: total_verts,
+            triangles_generated: total_tris,
+            checksum: acc,
+        })
+    }
+
+    /// Phase 0.2.3 live 3D probe mesh combining deterministic terrain + marker cube.
+    pub fn build_probe_mesh(seed: u64) -> ProbeMeshDto {
+        let terrain = generate_mountain_valley_terrain(seed, 28.0, 20);
+        let cube = generate_cube(1.8);
+        let center_y = sample_terrain_height(seed, 28.0, 0.0, 0.0);
+
+        let mut positions = Vec::with_capacity((terrain.vertices.len() + cube.vertices.len()) * 3);
+        let mut colors = Vec::with_capacity((terrain.vertices.len() + cube.vertices.len()) * 3);
+        let mut indices = Vec::with_capacity(terrain.indices.len() + cube.indices.len());
+
+        for v in &terrain.vertices {
+            positions.extend_from_slice(&v.position);
+            let y = v.position[1];
+            let rgb = if y < 0.4 {
+                [0.16, 0.64, 0.90] // river & pool
+            } else if y < 4.5 {
+                [0.18, 0.62, 0.34] // mountain forest slope
+            } else if y < 8.5 {
+                [0.48, 0.50, 0.56] // granite cliff
+            } else {
+                [0.92, 0.95, 0.98] // peak ridge
+            };
+            colors.extend_from_slice(&rgb);
+        }
+        indices.extend_from_slice(&terrain.indices);
+
+        let cube_base = terrain.vertices.len() as u32;
+        for v in &cube.vertices {
+            positions.push(v.position[0]);
+            positions.push(v.position[1] + center_y + 1.2);
+            positions.push(v.position[2]);
+            colors.extend_from_slice(&[0.96, 0.72, 0.18]);
+        }
+        for idx in &cube.indices {
+            indices.push(cube_base + *idx);
+        }
+
+        ProbeMeshDto {
+            seed,
+            vertex_count: positions.len() / 3,
+            triangle_count: indices.len() / 3,
+            positions,
+            colors,
+            indices,
         }
     }
 

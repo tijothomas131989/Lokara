@@ -22,6 +22,12 @@ typedef _LokaraOneStrDart = ffi.Pointer<ffi.Char> Function(
   ffi.Pointer<ffi.Char>,
 );
 
+typedef _LokaraU32Native = ffi.Pointer<ffi.Char> Function(ffi.Uint32);
+typedef _LokaraU32Dart = ffi.Pointer<ffi.Char> Function(int);
+
+typedef _LokaraU64Native = ffi.Pointer<ffi.Char> Function(ffi.Uint64);
+typedef _LokaraU64Dart = ffi.Pointer<ffi.Char> Function(int);
+
 typedef _LokaraCreateProjNative = ffi.Pointer<ffi.Char> Function(
   ffi.Pointer<ffi.Char>,
   ffi.Pointer<ffi.Char>,
@@ -67,6 +73,16 @@ class LokaraNativeBridge {
       _productSpec = _lib!.lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
         'lokara_get_product_spec',
       );
+      _techInvestigations = _lib!
+          .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+            'lokara_get_tech_investigations',
+          );
+      _benchmarkFfi = _lib!.lookupFunction<_LokaraU32Native, _LokaraU32Dart>(
+        'lokara_benchmark_ffi',
+      );
+      _probeMesh = _lib!.lookupFunction<_LokaraU64Native, _LokaraU64Dart>(
+        'lokara_get_probe_mesh',
+      );
       _createProject = _lib!
           .lookupFunction<_LokaraCreateProjNative, _LokaraCreateProjDart>(
             'lokara_create_project',
@@ -93,6 +109,9 @@ class LokaraNativeBridge {
   _LokaraInitDart? _init;
   _LokaraNoArgDart? _ping;
   _LokaraNoArgDart? _productSpec;
+  _LokaraNoArgDart? _techInvestigations;
+  _LokaraU32Dart? _benchmarkFfi;
+  _LokaraU64Dart? _probeMesh;
   _LokaraCreateProjDart? _createProject;
   _LokaraPlanStoryDart? _planStory;
   _LokaraNoArgDart? _listRules;
@@ -142,6 +161,24 @@ class LokaraNativeBridge {
     final fn = _productSpec;
     if (fn == null) return null;
     return _consumeUtf8(fn());
+  }
+
+  String? tryGetTechInvestigations() {
+    final fn = _techInvestigations;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryBenchmarkFfi(int iterations) {
+    final fn = _benchmarkFfi;
+    if (fn == null) return null;
+    return _consumeUtf8(fn(iterations));
+  }
+
+  String? tryGetProbeMesh(int seed) {
+    final fn = _probeMesh;
+    if (fn == null) return null;
+    return _consumeUtf8(fn(seed));
   }
 
   String? tryCreateProject({

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/bridge/lokara_platform_channels.dart';
@@ -22,7 +23,101 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
   bool _showGrid = true;
   double _yawRad = 0.6;
   double _pitchRad = 0.45;
-  final double _distanceM = 38.0;
+  double _distanceM = 36.0;
+
+  int? _textureId;
+  int? _uploadedSeed;
+  int _meshVertices = 0;
+  int _meshTriangles = 0;
+  String _gpuBadge = 'Attaching 3D surface...';
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _attachAndSyncWorld();
+    });
+  }
+
+  @override
+  void didUpdateWidget(covariant WorldEditorScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final seed = widget.controller.activeProject.seed;
+    if (_uploadedSeed != seed) {
+      _syncRustMeshToGpu(seed);
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_textureId != null) {
+      LokaraPlatformChannels.disposeFilamentSurface();
+    }
+    super.dispose();
+  }
+
+  Future<void> _attachAndSyncWorld() async {
+    if (!mounted) return;
+    final seed = widget.controller.activeProject.seed;
+
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      final texId = await LokaraPlatformChannels.attachFilamentSurface(
+        width: 1280,
+        height: 720,
+      );
+      if (!mounted) return;
+      if (texId != null) {
+        setState(() {
+          _textureId = texId;
+        });
+        await _syncRustMeshToGpu(seed);
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+        final gpu = await LokaraPlatformChannels.getGpuProbeInfo();
+        if (!mounted) return;
+        setState(() {
+          if (gpu != null) {
+            _gpuBadge =
+                '${gpu.renderer} • $_meshVertices verts / $_meshTriangles tris';
+          }
+        });
+        return;
+      }
+    }
+
+    // Fallback when running without Android SurfaceTexture (Web / Linux widget tests)
+    final probe = widget.controller.fetchProbeMesh(seed);
+    if (!mounted) return;
+    setState(() {
+      _uploadedSeed = seed;
+      _meshVertices = probe?.vertexCount ?? 0;
+      _meshTriangles = probe?.triangleCount ?? 0;
+      _gpuBadge = widget.controller.nativeConnected
+          ? 'Rust mesh ready ($_meshVertices verts / $_meshTriangles tris)'
+          : 'UI Preview Mode (install Android APK for live GLES3/Filament SurfaceTexture)';
+    });
+  }
+
+  Future<void> _syncRustMeshToGpu(int seed) async {
+    final probe = widget.controller.fetchProbeMesh(seed);
+    if (probe == null) return;
+    _uploadedSeed = seed;
+    _meshVertices = probe.vertexCount;
+    _meshTriangles = probe.triangleCount;
+    await LokaraPlatformChannels.uploadSceneMesh(
+      positions: probe.positions,
+      colors: probe.colors,
+      indices: probe.indices,
+    );
+    await LokaraPlatformChannels.updateOrbit(
+      yawRad: _yawRad,
+      pitchRad: _pitchRad,
+      distanceMeters: _distanceM,
+    );
+    await LokaraPlatformChannels.setShowGrid(_showGrid);
+    if (mounted) {
+      setState(() {});
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -30,95 +125,158 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
     final metrics = LokaraAdaptiveMetrics.fromContext(context);
     final project = widget.controller.activeProject;
 
+    if (_uploadedSeed != null && _uploadedSeed != project.seed) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _syncRustMeshToGpu(project.seed);
+      });
+    }
+
     final viewportPane = LokaraCard(
       type: LokaraCardType.highlight,
       padding: EdgeInsets.zero,
       child: SizedBox(
-        height: metrics.isMultiPane ? 480 : 320,
-        child: Stack(
-          children: [
-            // Interactive Orbit Gesture Surface forwarding to Google Filament channel
-            GestureDetector(
-              onPanUpdate: (details) {
-                setState(() {
-                  _yawRad += details.delta.dx * 0.01;
-                  _pitchRad = (_pitchRad + details.delta.dy * 0.01).clamp(
-                    -1.45,
-                    1.45,
-                  );
-                });
-                LokaraPlatformChannels.updateOrbit(
-                  yawRad: _yawRad,
-                  pitchRad: _pitchRad,
-                  distanceMeters: _distanceM,
-                );
-              },
-              child: Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(20),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
+        height: metrics.isMultiPane ? 480 : 340,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(18),
+          child: Stack(
+            children: [
+              // Native Zero-Copy GPU Texture when running on Android, otherwise honest host fallback
+              Positioned.fill(
+                child: _textureId != null
+                    ? Texture(textureId: _textureId!)
+                    : Center(
+                        child: Padding(
+                          padding: const EdgeInsets.all(20),
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(
+                                Icons.view_in_ar_rounded,
+                                size: 54,
+                                color: c.accentLight,
+                              ),
+                              const SizedBox(height: 12),
+                              Text(
+                                'Native 3D Viewport Surface',
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context).textTheme.titleLarge
+                                    ?.copyWith(color: c.heading),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                '${project.title} • Seed ${project.seed}\n$_gpuBadge',
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context).textTheme.bodyMedium
+                                    ?.copyWith(color: c.textSecondary),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+              ),
+
+              // Transparent Orbit/Zoom Gesture Surface forwarding to Android GL/Filament camera
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.translucent,
+                  onPanUpdate: (details) {
+                    setState(() {
+                      _yawRad += details.delta.dx * 0.012;
+                      _pitchRad = (_pitchRad + details.delta.dy * 0.012).clamp(
+                        0.08,
+                        1.42,
+                      );
+                    });
+                    LokaraPlatformChannels.updateOrbit(
+                      yawRad: _yawRad,
+                      pitchRad: _pitchRad,
+                      distanceMeters: _distanceM,
+                    );
+                  },
+                ),
+              ),
+
+              // Top Status Pill
+              Positioned(
+                top: 10,
+                left: 10,
+                right: 10,
+                child: Center(
+                  child: LokaraCard(
+                    type: LokaraCardType.hudGlass,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 6,
+                    ),
+                    borderRadius: 14,
+                    child: Text(
+                      '${project.title} (Seed ${project.seed}) • $_gpuBadge',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.labelSmall
+                          ?.copyWith(color: c.textPrimary),
+                    ),
+                  ),
+                ),
+              ),
+
+              // Type C HUD Glass Overlay Control Bar
+              Positioned(
+                left: 12,
+                right: 12,
+                bottom: 12,
+                child: LokaraCard(
+                  type: LokaraCardType.hudGlass,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  borderRadius: 16,
+                  child: Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 8,
+                    runSpacing: 6,
                     children: [
-                      Icon(
-                        Icons.view_in_ar_rounded,
-                        size: 54,
-                        color: c.accentLight,
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        'Google Filament PBR Surface',
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.titleLarge
-                            ?.copyWith(color: c.heading),
-                      ),
-                      const SizedBox(height: 6),
-                      Text(
-                        '${project.title} • Seed ${project.seed}\nCamera: $_cameraMode (${_yawRad.toStringAsFixed(2)}, ${_pitchRad.toStringAsFixed(2)}) • Grid: ${_showGrid ? "ON" : "OFF"} • Selected: $_selectedNodeId',
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.bodyMedium
-                            ?.copyWith(color: c.textSecondary),
+                      for (final mode in ['Orbit', 'Free-Fly', 'Focus'])
+                        ChoiceChip(
+                          label: Text(mode),
+                          selected: _cameraMode == mode,
+                          selectedColor: c.chipSelected,
+                          backgroundColor: c.chipBackground,
+                          onSelected: (_) {
+                            setState(() {
+                              _cameraMode = mode;
+                              if (mode == 'Focus') {
+                                _yawRad = 0.6;
+                                _pitchRad = 0.45;
+                                _distanceM = 28.0;
+                              } else if (mode == 'Orbit') {
+                                _distanceM = 36.0;
+                              }
+                            });
+                            LokaraPlatformChannels.updateOrbit(
+                              yawRad: _yawRad,
+                              pitchRad: _pitchRad,
+                              distanceMeters: _distanceM,
+                            );
+                          },
+                        ),
+                      FilterChip(
+                        label: const Text('Grid'),
+                        selected: _showGrid,
+                        selectedColor: c.chipSelected,
+                        onSelected: (v) {
+                          setState(() => _showGrid = v);
+                          LokaraPlatformChannels.setShowGrid(v);
+                        },
                       ),
                     ],
                   ),
                 ),
               ),
-            ),
-            // Type C HUD Glass Overlay Bar
-            Positioned(
-              left: 12,
-              right: 12,
-              bottom: 12,
-              child: LokaraCard(
-                type: LokaraCardType.hudGlass,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
-                borderRadius: 16,
-                child: Wrap(
-                  alignment: WrapAlignment.center,
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    for (final mode in ['Orbit', 'Free-Fly', 'Focus'])
-                      ChoiceChip(
-                        label: Text(mode),
-                        selected: _cameraMode == mode,
-                        selectedColor: c.chipSelected,
-                        backgroundColor: c.chipBackground,
-                        onSelected: (_) => setState(() => _cameraMode = mode),
-                      ),
-                    FilterChip(
-                      label: const Text('Grid'),
-                      selected: _showGrid,
-                      selectedColor: c.chipSelected,
-                      onSelected: (v) => setState(() => _showGrid = v),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

@@ -245,3 +245,13 @@ fn product_scope_spec_v1_validates_all_phase_0_1_invariants() {
     assert!(spec.ram_tiers.iter().any(|t| t.min_ram_mb == 4096));
     assert!(spec.export_limits.iter().any(|e| e.format_id == "print_solid"));
 }
+
+#[test]
+fn tech_investigation_spec_v1_validates_all_phase_0_2_decisions_and_licences() {
+    use lokara_domain::tech_investigations::TechInvestigationSpec;
+
+    let tech = TechInvestigationSpec::v1();
+    assert!(tech.validate().is_ok());
+    assert!(tech.comparisons.len() >= 6);
+    assert!(tech.dependency_licences.iter().all(|d| d.copyleft_free));
+}

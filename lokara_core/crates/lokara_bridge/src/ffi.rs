@@ -205,6 +205,53 @@ pub extern "C" fn lokara_get_product_spec() -> *mut c_char {
     }
 }
 
+/// Returns the audited Phase 0.2 Technical Investigations & Licence Inventory JSON DTO.
+#[no_mangle]
+pub extern "C" fn lokara_get_tech_investigations() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let spec = lokara_domain::tech_investigations::TechInvestigationSpec::v1();
+        match spec.validate() {
+            Ok(()) => crate::BridgeResponse::success(spec),
+            Err(e) => crate::BridgeResponse::failure(e),
+        }
+    }));
+    match res {
+        Ok(resp) => into_c_json(&resp),
+        Err(_) => error_c_json("panic inside lokara_get_tech_investigations"),
+    }
+}
+
+/// Benchmarks deterministic Rust terrain/math work across the FFI boundary.
+#[no_mangle]
+pub extern "C" fn lokara_benchmark_ffi(iterations: u32) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.benchmark_ffi(iterations))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_benchmark_ffi"),
+    }
+}
+
+/// Generates a 3D terrain + marker cube probe mesh JSON DTO from `seed` for the viewport.
+#[no_mangle]
+pub extern "C" fn lokara_get_probe_mesh(seed: u64) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        crate::BridgeResponse::success(LokaraRuntimeFacade::build_probe_mesh(seed))
+    }));
+    match res {
+        Ok(resp) => into_c_json(&resp),
+        Err(_) => error_c_json("panic inside lokara_get_probe_mesh"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety

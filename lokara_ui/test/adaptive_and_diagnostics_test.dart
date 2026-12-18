@@ -95,6 +95,91 @@ void main() {
     expect(find.textContaining('0.1.2 First Target Workflow'), findsOneWidget);
   });
 
+  testWidgets('Settings displays Phase 0.2 Technical Investigations report', (
+    tester,
+  ) async {
+    final studio = LokaraStudioController();
+    final themeCtrl = LokaraThemeController();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: LokaraThemeFactory.buildThemeData(
+          family: themeCtrl.family,
+          mode: themeCtrl.mode,
+        ),
+        home: Scaffold(
+          body: SettingsScreen(
+            themeController: themeCtrl,
+            studioController: studio,
+            onOpenDiagnostics: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Phase 0.2 — Technical Probes & Licences'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Inspect Phase 0.2 Report'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('0.2.1–0.2.11 Evaluated Stack Decisions'), findsOneWidget);
+    expect(
+      find.text('0.2.12 Permissive Dependency Licence Inventory'),
+      findsOneWidget,
+    );
+  });
+
+  test('TechInvestigationSpec and ProbeMeshData parse Rust JSON payloads', () {
+    final tech = LokaraTechInvestigationSpec.fromRustJson({
+      'spec_version': '0.2.0',
+      'comparisons': [
+        {
+          'area': '0.2.7 Local LLM Runtime',
+          'selected_option': 'llama.cpp',
+          'alternative_evaluated': 'MLC-LLM',
+          'decision_rationale': 'MIT licence and compact footprint',
+        },
+      ],
+      'llm_quant_profiles': [
+        {
+          'quant_id': 'GGUF Q4_K_M',
+          'bits_per_weight': '~4.8 bpw',
+          'ram_floor_mb': 1650,
+          'target_ram_tier': '6-8 GB',
+          'trade_off': 'Best balance',
+        },
+      ],
+      'dependency_licences': [
+        {
+          'name': 'glam',
+          'version': '0.29.3',
+          'spdx_licence': 'MIT OR Apache-2.0',
+          'layer': 'lokara_domain',
+          'copyleft_free': true,
+        },
+      ],
+      'gpu_vendors_targeted': ['Qualcomm Adreno'],
+      'hardware_video_codec': 'video/avc',
+    });
+    expect(tech.loadedFromRustFfi, isTrue);
+    expect(tech.comparisons.single.selectedOption, 'llama.cpp');
+    expect(tech.dependencyLicences.single.copyleftFree, isTrue);
+
+    final mesh = LokaraProbeMeshData.fromJson({
+      'seed': 98765,
+      'vertex_count': 3,
+      'triangle_count': 1,
+      'positions': [0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0],
+      'colors': [0.2, 0.6, 0.3, 0.2, 0.6, 0.3, 0.9, 0.7, 0.2],
+      'indices': [0, 1, 2],
+    });
+    expect(mesh.vertexCount, 3);
+    expect(mesh.triangleCount, 1);
+  });
+
   test('ProductScopeSpec parses Rust FFI JSON payload accurately', () {
     final spec = LokaraProductScopeSpec.fromRustJson({
       'spec_version': '0.1.0',

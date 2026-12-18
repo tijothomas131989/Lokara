@@ -94,6 +94,13 @@ class LokaraStudioController extends ChangeNotifier {
   int _deviceAvailRamMb = 2048;
   String? _lastBridgeError;
   LokaraProductScopeSpec _productSpec = LokaraProductScopeSpec.fallbackV1();
+  LokaraTechInvestigationSpec _techSpec =
+      LokaraTechInvestigationSpec.fallbackV1();
+  LokaraFfiBenchmarkResult? _ffiBenchmark;
+  LokaraGpuProbeInfo? _gpuProbe;
+  LokaraMediaCodecProbeInfo? _codecProbe;
+  String? _probeEncodeSummary;
+  bool _phase02ProbesRunning = false;
   LokaraDiagnosticsReport? _diagnosticsReport;
   String? _lastExportMessage;
 
@@ -109,6 +116,12 @@ class LokaraStudioController extends ChangeNotifier {
   int get deviceAvailRamMb => _deviceAvailRamMb;
   String? get lastBridgeError => _lastBridgeError;
   LokaraProductScopeSpec get productSpec => _productSpec;
+  LokaraTechInvestigationSpec get techSpec => _techSpec;
+  LokaraFfiBenchmarkResult? get ffiBenchmark => _ffiBenchmark;
+  LokaraGpuProbeInfo? get gpuProbe => _gpuProbe;
+  LokaraMediaCodecProbeInfo? get codecProbe => _codecProbe;
+  String? get probeEncodeSummary => _probeEncodeSummary;
+  bool get phase02ProbesRunning => _phase02ProbesRunning;
   LokaraDiagnosticsReport? get diagnosticsReport => _diagnosticsReport;
   String? get lastExportMessage => _lastExportMessage;
 
@@ -189,6 +202,17 @@ class LokaraStudioController extends ChangeNotifier {
         specDecoded['data'] is Map<String, dynamic>) {
       _productSpec = LokaraProductScopeSpec.fromRustJson(
         specDecoded['data'] as Map<String, dynamic>,
+      );
+    }
+
+    // Load Phase 0.2 Technical Investigations & Dependency Licence Inventory.
+    final techRaw = bridge.tryGetTechInvestigations();
+    final techDecoded = _decodeBridgeResponse(techRaw);
+    if (techDecoded != null &&
+        techDecoded['ok'] == true &&
+        techDecoded['data'] is Map<String, dynamic>) {
+      _techSpec = LokaraTechInvestigationSpec.fromRustJson(
+        techDecoded['data'] as Map<String, dynamic>,
       );
     }
 
@@ -288,6 +312,80 @@ class LokaraStudioController extends ChangeNotifier {
       ),
     );
     _activeProjectId = id;
+    notifyListeners();
+  }
+
+  /// Generates a seeded 3D terrain + cube probe mesh directly from Rust via FFI.
+  LokaraProbeMeshData? fetchProbeMesh(int seed) {
+    final bridge = LokaraNativeBridge.instance;
+    if (!bridge.isNativeLoaded) return null;
+    final decoded = _decodeBridgeResponse(bridge.tryGetProbeMesh(seed));
+    if (decoded != null &&
+        decoded['ok'] == true &&
+        decoded['data'] is Map<String, dynamic>) {
+      return LokaraProbeMeshData.fromJson(
+        decoded['data'] as Map<String, dynamic>,
+      );
+    }
+    return null;
+  }
+
+  /// Runs Phase 0.2 live probes: FFI compute benchmark, Android GPU driver info,
+  /// MediaCodec H.264 capability scan, and optional 1-second hardware MP4 encode test.
+  Future<void> runPhase02Probes({bool includeMp4EncodeTest = true}) async {
+    if (_phase02ProbesRunning) return;
+    _phase02ProbesRunning = true;
+    notifyListeners();
+
+    if (!_runtimeInitialized) {
+      await initializeRuntime();
+    }
+
+    final bridge = LokaraNativeBridge.instance;
+    if (_nativeConnected && bridge.isNativeLoaded) {
+      final benchDecoded = _decodeBridgeResponse(bridge.tryBenchmarkFfi(200));
+      if (benchDecoded != null &&
+          benchDecoded['ok'] == true &&
+          benchDecoded['data'] is Map<String, dynamic>) {
+        _ffiBenchmark = LokaraFfiBenchmarkResult.fromJson(
+          benchDecoded['data'] as Map<String, dynamic>,
+        );
+      }
+
+      try {
+        _gpuProbe = await LokaraPlatformChannels.getGpuProbeInfo().timeout(
+          const Duration(milliseconds: 300),
+          onTimeout: () => null,
+        );
+      } catch (_) {}
+
+      try {
+        _codecProbe = await LokaraPlatformChannels.probeMediaCodecCapabilities()
+            .timeout(const Duration(milliseconds: 600), onTimeout: () => null);
+      } catch (_) {}
+
+      if (includeMp4EncodeTest && _runtimeDataDir.isNotEmpty) {
+        try {
+          final probeRes =
+              await LokaraPlatformChannels.runMediaCodecProbeEncode(
+                '$_runtimeDataDir/probes/phase_0_2_probe.mp4',
+              ).timeout(const Duration(seconds: 6), onTimeout: () => null);
+          if (probeRes != null) {
+            final bytes = probeRes['bytes'] ?? 0;
+            final frames = probeRes['framesEncoded'] ?? 0;
+            final enc = probeRes['encoderName'] ?? 'AVC';
+            _probeEncodeSummary =
+                'MP4 probe OK: $frames frames, $bytes bytes ($enc)';
+          }
+        } catch (e) {
+          _probeEncodeSummary = 'MP4 probe failed: $e';
+        }
+      }
+    } else {
+      _probeEncodeSummary = 'Host stub mode: native Android GPU & MediaCodec channels unavailable here.';
+    }
+
+    _phase02ProbesRunning = false;
     notifyListeners();
   }
 

@@ -12,3 +12,4 @@ pub mod math;
 pub mod product_spec;
 pub mod project;
 pub mod references;
+pub mod tech_investigations;

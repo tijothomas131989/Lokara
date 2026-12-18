@@ -238,7 +238,8 @@ fn connected_territories_chunk_lru_physics_camera_and_stl_pipeline() {
 #[test]
 fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
     use lokara_bridge::ffi::{
-        lokara_create_project, lokara_free_string, lokara_get_product_spec, lokara_init,
+        lokara_benchmark_ffi, lokara_create_project, lokara_free_string, lokara_get_probe_mesh,
+        lokara_get_product_spec, lokara_get_tech_investigations, lokara_init,
         lokara_list_world_rules, lokara_ping, lokara_plan_story, lokara_run_diagnostics,
     };
     use std::ffi::{CStr, CString};
@@ -294,6 +295,23 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         assert!(spec_json.contains("\"spec_version\":\"0.1.0\""));
         assert!(spec_json.contains("\"target_sdk\":35"));
         assert!(spec_json.contains("\"offline_core_guaranteed\":true"));
+
+        let tech_ptr = lokara_get_tech_investigations();
+        let tech_json = CStr::from_ptr(tech_ptr).to_string_lossy().into_owned();
+        lokara_free_string(tech_ptr);
+        assert!(tech_json.contains("\"spec_version\":\"0.2.0\""));
+        assert!(tech_json.contains("llama.cpp"));
+
+        let bench_ptr = lokara_benchmark_ffi(20);
+        let bench_json = CStr::from_ptr(bench_ptr).to_string_lossy().into_owned();
+        lokara_free_string(bench_ptr);
+        assert!(bench_json.contains("\"iterations\":20"));
+
+        let mesh_ptr = lokara_get_probe_mesh(98765);
+        let mesh_json = CStr::from_ptr(mesh_ptr).to_string_lossy().into_owned();
+        lokara_free_string(mesh_ptr);
+        assert!(mesh_json.contains("\"vertex_count\":"));
+        assert!(mesh_json.contains("\"triangle_count\":"));
     }
 
     let _ = fs::remove_dir_all(&dir);
