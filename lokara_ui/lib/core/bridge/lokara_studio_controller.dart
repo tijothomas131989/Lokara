@@ -400,6 +400,23 @@ class LokaraStudioController extends ChangeNotifier {
     return LokaraSpatialCoordinateSpec.fallbackV1;
   }
 
+  /// Phase 4.2 math primitives contract (vectors, quaternions, splines, easing, safe zero handling).
+  LokaraMathPrimitivesSpec get mathPrimitivesSpec {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryGetMathPrimitivesSpec(),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        return LokaraMathPrimitivesSpec.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+      }
+    }
+    return LokaraMathPrimitivesSpec.fallbackV1;
+  }
+
   LokaraBuildInfo get buildInfo => _buildInfo;
   LokaraLogicMasterSpec get masterLogicSpec => _masterLogicSpec;
   LokaraLogicStorageStatus get logicStorageStatus => _logicStorageStatus;

@@ -34,7 +34,7 @@ use lokara_domain::logic::{
     RegistryIndexStatus, RuleConflict, RuleDependencyLookup, RuleEvaluationReport,
     RuleRetrievalQuery, RuleRetrievalResult, WorldRule,
 };
-use lokara_domain::math::SpatialCoordinateSpec;
+use lokara_domain::math::{MathPrimitivesSpec, SpatialCoordinateSpec};
 use lokara_domain::product_spec::ProductScopeSpec;
 use lokara_domain::project::{
     ProjectHealthStatus, ProjectIntegrityReport, ProjectInventoryItem, ProjectManifest,
@@ -728,6 +728,10 @@ impl LokaraRuntimeFacade {
 
     pub fn get_spatial_coordinate_spec(&self) -> BridgeResponse<SpatialCoordinateSpec> {
         BridgeResponse::success(SpatialCoordinateSpec::v1())
+    }
+
+    pub fn get_math_primitives_spec(&self) -> BridgeResponse<MathPrimitivesSpec> {
+        BridgeResponse::success(MathPrimitivesSpec::v1())
     }
 
     pub fn execute_safe_rule_op(

@@ -249,6 +249,24 @@ class SettingsScreen extends StatelessWidget {
                     ?.copyWith(color: c.textSecondary),
               ),
             ),
+            const SizedBox(height: 10),
+            Builder(
+              builder: (_) {
+                final mp = studioController.mathPrimitivesSpec;
+                return LokaraCard(
+                  child: Text(
+                    'Phase 4.2 Math Primitives:\n'
+                    'Rotation: ${mp.rotationModel}\n'
+                    'Euler Policy: ${mp.eulerBoundaryPolicy}\n'
+                    'Splines: ${mp.splineTypes.join(" • ")}\n'
+                    'Easing Curves (${mp.easingCurves.length}): ${mp.easingCurves.join(", ")}\n\n'
+                    '${mp.safeZeroHandling}',
+                    style: Theme.of(ctx).textTheme.bodySmall
+                        ?.copyWith(color: c.textSecondary),
+                  ),
+                );
+              },
+            ),
           ],
         ),
       ),

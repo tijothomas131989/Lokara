@@ -3091,3 +3091,65 @@ class LokaraSpatialCoordinateSpec {
         loadedFromRustFfi: false,
       );
 }
+
+@immutable
+class LokaraMathPrimitivesSpec {
+  const LokaraMathPrimitivesSpec({
+    required this.vectorOps,
+    required this.rotationModel,
+    required this.eulerBoundaryPolicy,
+    required this.splineTypes,
+    required this.easingCurves,
+    required this.safeZeroHandling,
+    required this.loadedFromRustFfi,
+  });
+
+  final List<String> vectorOps;
+  final String rotationModel;
+  final String eulerBoundaryPolicy;
+  final List<String> splineTypes;
+  final List<String> easingCurves;
+  final String safeZeroHandling;
+  final bool loadedFromRustFfi;
+
+  factory LokaraMathPrimitivesSpec.fromRustJson(Map<String, dynamic> json) {
+    List<String> list(Object? raw) =>
+        ((raw as List<dynamic>?) ?? const []).map((e) => e.toString()).toList();
+    return LokaraMathPrimitivesSpec(
+      vectorOps: list(json['vector_ops']),
+      rotationModel: (json['rotation_model'] as String?) ?? '',
+      eulerBoundaryPolicy: (json['euler_boundary_policy'] as String?) ?? '',
+      splineTypes: list(json['spline_types']),
+      easingCurves: list(json['easing_curves']),
+      safeZeroHandling: (json['safe_zero_handling'] as String?) ?? '',
+      loadedFromRustFfi: true,
+    );
+  }
+
+  static const LokaraMathPrimitivesSpec fallbackV1 = LokaraMathPrimitivesSpec(
+    vectorOps: <String>[
+      'Vec2/Vec3 add, sub, scale, component_mul, length, distance, clamp_magnitude',
+      'dot, cross, project, reflect, angle_between, signed_angle',
+      'distance_point_to_segment, signed_distance_point_to_plane',
+    ],
+    rotationModel: 'Unit Quaternion (canonical internal representation)',
+    eulerBoundaryPolicy: 'YXZ Euler degrees converted strictly at UI/authoring edges via EulerUiDegrees',
+    splineTypes: <String>[
+      'Uniform Catmull-Rom (position, tangent, multi-segment sampling)',
+      'Cubic Bezier',
+    ],
+    easingCurves: <String>[
+      'linear',
+      'ease_in_quad',
+      'ease_out_quad',
+      'ease_in_out_quad',
+      'ease_in_cubic',
+      'ease_out_cubic',
+      'ease_in_out_cubic',
+      'ease_out_back',
+      'smooth_step',
+    ],
+    safeZeroHandling: 'Zero/sub-epsilon/NaN vectors return ZERO; zero/NaN quaternions return IDENTITY; singular Mat4/Transform returns None.',
+    loadedFromRustFfi: false,
+  );
+}

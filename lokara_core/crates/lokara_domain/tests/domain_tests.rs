@@ -1077,3 +1077,170 @@ fn phase_4_1_units_coordinate_basis_conversions_and_precision_policy_work() {
         Err(SpatialUnitError::CoordinateOutOfSafeRange { .. })
     ));
 }
+
+#[test]
+fn phase_4_2_math_primitives_cover_vectors_quats_splines_easing_and_safe_zeros() {
+    use lokara_domain::math::{
+        angle_between_vec2_rad, angle_between_vec3_rad, apply_easing, approx_eq_f32,
+        approx_eq_vec3, catmull_rom_tangent_vec3, catmull_rom_vec3, compose_transforms,
+        cubic_bezier_vec3, damp_f32, distance_point_to_segment, inverse_lerp_f32,
+        inverse_transform_safe, mat4_from_trs, mat4_inverse_safe, polyline_arc_length,
+        quat_between_vectors_safe, quat_from_axis_angle_safe, quat_slerp_shortest,
+        quat_to_ui_euler_deg, remap_f32, safe_normalize_quat, safe_normalize_vec2,
+        safe_normalize_vec3, sample_catmull_rom_path, shortest_angle_delta_rad,
+        signed_angle_vec3_rad, signed_distance_point_to_plane, smootherstep_f32, smoothstep_f32,
+        ui_euler_deg_to_quat, vec2_cross_z, vec2_dot, vec3_clamp_magnitude, vec3_cross, vec3_dot,
+        vec3_project, vec3_reflect, EasingCurve, EulerUiDegrees, MathPrimitivesSpec, Vec2,
+    };
+
+    // 1. Vectors, dot/cross, projection, reflection & safe zero normalization
+    assert!(approx_eq_f32(
+        vec2_dot(Vec2::new(1.0, 2.0), Vec2::new(3.0, 4.0)),
+        11.0,
+        1e-5
+    ));
+    assert!(approx_eq_f32(vec2_cross_z(Vec2::X, Vec2::Y), 1.0, 1e-5));
+    assert!(approx_eq_f32(vec3_dot(Vec3::X, Vec3::Y), 0.0, 1e-5));
+    assert!(approx_eq_vec3(vec3_cross(Vec3::X, Vec3::Y), Vec3::Z, 1e-5));
+    assert!(approx_eq_vec3(
+        vec3_project(Vec3::new(3.0, 4.0, 0.0), Vec3::X),
+        Vec3::new(3.0, 0.0, 0.0),
+        1e-5
+    ));
+    assert!(approx_eq_vec3(
+        vec3_reflect(Vec3::new(1.0, -1.0, 0.0), Vec3::Y),
+        Vec3::new(1.0, 1.0, 0.0),
+        1e-5
+    ));
+    assert!(approx_eq_f32(
+        vec3_clamp_magnitude(Vec3::new(0.0, 10.0, 0.0), 3.0).length(),
+        3.0,
+        1e-5
+    ));
+    assert_eq!(safe_normalize_vec2(Vec2::ZERO), Vec2::ZERO);
+    assert_eq!(
+        safe_normalize_vec3(Vec3::new(f32::NAN, 0.0, 0.0)),
+        Vec3::ZERO
+    );
+    assert_eq!(
+        safe_normalize_quat(glam::Quat::from_xyzw(0.0, 0.0, 0.0, 0.0)),
+        glam::Quat::IDENTITY
+    );
+
+    // 2. Matrices, quaternions (including anti-parallel edge case) & UI Euler boundary
+    let q_anti = quat_between_vectors_safe(Vec3::X, Vec3::NEG_X);
+    assert!(approx_eq_vec3(q_anti * Vec3::X, Vec3::NEG_X, 1e-4));
+    let q_id = quat_from_axis_angle_safe(Vec3::ZERO, 1.0);
+    assert_eq!(q_id, glam::Quat::IDENTITY);
+    let q_half = quat_slerp_shortest(
+        glam::Quat::IDENTITY,
+        glam::Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
+        0.5,
+    );
+    assert!((q_half.length() - 1.0).abs() < 1e-5);
+
+    let euler_in = EulerUiDegrees {
+        yaw_deg: 35.0,
+        pitch_deg: -15.0,
+        roll_deg: 10.0,
+    };
+    let euler_out = quat_to_ui_euler_deg(ui_euler_deg_to_quat(euler_in));
+    assert!(approx_eq_f32(euler_out.yaw_deg, euler_in.yaw_deg, 1e-2));
+    assert!(approx_eq_f32(euler_out.pitch_deg, euler_in.pitch_deg, 1e-2));
+    assert!(approx_eq_f32(euler_out.roll_deg, euler_in.roll_deg, 1e-2));
+
+    let m = mat4_from_trs(Vec3::new(1.0, 2.0, 3.0), q_half, Vec3::splat(2.0));
+    assert!(mat4_inverse_safe(m).is_some());
+    assert!(
+        mat4_inverse_safe(mat4_from_trs(Vec3::ZERO, glam::Quat::IDENTITY, Vec3::ZERO)).is_none()
+    );
+
+    // 3. Transform composition & safe inverse
+    let parent = Transform {
+        position: [10.0, 0.0, 0.0],
+        rotation_xyzw: glam::Quat::from_rotation_y(std::f32::consts::FRAC_PI_2).to_array(),
+        scale: [2.0, 2.0, 2.0],
+    };
+    let child = Transform {
+        position: [0.0, 1.0, -3.0],
+        rotation_xyzw: glam::Quat::IDENTITY.to_array(),
+        scale: [1.0, 1.0, 1.0],
+    };
+    let composed = compose_transforms(&parent, &child);
+    let inv = inverse_transform_safe(&composed).unwrap();
+    let back_to_origin = compose_transforms(&inv, &composed);
+    assert!(approx_eq_vec3(
+        Vec3::from_array(back_to_origin.position),
+        Vec3::ZERO,
+        1e-3
+    ));
+
+    // 4. Interpolation, splines & easing
+    assert!(approx_eq_f32(inverse_lerp_f32(10.0, 20.0, 15.0), 0.5, 1e-5));
+    assert!(approx_eq_f32(
+        remap_f32(5.0, 0.0, 10.0, 100.0, 200.0),
+        150.0,
+        1e-4
+    ));
+    assert!(approx_eq_f32(smoothstep_f32(0.0, 1.0, 0.5), 0.5, 1e-5));
+    assert!(approx_eq_f32(smootherstep_f32(0.0, 1.0, 0.5), 0.5, 1e-5));
+    assert!(damp_f32(0.0, 10.0, 5.0, 0.1) > 0.0);
+
+    let pts = [
+        Vec3::new(0.0, 0.0, 0.0),
+        Vec3::new(5.0, 2.0, -5.0),
+        Vec3::new(10.0, 1.0, -12.0),
+    ];
+    let sampled = sample_catmull_rom_path(&pts, 4);
+    assert_eq!(sampled.len(), 9);
+    assert!(polyline_arc_length(&sampled) > 10.0);
+    let mid = catmull_rom_vec3(pts[0], pts[0], pts[1], pts[2], 0.5);
+    assert!(mid.is_finite());
+    let tan = catmull_rom_tangent_vec3(pts[0], pts[0], pts[1], pts[2], 0.5);
+    assert!((tan.length() - 1.0).abs() < 1e-4);
+    let bez = cubic_bezier_vec3(Vec3::ZERO, Vec3::Y, Vec3::new(1.0, 1.0, 0.0), Vec3::X, 0.5);
+    assert!(bez.y > 0.5);
+
+    assert!(approx_eq_f32(
+        apply_easing(EasingCurve::EaseInQuad, 0.5),
+        0.25,
+        1e-5
+    ));
+    assert!(approx_eq_f32(
+        apply_easing(EasingCurve::EaseOutQuad, 0.5),
+        0.75,
+        1e-5
+    ));
+    assert!(apply_easing(EasingCurve::EaseOutBack, 0.8) > 1.0);
+
+    // 5. Angles, segment distance & plane signed distance
+    assert!(approx_eq_f32(
+        angle_between_vec2_rad(Vec2::X, Vec2::Y),
+        std::f32::consts::FRAC_PI_2,
+        1e-5
+    ));
+    assert!(approx_eq_f32(
+        angle_between_vec3_rad(Vec3::X, Vec3::NEG_X),
+        std::f32::consts::PI,
+        1e-4
+    ));
+    assert!(signed_angle_vec3_rad(Vec3::X, Vec3::Z, Vec3::Y) < 0.0);
+    assert!(approx_eq_f32(
+        shortest_angle_delta_rad(0.1, std::f32::consts::TAU - 0.1),
+        -0.2,
+        1e-4
+    ));
+    assert!(approx_eq_f32(
+        distance_point_to_segment(Vec3::new(0.5, 3.0, 0.0), Vec3::ZERO, Vec3::X),
+        3.0,
+        1e-5
+    ));
+    assert!(approx_eq_f32(
+        signed_distance_point_to_plane(Vec3::new(0.0, -2.0, 0.0), Vec3::ZERO, Vec3::Y),
+        -2.0,
+        1e-5
+    ));
+
+    let spec = MathPrimitivesSpec::v1();
+    assert_eq!(spec.easing_curves.len(), 9);
+}

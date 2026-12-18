@@ -1806,4 +1806,18 @@ void main() {
       expect(find.textContaining('basis verified: true'), findsOneWidget);
     },
   );
+
+  test('Phase 4.2 MathPrimitivesSpec parses Rust FFI payload accurately', () {
+    final mp = LokaraMathPrimitivesSpec.fromRustJson({
+      'vector_ops': <String>['dot, cross'],
+      'rotation_model': 'Unit Quaternion (canonical internal representation)',
+      'euler_boundary_policy': 'YXZ Euler degrees at UI boundary',
+      'spline_types': <String>['Uniform Catmull-Rom', 'Cubic Bezier'],
+      'easing_curves': <String>['linear', 'ease_out_back'],
+      'safe_zero_handling': 'Zero returns ZERO; NaN quat returns IDENTITY.',
+    });
+    expect(mp.loadedFromRustFfi, isTrue);
+    expect(mp.easingCurves, contains('ease_out_back'));
+    expect(mp.splineTypes.length, 2);
+  });
 }

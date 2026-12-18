@@ -46,12 +46,13 @@
 | Sub-Phase | Scope | Status | Verification Evidence |
 | :--- | :--- | :--- | :--- |
 | **4.1** | Units and Coordinate System (8 sub-items: `Metres`/`Seconds`/`Radians`, right-handed `+Y` Up / `-Z` Forward verified basis, `Local`/`World` space transforms, length/time/angle/Z-up/LH conversions & `f32`/`f64` floating-origin precision policy) | **`DONE`** | [41_units_and_coordinate_system.md](phase_4/41_units_and_coordinate_system.md), `lokara_domain::math::units`, `lokara_get_spatial_coordinate_spec` FFI & `SettingsScreen` modal |
-| **4.2** | Math Primitives (`Vec2`/`Vec3`, dot/cross, safe normalize, `Mat4`, `Quat`, boundary Euler, transform composition, interpolation, splines, easing, angle & distance utilities) | `NEXT` | Next incremental step after user reviews `4.1` |
+| **4.2** | Math Primitives (11 sub-items: `Vec2`/`Vec3`, dot/cross, safe zero/NaN normalization, `Mat4`, `Quat`, boundary `EulerUiDegrees`, transform composition, interpolation, Catmull-Rom/Bezier splines, 9 easing curves, angles & distances) | **`DONE`** | [42_math_primitives.md](phase_4/42_math_primitives.md), `lokara_domain::math::primitives`, `lokara_get_math_primitives_spec` FFI & `SettingsScreen` sheet |
+| **4.3** | Spatial Queries (AABB, OBB, bounding spheres, ray-plane, ray-triangle, ground-height query, frustum tests, overlap tests & spatial index prototype) | `NEXT` | Next incremental step after user reviews `4.2` |
 
 ## Honest Status of Later Master Plan Phases
 
 | Gate / Scope | Honest Current State | Notes |
 | :--- | :--- | :--- |
-| **Core Rust Libraries (`lokara_domain`, `lokara_engine`, `lokara_app`, `lokara_adapters`)** | `BACKEND_ONLY` (Specs, Lifecycle, Phase 2, Phase 3 `3.1`–`3.8` & `4.1` `DONE`) | Verified by Rust tests and `cargo clippy`; Phase `4.2`–`4.4` math primitives & spatial queries are next |
-| **Flutter UI & 20-Theme Adaptive Design System** | `CONNECTED` (`0.1`–`4.1` FFI) + `UI_STAGED` (Workflow) | Project lifecycle + structure/integrity audit + complete Phase 3 Master World Logic System (`3.1`–`3.8`) + Phase `4.1` Spatial & Units Contract inspector connected end-to-end |
+| **Core Rust Libraries (`lokara_domain`, `lokara_engine`, `lokara_app`, `lokara_adapters`)** | `BACKEND_ONLY` (Specs, Lifecycle, Phase 2, Phase 3 `3.1`–`3.8` & `4.1`–`4.2` `DONE`) | Verified by Rust tests and `cargo clippy`; Phase `4.3`–`4.4` spatial queries & validation are next |
+| **Flutter UI & 20-Theme Adaptive Design System** | `CONNECTED` (`0.1`–`4.2` FFI) + `UI_STAGED` (Workflow) | Project lifecycle + structure/integrity audit + complete Phase 3 Master World Logic System (`3.1`–`3.8`) + Phase `4.1`–`4.2` Spatial, Units & Math Primitives specs connected end-to-end |
 | **GitHub Actions CI & Android APK Build** | `PASSING` | Compiles `liblokara_bridge.so` (`arm64-v8a`, `x86_64`) via `cargo-ndk` and packages debug-signed release APKs |
