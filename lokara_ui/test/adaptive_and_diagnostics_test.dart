@@ -48,6 +48,12 @@ void main() {
 
       expect(find.text('100/100'), findsOneWidget);
       expect(find.text('CURRENT HEALTH'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text(
+          '✓ NO ACTIVE ISSUES — All monitored systems are currently healthy.',
+        ),
+        200,
+      );
       expect(
         find.text(
           '✓ NO ACTIVE ISSUES — All monitored systems are currently healthy.',
