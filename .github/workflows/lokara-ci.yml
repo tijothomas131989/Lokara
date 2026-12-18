@@ -75,10 +75,9 @@ jobs:
           cp -n /tmp/fl_android/android/gradlew android/gradlew
           cp -rn /tmp/fl_android/android/gradle android/
           chmod +x android/gradlew
-          cat /tmp/fl_android/android/app/build.gradle.kts
           flutter pub get
-          flutter build apk --release --split-per-abi
-          flutter build apk --release
+          flutter build apk --release --split-per-abi --target-platform android-arm64,android-x64
+          flutter build apk --release --target-platform android-arm64,android-x64
           ls -lh build/app/outputs/flutter-apk/
 
       - name: Upload Android APK Artifacts
