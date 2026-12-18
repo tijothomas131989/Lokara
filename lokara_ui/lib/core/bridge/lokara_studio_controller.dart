@@ -1661,7 +1661,10 @@ explanation: "$safeExpl"
     return _rules.map(_formatRuleMarkdownBlock).join('\n---\n\n');
   }
 
-  LokaraLogicValidationReport validateWorldLogicMarkdown(String markdown) {
+  LokaraLogicValidationReport validateWorldLogicMarkdown(
+    String markdown, {
+    bool notify = true,
+  }) {
     if (_nativeConnected) {
       final resp = _decodeBridgeResponse(
         LokaraNativeBridge.instance.tryValidateWorldLogicMarkdown(markdown),
@@ -1673,7 +1676,7 @@ explanation: "$safeExpl"
           resp['data'] as Map<String, dynamic>,
         );
         _lastValidationReport = report;
-        notifyListeners();
+        if (notify) notifyListeners();
         return report;
       }
     }
@@ -1840,7 +1843,7 @@ explanation: "$safeExpl"
       loadedFromRustFfi: false,
     );
     _lastValidationReport = report;
-    notifyListeners();
+    if (notify) notifyListeners();
     return report;
   }
 

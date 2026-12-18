@@ -708,7 +708,10 @@ class _MarkdownValidatorDialogState extends State<_MarkdownValidatorDialog> {
     _mdCtrl = TextEditingController(
       text: widget.controller.loadActiveWorldLogicMarkdownForEditor(),
     );
-    _report = widget.controller.validateWorldLogicMarkdown(_mdCtrl.text);
+    _report = widget.controller.validateWorldLogicMarkdown(
+      _mdCtrl.text,
+      notify: false,
+    );
   }
 
   @override
