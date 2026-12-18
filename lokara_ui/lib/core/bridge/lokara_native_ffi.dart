@@ -83,6 +83,9 @@ class LokaraNativeBridge {
       _probeMesh = _lib!.lookupFunction<_LokaraU64Native, _LokaraU64Dart>(
         'lokara_get_probe_mesh',
       );
+      _archSpec = _lib!.lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+        'lokara_get_architecture_decisions',
+      );
       _createProject = _lib!
           .lookupFunction<_LokaraCreateProjNative, _LokaraCreateProjDart>(
             'lokara_create_project',
@@ -112,6 +115,7 @@ class LokaraNativeBridge {
   _LokaraNoArgDart? _techInvestigations;
   _LokaraU32Dart? _benchmarkFfi;
   _LokaraU64Dart? _probeMesh;
+  _LokaraNoArgDart? _archSpec;
   _LokaraCreateProjDart? _createProject;
   _LokaraPlanStoryDart? _planStory;
   _LokaraNoArgDart? _listRules;
@@ -179,6 +183,12 @@ class LokaraNativeBridge {
     final fn = _probeMesh;
     if (fn == null) return null;
     return _consumeUtf8(fn(seed));
+  }
+
+  String? tryGetArchitectureDecisions() {
+    final fn = _archSpec;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
   }
 
   String? tryCreateProject({

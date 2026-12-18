@@ -9,6 +9,27 @@
 pub use glam::{Mat4, Quat, Vec2, Vec3, Vec4};
 use serde::{Deserialize, Serialize};
 
+/// Frozen ADR-0001 / Phase 0.3 coordinate & unit constants.
+pub const WORLD_DISTANCE_UNIT: &str = "metres";
+pub const WORLD_TIME_UNIT: &str = "seconds";
+pub const WORLD_ANGLE_UNIT: &str = "radians";
+pub const WORLD_HANDEDNESS: &str = "right_handed";
+pub const WORLD_UP_AXIS: [f32; 3] = [0.0, 1.0, 0.0];
+pub const WORLD_FORWARD_AXIS: [f32; 3] = [0.0, 0.0, -1.0];
+pub const WORLD_RIGHT_AXIS: [f32; 3] = [1.0, 0.0, 0.0];
+pub const METRES_TO_MILLIMETRES: f32 = 1000.0;
+
+/// Derives a deterministic child seed from a project master seed and stable object ID (Phase 0.3.9).
+pub fn derive_child_seed(master_seed: u64, object_id: &str) -> u64 {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for b in object_id.as_bytes() {
+        hash ^= *b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    let mut rng = DeterministicRng::from_seed(master_seed ^ hash);
+    rng.next_u64()
+}
+
 /// Axis-aligned bounding box in metres.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Aabb {

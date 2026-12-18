@@ -188,6 +188,83 @@ void main() {
     expect(mesh.triangleCount, 1);
   });
 
+  testWidgets('Settings displays Phase 0.3 Architecture Contracts modal', (
+    tester,
+  ) async {
+    final studio = LokaraStudioController();
+    final themeCtrl = LokaraThemeController();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: LokaraThemeFactory.buildThemeData(
+          family: themeCtrl.family,
+          mode: themeCtrl.mode,
+        ),
+        home: Scaffold(
+          body: SettingsScreen(
+            themeController: themeCtrl,
+            studioController: studio,
+            onOpenDiagnostics: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final archBtn = find.text('Inspect Phase 0.3 Contracts');
+    await tester.scrollUntilVisible(
+      archBtn,
+      250,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(archBtn);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('0.3.1–0.3.4 Frozen Coordinate & Unit Conventions'),
+      findsOneWidget,
+    );
+  });
+
+  test('ArchitectureSpec parses Rust FFI JSON payload accurately', () {
+    final arch = LokaraArchitectureSpec.fromRustJson({
+      'spec_version': '0.3.0',
+      'coordinates': {
+        'distance_unit': 'metres',
+        'handedness': 'right_handed',
+        'up_axis': '+Y',
+        'forward_axis': '-Z',
+      },
+      'project_schema_version': 1,
+      'logic_schema_version': 1,
+      'seed_policy': 'SplitMix64',
+      'agent_protocol': {'protocol_version': 'agent_protocol_v1'},
+      'generators': [
+        {
+          'generator_id': 'terrain.mountain_valley.v1',
+          'category': 'terrain',
+          'version': '1.0.0',
+          'deterministic': true,
+          'printable_capable': false,
+          'description': 'Valley mesh',
+        },
+      ],
+      'resource_budgets': [
+        {
+          'tier': 'Balanced',
+          'max_cached_chunks': 32,
+          'max_scene_triangles': 350000,
+          'max_llm_memory_mb': 2200,
+          'max_video_height_px': 1080,
+        },
+      ],
+    });
+    expect(arch.loadedFromRustFfi, isTrue);
+    expect(arch.upAxis, '+Y');
+    expect(arch.generators.single.generatorId, 'terrain.mountain_valley.v1');
+    expect(arch.resourceBudgets.single.maxVideoHeightPx, 1080);
+  });
+
   test('ProductScopeSpec parses Rust FFI JSON payload accurately', () {
     final spec = LokaraProductScopeSpec.fromRustJson({
       'spec_version': '0.1.0',

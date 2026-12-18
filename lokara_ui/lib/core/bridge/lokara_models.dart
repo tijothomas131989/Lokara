@@ -680,3 +680,170 @@ class LokaraProbeMeshData {
     );
   }
 }
+
+@immutable
+class LokaraGeneratorDescriptor {
+  const LokaraGeneratorDescriptor({
+    required this.generatorId,
+    required this.category,
+    required this.version,
+    required this.deterministic,
+    required this.printableCapable,
+    required this.description,
+  });
+
+  final String generatorId;
+  final String category;
+  final String version;
+  final bool deterministic;
+  final bool printableCapable;
+  final String description;
+
+  factory LokaraGeneratorDescriptor.fromJson(Map<String, dynamic> json) {
+    return LokaraGeneratorDescriptor(
+      generatorId: (json['generator_id'] as String?) ?? '',
+      category: (json['category'] as String?) ?? '',
+      version: (json['version'] as String?) ?? '1.0.0',
+      deterministic: (json['deterministic'] as bool?) ?? true,
+      printableCapable: (json['printable_capable'] as bool?) ?? false,
+      description: (json['description'] as String?) ?? '',
+    );
+  }
+}
+
+@immutable
+class LokaraResourceBudgetTier {
+  const LokaraResourceBudgetTier({
+    required this.tier,
+    required this.maxCachedChunks,
+    required this.maxSceneTriangles,
+    required this.maxLlmMemoryMb,
+    required this.maxVideoHeightPx,
+  });
+
+  final String tier;
+  final int maxCachedChunks;
+  final int maxSceneTriangles;
+  final int maxLlmMemoryMb;
+  final int maxVideoHeightPx;
+
+  factory LokaraResourceBudgetTier.fromJson(Map<String, dynamic> json) {
+    return LokaraResourceBudgetTier(
+      tier: (json['tier'] as String?) ?? 'Balanced',
+      maxCachedChunks: (json['max_cached_chunks'] as num?)?.toInt() ?? 32,
+      maxSceneTriangles:
+          (json['max_scene_triangles'] as num?)?.toInt() ?? 350000,
+      maxLlmMemoryMb: (json['max_llm_memory_mb'] as num?)?.toInt() ?? 2200,
+      maxVideoHeightPx: (json['max_video_height_px'] as num?)?.toInt() ?? 1080,
+    );
+  }
+}
+
+@immutable
+class LokaraArchitectureSpec {
+  const LokaraArchitectureSpec({
+    required this.specVersion,
+    required this.distanceUnit,
+    required this.handedness,
+    required this.upAxis,
+    required this.forwardAxis,
+    required this.projectSchemaVersion,
+    required this.logicSchemaVersion,
+    required this.seedPolicy,
+    required this.agentProtocolVersion,
+    required this.generators,
+    required this.resourceBudgets,
+    required this.loadedFromRustFfi,
+  });
+
+  final String specVersion;
+  final String distanceUnit;
+  final String handedness;
+  final String upAxis;
+  final String forwardAxis;
+  final int projectSchemaVersion;
+  final int logicSchemaVersion;
+  final String seedPolicy;
+  final String agentProtocolVersion;
+  final List<LokaraGeneratorDescriptor> generators;
+  final List<LokaraResourceBudgetTier> resourceBudgets;
+  final bool loadedFromRustFfi;
+
+  factory LokaraArchitectureSpec.fromRustJson(Map<String, dynamic> json) {
+    final coords = (json['coordinates'] as Map<String, dynamic>?) ?? const {};
+    final agent = (json['agent_protocol'] as Map<String, dynamic>?) ?? const {};
+    return LokaraArchitectureSpec(
+      specVersion: (json['spec_version'] as String?) ?? '0.3.0',
+      distanceUnit: (coords['distance_unit'] as String?) ?? 'metres',
+      handedness: (coords['handedness'] as String?) ?? 'right_handed',
+      upAxis: (coords['up_axis'] as String?) ?? '+Y',
+      forwardAxis: (coords['forward_axis'] as String?) ?? '-Z',
+      projectSchemaVersion:
+          (json['project_schema_version'] as num?)?.toInt() ?? 1,
+      logicSchemaVersion: (json['logic_schema_version'] as num?)?.toInt() ?? 1,
+      seedPolicy: (json['seed_policy'] as String?) ?? '',
+      agentProtocolVersion:
+          (agent['protocol_version'] as String?) ?? 'agent_protocol_v1',
+      generators: ((json['generators'] as List<dynamic>?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(LokaraGeneratorDescriptor.fromJson)
+          .toList(),
+      resourceBudgets:
+          ((json['resource_budgets'] as List<dynamic>?) ?? const [])
+              .whereType<Map<String, dynamic>>()
+              .map(LokaraResourceBudgetTier.fromJson)
+              .toList(),
+      loadedFromRustFfi: true,
+    );
+  }
+
+  factory LokaraArchitectureSpec.fallbackV1() {
+    return const LokaraArchitectureSpec(
+      specVersion: '0.3.0',
+      distanceUnit: 'metres',
+      handedness: 'right_handed',
+      upAxis: '+Y',
+      forwardAxis: '-Z',
+      projectSchemaVersion: 1,
+      logicSchemaVersion: 1,
+      seedPolicy:
+          'SplitMix64 master seed + FNV-1a derived per-node child seeds',
+      agentProtocolVersion: 'agent_protocol_v1',
+      generators: [
+        LokaraGeneratorDescriptor(
+          generatorId: 'terrain.mountain_valley.v1',
+          category: 'terrain',
+          version: '1.0.0',
+          deterministic: true,
+          printableCapable: false,
+          description: 'Deterministic heightfield valley and cliffs.',
+        ),
+        LokaraGeneratorDescriptor(
+          generatorId: 'water.waterfall.v1',
+          category: 'water',
+          version: '1.0.0',
+          deterministic: true,
+          printableCapable: false,
+          description: 'Waterfall cascade ribbon and plunge pool.',
+        ),
+      ],
+      resourceBudgets: [
+        LokaraResourceBudgetTier(
+          tier: 'Simplified',
+          maxCachedChunks: 16,
+          maxSceneTriangles: 120000,
+          maxLlmMemoryMb: 1024,
+          maxVideoHeightPx: 720,
+        ),
+        LokaraResourceBudgetTier(
+          tier: 'Balanced',
+          maxCachedChunks: 32,
+          maxSceneTriangles: 350000,
+          maxLlmMemoryMb: 2200,
+          maxVideoHeightPx: 1080,
+        ),
+      ],
+      loadedFromRustFfi: false,
+    );
+  }
+}

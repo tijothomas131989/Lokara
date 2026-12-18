@@ -238,9 +238,10 @@ fn connected_territories_chunk_lru_physics_camera_and_stl_pipeline() {
 #[test]
 fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
     use lokara_bridge::ffi::{
-        lokara_benchmark_ffi, lokara_create_project, lokara_free_string, lokara_get_probe_mesh,
-        lokara_get_product_spec, lokara_get_tech_investigations, lokara_init,
-        lokara_list_world_rules, lokara_ping, lokara_plan_story, lokara_run_diagnostics,
+        lokara_benchmark_ffi, lokara_create_project, lokara_free_string,
+        lokara_get_architecture_decisions, lokara_get_probe_mesh, lokara_get_product_spec,
+        lokara_get_tech_investigations, lokara_init, lokara_list_world_rules, lokara_ping,
+        lokara_plan_story, lokara_run_diagnostics,
     };
     use std::ffi::{CStr, CString};
 
@@ -312,6 +313,12 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         lokara_free_string(mesh_ptr);
         assert!(mesh_json.contains("\"vertex_count\":"));
         assert!(mesh_json.contains("\"triangle_count\":"));
+
+        let arch_ptr = lokara_get_architecture_decisions();
+        let arch_json = CStr::from_ptr(arch_ptr).to_string_lossy().into_owned();
+        lokara_free_string(arch_ptr);
+        assert!(arch_json.contains("\"spec_version\":\"0.3.0\""));
+        assert!(arch_json.contains("\"handedness\":\"right_handed\""));
     }
 
     let _ = fs::remove_dir_all(&dir);

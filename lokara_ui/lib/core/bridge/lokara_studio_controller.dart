@@ -96,6 +96,7 @@ class LokaraStudioController extends ChangeNotifier {
   LokaraProductScopeSpec _productSpec = LokaraProductScopeSpec.fallbackV1();
   LokaraTechInvestigationSpec _techSpec =
       LokaraTechInvestigationSpec.fallbackV1();
+  LokaraArchitectureSpec _archSpec = LokaraArchitectureSpec.fallbackV1();
   LokaraFfiBenchmarkResult? _ffiBenchmark;
   LokaraGpuProbeInfo? _gpuProbe;
   LokaraMediaCodecProbeInfo? _codecProbe;
@@ -117,6 +118,7 @@ class LokaraStudioController extends ChangeNotifier {
   String? get lastBridgeError => _lastBridgeError;
   LokaraProductScopeSpec get productSpec => _productSpec;
   LokaraTechInvestigationSpec get techSpec => _techSpec;
+  LokaraArchitectureSpec get archSpec => _archSpec;
   LokaraFfiBenchmarkResult? get ffiBenchmark => _ffiBenchmark;
   LokaraGpuProbeInfo? get gpuProbe => _gpuProbe;
   LokaraMediaCodecProbeInfo? get codecProbe => _codecProbe;
@@ -213,6 +215,17 @@ class LokaraStudioController extends ChangeNotifier {
         techDecoded['data'] is Map<String, dynamic>) {
       _techSpec = LokaraTechInvestigationSpec.fromRustJson(
         techDecoded['data'] as Map<String, dynamic>,
+      );
+    }
+
+    // Load Phase 0.3 Frozen Architecture Contracts & Generator Registry.
+    final archRaw = bridge.tryGetArchitectureDecisions();
+    final archDecoded = _decodeBridgeResponse(archRaw);
+    if (archDecoded != null &&
+        archDecoded['ok'] == true &&
+        archDecoded['data'] is Map<String, dynamic>) {
+      _archSpec = LokaraArchitectureSpec.fromRustJson(
+        archDecoded['data'] as Map<String, dynamic>,
       );
     }
 

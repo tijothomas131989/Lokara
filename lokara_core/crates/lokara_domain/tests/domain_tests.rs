@@ -255,3 +255,22 @@ fn tech_investigation_spec_v1_validates_all_phase_0_2_decisions_and_licences() {
     assert!(tech.comparisons.len() >= 6);
     assert!(tech.dependency_licences.iter().all(|d| d.copyleft_free));
 }
+
+#[test]
+fn architecture_spec_v1_validates_all_phase_0_3_contracts_and_registry() {
+    use lokara_domain::architecture_spec::ArchitectureSpec;
+    use lokara_domain::math::{derive_child_seed, WORLD_DISTANCE_UNIT, WORLD_UP_AXIS};
+
+    let arch = ArchitectureSpec::v1();
+    assert!(arch.validate().is_ok());
+    assert_eq!(WORLD_DISTANCE_UNIT, "metres");
+    assert_eq!(WORLD_UP_AXIS, [0.0, 1.0, 0.0]);
+    assert!(arch.find_generator("terrain.mountain_valley.v1").is_some());
+    assert!(arch.find_generator("unknown.plugin").is_none());
+
+    let s1 = derive_child_seed(98765, "traveller_01");
+    let s2 = derive_child_seed(98765, "traveller_01");
+    let s3 = derive_child_seed(98765, "deer_01");
+    assert_eq!(s1, s2);
+    assert_ne!(s1, s3);
+}

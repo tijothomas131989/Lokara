@@ -11,6 +11,7 @@ class LokaraNativeBridge {
   String? tryGetTechInvestigations() => null;
   String? tryBenchmarkFfi(int iterations) => null;
   String? tryGetProbeMesh(int seed) => null;
+  String? tryGetArchitectureDecisions() => null;
   String? tryCreateProject({
     required String projectId,
     required String title,

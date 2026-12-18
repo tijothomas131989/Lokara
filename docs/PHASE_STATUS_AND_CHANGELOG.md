@@ -9,7 +9,7 @@
 | :--- | :--- | :--- | :--- |
 | **0.1** | Product & Scope (10 sub-items: statement, workflow, non-goals, device/RAM/API matrix, export limits, offline boundary, feature register, risk/decision log) | **`DONE`** | [01_product_and_scope.md](phase_0/01_product_and_scope.md), Rust `lokara_domain::product_spec` + `lokara_get_product_spec` FFI + connected live in Flutter `Settings` & `LokaraStudioController` |
 | **0.2** | Technical Investigations & Prototypes (12 sub-items: FFI latency, FRB check, live Flutter GLES3 Texture surface + GPU/MediaCodec probes, Filament vs wgpu, LLM quantisation, physics, storage, STL/3MF, licence inventory) | **`DONE`** | [02_technical_investigations.md](phase_0/02_technical_investigations.md), [LICENSE-THIRD-PARTY.md](../LICENSE-THIRD-PARTY.md), `lokara_benchmark_ffi` + `lokara_get_probe_mesh`, Android EGL14/GLES3 `Texture` viewport & `MediaCodec` probe |
-| **0.3** | Architecture Decisions & Frozen Schemas (11 sub-items: coordinates, units, manifest schema, agent protocol, logic Markdown schema, generator registry, seed policy, resource budgets, error/diagnostic format) | `NEXT` | Next incremental step after user reviews `0.2` |
+| **0.3** | Architecture Decisions & Frozen Schemas (11 sub-items: coordinates, units, manifest schema, agent protocol, logic Markdown schema, generator registry, seed policy, resource budgets, error/diagnostic format) | **`DONE`** | [03_architecture_decisions.md](phase_0/03_architecture_decisions.md), `lokara_domain::architecture_spec`, generator registry validation in `plan_story`, `lokara_get_architecture_decisions` FFI, and Settings Inspector UI |
 
 ## Honest Status of Later Master Plan Phases
 

@@ -94,4 +94,21 @@ impl ProductionPlan {
         }
         Ok(())
     }
+
+    /// Validates plan schema AND confirms all requested `generator_id`s exist in the registry (Phase 0.3.8).
+    pub fn validate_with_registry(
+        &self,
+        arch: &crate::architecture_spec::ArchitectureSpec,
+    ) -> Result<(), String> {
+        self.validate().map_err(|e| e.to_string())?;
+        for entity in &self.entities {
+            if arch.find_generator(&entity.generator_id).is_none() {
+                return Err(format!(
+                    "entity '{}' requests unregistered generator '{}'",
+                    entity.entity_id, entity.generator_id
+                ));
+            }
+        }
+        Ok(())
+    }
 }

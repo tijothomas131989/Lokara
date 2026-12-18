@@ -13,6 +13,7 @@ use lokara_app::{
     LokaraDiagnosticsAggregator, PlanRequest, ProjectUseCases, RendererPort,
     SequentialModelOrchestrator,
 };
+use lokara_domain::architecture_spec::ArchitectureSpec;
 use lokara_domain::diagnostics_model::{DiagnosticsSnapshot, SubsystemGroup};
 use lokara_domain::director_contract::ProductionPlan;
 use lokara_domain::geometry::generate_cube;
@@ -115,6 +116,14 @@ impl LokaraRuntimeFacade {
 
     pub fn get_tech_investigations(&self) -> BridgeResponse<TechInvestigationSpec> {
         let spec = TechInvestigationSpec::v1();
+        match spec.validate() {
+            Ok(()) => BridgeResponse::success(spec),
+            Err(e) => BridgeResponse::failure(e),
+        }
+    }
+
+    pub fn get_architecture_decisions(&self) -> BridgeResponse<ArchitectureSpec> {
+        let spec = ArchitectureSpec::v1();
         match spec.validate() {
             Ok(()) => BridgeResponse::success(spec),
             Err(e) => BridgeResponse::failure(e),
@@ -258,7 +267,13 @@ impl LokaraRuntimeFacade {
             .orchestrator
             .plan_with_specialist_or_fallback(&req, &cancel)
         {
-            Ok(plan) => BridgeResponse::success(plan),
+            Ok(plan) => {
+                if let Err(e) = plan.validate_with_registry(&ArchitectureSpec::v1()) {
+                    BridgeResponse::failure(e)
+                } else {
+                    BridgeResponse::success(plan)
+                }
+            }
             Err(e) => BridgeResponse::failure(e),
         }
     }

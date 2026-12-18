@@ -252,6 +252,22 @@ pub extern "C" fn lokara_get_probe_mesh(seed: u64) -> *mut c_char {
     }
 }
 
+/// Returns the frozen Phase 0.3 Architecture Decisions & Contracts JSON DTO.
+#[no_mangle]
+pub extern "C" fn lokara_get_architecture_decisions() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let spec = lokara_domain::architecture_spec::ArchitectureSpec::v1();
+        match spec.validate() {
+            Ok(()) => crate::BridgeResponse::success(spec),
+            Err(e) => crate::BridgeResponse::failure(e),
+        }
+    }));
+    match res {
+        Ok(resp) => into_c_json(&resp),
+        Err(_) => error_c_json("panic inside lokara_get_architecture_decisions"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety

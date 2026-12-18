@@ -193,6 +193,85 @@ class SettingsScreen extends StatelessWidget {
     );
   }
 
+  void _openArchitectureSpecSheet(BuildContext context) {
+    final arch = studioController.archSpec;
+    final c = LokaraColors.of(context);
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: c.elevatedSurfaceMiddle,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.85,
+          maxChildSize: 0.95,
+          minChildSize: 0.5,
+          builder: (_, scrollCtrl) {
+            return ListView(
+              controller: scrollCtrl,
+              padding: const EdgeInsets.all(20),
+              children: [
+                Text(
+                  'Phase 0.3 — Architecture Contracts (v${arch.specVersion})',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(ctx).textTheme.titleLarge
+                      ?.copyWith(color: c.heading),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  arch.loadedFromRustFfi
+                      ? 'Loaded directly from Rust domain via lokara_get_architecture_decisions FFI'
+                      : 'Loaded from synchronized UI baseline (Rust FFI not attached on this host)',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                    color: arch.loadedFromRustFfi ? c.success : c.warning,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                _SpecSectionCard(
+                  title: '0.3.1–0.3.4 Frozen Coordinate & Unit Conventions',
+                  body:
+                      'Unit: ${arch.distanceUnit} • Handedness: ${arch.handedness}\nAxes: Up ${arch.upAxis}, Forward ${arch.forwardAxis} (+X Right)',
+                ),
+                const SizedBox(height: 12),
+                _SpecSectionCard(
+                  title: '0.3.5–0.3.9 Schemas, Protocol & Deterministic Seed Policy',
+                  body:
+                      'Manifest Schema: v${arch.projectSchemaVersion} • Logic Schema: v${arch.logicSchemaVersion}\nAgent Protocol: ${arch.agentProtocolVersion}\nSeed Policy: ${arch.seedPolicy}',
+                ),
+                const SizedBox(height: 12),
+                _SpecSectionCard(
+                  title:
+                      '0.3.8 Registered Generator Registry (${arch.generators.length})',
+                  body: arch.generators
+                      .map(
+                        (g) =>
+                            '• ${g.generatorId} (${g.category}) — ${g.description}',
+                      )
+                      .join('\n'),
+                ),
+                const SizedBox(height: 12),
+                _SpecSectionCard(
+                  title:
+                      '0.3.10–0.3.11 Resource Budgets & Diagnostics Contract',
+                  body: arch.resourceBudgets
+                      .map(
+                        (b) =>
+                            '• ${b.tier}: max ${b.maxCachedChunks} chunks, ${b.maxSceneTriangles} tris, ${b.maxLlmMemoryMb} MB LLM, ${b.maxVideoHeightPx}p video',
+                      )
+                      .join('\n'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = LokaraColors.of(context);
@@ -337,6 +416,50 @@ class SettingsScreen extends StatelessWidget {
                         label: const Text('Inspect Phase 0.2 Report'),
                       ),
                     ],
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
+            LokaraCard(
+              type: LokaraCardType.blueprint,
+              child: Column(
+                children: [
+                  const LokaraSectionHeader(
+                    title: 'Phase 0.3 — Architecture Contracts & Registry',
+                    subtitle: 'Frozen coordinate system, schemas, AI agent protocol, generator registry, and RAM budgets',
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      Chip(
+                        label: Text(
+                          '${studioController.archSpec.handedness} • ${studioController.archSpec.upAxis} Up',
+                        ),
+                        backgroundColor: c.chipSelected,
+                      ),
+                      Chip(
+                        label: Text(
+                          '${studioController.archSpec.generators.length} Generators',
+                        ),
+                        backgroundColor: c.chipBackground,
+                      ),
+                      Chip(
+                        label: Text(
+                          studioController.archSpec.agentProtocolVersion,
+                        ),
+                        backgroundColor: c.chipBackground,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  LokaraPrimaryButton(
+                    label: 'Inspect Phase 0.3 Contracts',
+                    icon: Icons.architecture_rounded,
+                    onPressed: () => _openArchitectureSpecSheet(context),
                   ),
                 ],
               ),

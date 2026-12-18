@@ -4,6 +4,7 @@
 //!
 //! Contains zero I/O, zero platform/FFI dependencies, and zero AI runtime dependencies.
 
+pub mod architecture_spec;
 pub mod diagnostics_model;
 pub mod director_contract;
 pub mod geometry;
