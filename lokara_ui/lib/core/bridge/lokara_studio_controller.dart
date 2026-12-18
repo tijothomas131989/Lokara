@@ -94,7 +94,7 @@ class LokaraStudioController extends ChangeNotifier {
       heading: 'Mountain Cliff Slope Clamp',
       category: 'terrain',
       ruleType: 'simulation_approximation',
-      scope: 'territory',
+      scope: 'project',
       opId: 'terrain.clamp_slope',
       expression: 'min(terrain.slope_deg, 72.0)',
       explanation: 'Prevents vertical UV stretching and unstable footing along mountain valley ridges.',
@@ -305,6 +305,7 @@ class LokaraStudioController extends ChangeNotifier {
   LokaraLogicMasterSpec _masterLogicSpec = LokaraLogicMasterSpec.fallbackV1();
   LokaraLogicStorageStatus _logicStorageStatus =
       LokaraLogicStorageStatus.fallbackV1(ruleCount: 11);
+  LokaraLogicValidationReport? _lastValidationReport;
   List<LokaraWorldRuleItem>? _hostRecoveryRulesBackup;
   bool _hostRecoveryCustomized = false;
 
@@ -376,6 +377,8 @@ class LokaraStudioController extends ChangeNotifier {
   LokaraBuildInfo get buildInfo => _buildInfo;
   LokaraLogicMasterSpec get masterLogicSpec => _masterLogicSpec;
   LokaraLogicStorageStatus get logicStorageStatus => _logicStorageStatus;
+  LokaraLogicValidationReport? get lastValidationReport =>
+      _lastValidationReport;
   LokaraFfiBenchmarkResult? get ffiBenchmark => _ffiBenchmark;
   LokaraGpuProbeInfo? get gpuProbe => _gpuProbe;
   LokaraMediaCodecProbeInfo? get codecProbe => _codecProbe;
@@ -1341,7 +1344,7 @@ class LokaraStudioController extends ChangeNotifier {
       heading: 'Mountain Cliff Slope Clamp',
       category: 'terrain',
       ruleType: 'simulation_approximation',
-      scope: 'territory',
+      scope: 'project',
       opId: 'terrain.clamp_slope',
       expression: 'min(terrain.slope_deg, 72.0)',
       explanation: 'Prevents vertical UV stretching and unstable footing along mountain valley ridges.',
@@ -1647,6 +1650,200 @@ explanation: "$safeExpl"
     notifyListeners();
   }
 
+  String loadActiveWorldLogicMarkdownForEditor() {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryReadActiveWorldLogicMarkdown(),
+      );
+      final md = resp?['ok'] == true ? (resp?['data'] as String?) : null;
+      if (md != null && md.isNotEmpty) return md;
+    }
+    return _rules.map(_formatRuleMarkdownBlock).join('\n---\n\n');
+  }
+
+  LokaraLogicValidationReport validateWorldLogicMarkdown(String markdown) {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryValidateWorldLogicMarkdown(markdown),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        final report = LokaraLogicValidationReport.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+        _lastValidationReport = report;
+        notifyListeners();
+        return report;
+      }
+    }
+
+    // Host/test fallback parser mirroring Phase 3.3 schema checks
+    final issues = <LokaraLogicParseIssue>[];
+    final lines = markdown.split('\n');
+    final parsedIds = <String>[];
+    final validCats = _masterLogicSpec.categories.map((c) => c.key).toSet();
+    final validScopes = _masterLogicSpec.scopes.map((s) => s.key).toSet();
+    final validUnits = _masterLogicSpec.allowedUnits.toSet();
+    final validOps = _masterLogicSpec.allowlistedOps.toSet();
+    final ruleIdPattern = RegExp(r'^[A-Z]{3,8}-[0-9]{3,4}$');
+    int i = 0;
+
+    while (i < lines.length) {
+      final trimmed = lines[i].trim();
+      if (trimmed == '```yaml') {
+        final startLine = i + 1;
+        i++;
+        String? ruleId;
+        String? category;
+        String? scope;
+        String? opId;
+        String? expr;
+        while (i < lines.length && lines[i].trim() != '```') {
+          final l = lines[i].trim();
+          final lineNo = i + 1;
+          if (l.startsWith('id:')) {
+            ruleId = l.substring(3).trim().replaceAll('"', '');
+            if (!ruleIdPattern.hasMatch(ruleId)) {
+              issues.add(
+                LokaraLogicParseIssue(
+                  line: lineNo,
+                  ruleId: ruleId,
+                  field: 'id',
+                  message:
+                      "invalid rule ID '$ruleId' (expected UPPERCASE_PREFIX-NNN)",
+                ),
+              );
+            } else if (parsedIds.contains(ruleId)) {
+              issues.add(
+                LokaraLogicParseIssue(
+                  line: lineNo,
+                  ruleId: ruleId,
+                  field: 'id',
+                  message: "duplicate rule ID '$ruleId'",
+                ),
+              );
+            } else {
+              parsedIds.add(ruleId);
+            }
+          } else if (l.startsWith('category:')) {
+            category = l.substring(9).trim().replaceAll('"', '');
+            if (!validCats.contains(category)) {
+              issues.add(
+                LokaraLogicParseIssue(
+                  line: lineNo,
+                  ruleId: ruleId,
+                  field: 'category',
+                  message: "unknown category '$category'",
+                ),
+              );
+            }
+          } else if (l.startsWith('scope:')) {
+            scope = l.substring(6).trim().replaceAll('"', '');
+            if (!validScopes.contains(scope)) {
+              issues.add(
+                LokaraLogicParseIssue(
+                  line: lineNo,
+                  ruleId: ruleId,
+                  field: 'scope',
+                  message: "unknown scope '$scope'",
+                ),
+              );
+            }
+          } else if (l.startsWith('unit:')) {
+            final unit = l.substring(5).trim().replaceAll('"', '');
+            if (!validUnits.contains(unit)) {
+              issues.add(
+                LokaraLogicParseIssue(
+                  line: lineNo,
+                  ruleId: ruleId,
+                  field: 'variables.unit',
+                  message: "unknown unit '$unit'",
+                ),
+              );
+            }
+          } else if (l.startsWith('op_id:')) {
+            opId = l.substring(6).trim().replaceAll('"', '');
+            if (!validOps.contains(opId)) {
+              issues.add(
+                LokaraLogicParseIssue(
+                  line: lineNo,
+                  ruleId: ruleId,
+                  field: 'operation.op_id',
+                  message: "operation '$opId' is not allowlisted",
+                ),
+              );
+            }
+          } else if (l.startsWith('expr:')) {
+            expr = l.substring(5).trim().replaceAll('"', '');
+            if (expr.isEmpty || expr.contains(';') || expr.contains('\$')) {
+              issues.add(
+                LokaraLogicParseIssue(
+                  line: lineNo,
+                  ruleId: ruleId,
+                  field: 'operation.expr',
+                  message: "invalid declarative expression syntax '$expr'",
+                ),
+              );
+            }
+          }
+          i++;
+        }
+        if (i >= lines.length) {
+          issues.add(
+            LokaraLogicParseIssue(
+              line: startLine,
+              ruleId: ruleId,
+              field: 'fenced_block',
+              message: 'unterminated fenced yaml block',
+            ),
+          );
+          break;
+        }
+        if (ruleId == null ||
+            category == null ||
+            opId == null ||
+            expr == null ||
+            expr.isEmpty) {
+          issues.add(
+            LokaraLogicParseIssue(
+              line: startLine,
+              ruleId: ruleId,
+              field: 'required_fields',
+              message: 'missing required field (id, category, operation.op_id, or operation.expr)',
+            ),
+          );
+        }
+      }
+      i++;
+    }
+
+    if (parsedIds.isEmpty && issues.isEmpty) {
+      issues.add(
+        const LokaraLogicParseIssue(
+          line: 1,
+          field: 'markdown',
+          message: 'no fenced ```yaml rule blocks found',
+        ),
+      );
+    }
+
+    final valid = issues.isEmpty;
+    final report = LokaraLogicValidationReport(
+      valid: valid,
+      ruleCount: parsedIds.length,
+      parsedRuleIds: parsedIds,
+      issues: issues,
+      summary: valid
+          ? 'Schema validation passed: ${parsedIds.length} rule(s) validated with 0 errors.'
+          : 'Rejected (${issues.length} issue(s)): first at line ${issues.first.line}${issues.first.ruleId != null ? " [${issues.first.ruleId}]" : ""}: ${issues.first.message}',
+      loadedFromRustFfi: false,
+    );
+    _lastValidationReport = report;
+    notifyListeners();
+    return report;
+  }
+
   bool commitActiveWorldLogicMarkdown(String nextMarkdown) {
     if (_nativeConnected) {
       final resp = _decodeBridgeResponse(
@@ -1669,8 +1866,9 @@ explanation: "$safeExpl"
       notifyListeners();
       return false;
     }
-    if (nextMarkdown.trim().isEmpty || !nextMarkdown.contains('```yaml')) {
-      _lastBridgeError = 'Invalid world logic Markdown block.';
+    final report = validateWorldLogicMarkdown(nextMarkdown);
+    if (!report.valid) {
+      _lastBridgeError = report.summary;
       notifyListeners();
       return false;
     }

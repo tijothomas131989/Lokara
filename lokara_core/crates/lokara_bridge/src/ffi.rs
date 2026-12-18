@@ -872,6 +872,31 @@ pub extern "C" fn lokara_rollback_world_logic_recovery() -> *mut c_char {
     }
 }
 
+/// Validates Markdown & rule schema cleanly without modifying `WORLD_LOGIC_ACTIVE.md`, returning line + rule ID issues (Phase 3.3).
+///
+/// # Safety
+/// `markdown` must be a valid, null-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_validate_world_logic_markdown(
+    markdown: *const c_char,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let md = read_c_str(markdown)?;
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.validate_world_logic_markdown(&md))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_validate_world_logic_markdown"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety

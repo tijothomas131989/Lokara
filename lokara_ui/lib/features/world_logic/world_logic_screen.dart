@@ -28,6 +28,13 @@ class _WorldLogicScreenState extends State<WorldLogicScreen> {
     );
   }
 
+  Future<void> _openMarkdownValidatorDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _MarkdownValidatorDialog(controller: widget.controller),
+    );
+  }
+
   Future<void> _confirmRestoreDefault() async {
     final confirmed = await LokaraConfirmDialog.show(
       context,
@@ -262,6 +269,11 @@ class _WorldLogicScreenState extends State<WorldLogicScreen> {
                         onPressed: _openMasterSpecSheet,
                         icon: const Icon(Icons.menu_book_rounded),
                         label: const Text('Inspect 3.1 Spec & Taxonomies'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _openMarkdownValidatorDialog,
+                        icon: const Icon(Icons.fact_check_outlined),
+                        label: const Text('Validate & Edit Markdown'),
                       ),
                     ],
                   ),
@@ -514,7 +526,11 @@ class _AddWorldRuleDialogState extends State<_AddWorldRuleDialog> {
               items: const [
                 DropdownMenuItem(value: 'project', child: Text('project')),
                 DropdownMenuItem(value: 'scene', child: Text('scene')),
-                DropdownMenuItem(value: 'territory', child: Text('territory')),
+                DropdownMenuItem(value: 'object', child: Text('object')),
+                DropdownMenuItem(
+                  value: 'temporary_preview',
+                  child: Text('temporary_preview'),
+                ),
               ],
               onChanged: (v) {
                 if (v != null) setState(() => _selectedScope = v);
@@ -667,6 +683,170 @@ class _ActiveCopyStatusCard extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _MarkdownValidatorDialog extends StatefulWidget {
+  const _MarkdownValidatorDialog({required this.controller});
+
+  final LokaraStudioController controller;
+
+  @override
+  State<_MarkdownValidatorDialog> createState() =>
+      _MarkdownValidatorDialogState();
+}
+
+class _MarkdownValidatorDialogState extends State<_MarkdownValidatorDialog> {
+  late final TextEditingController _mdCtrl;
+  LokaraLogicValidationReport? _report;
+  String? _commitMessage;
+
+  @override
+  void initState() {
+    super.initState();
+    _mdCtrl = TextEditingController(
+      text: widget.controller.loadActiveWorldLogicMarkdownForEditor(),
+    );
+    _report = widget.controller.validateWorldLogicMarkdown(_mdCtrl.text);
+  }
+
+  @override
+  void dispose() {
+    _mdCtrl.dispose();
+    super.dispose();
+  }
+
+  void _runValidation() {
+    setState(() {
+      _commitMessage = null;
+      _report = widget.controller.validateWorldLogicMarkdown(_mdCtrl.text);
+    });
+  }
+
+  void _commitChanges() {
+    final report = widget.controller.validateWorldLogicMarkdown(_mdCtrl.text);
+    setState(() => _report = report);
+    if (!report.valid) {
+      setState(() {
+        _commitMessage = 'Commit rejected: fix validation issues first; active file untouched.';
+      });
+      return;
+    }
+    final ok = widget.controller.commitActiveWorldLogicMarkdown(_mdCtrl.text);
+    if (!mounted) return;
+    if (ok) {
+      Navigator.of(context).pop();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(widget.controller.logicStorageStatus.statusSummary),
+        ),
+      );
+    } else {
+      setState(() {
+        _commitMessage =
+            widget.controller.lastBridgeError ??
+            'Commit rejected; active file preserved.';
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = LokaraColors.of(context);
+    final report = _report;
+    return AlertDialog(
+      backgroundColor: c.elevatedSurfaceMiddle,
+      title: Text(
+        'Schema & Parser Validator (Phase 3.3)',
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.titleLarge
+            ?.copyWith(color: c.heading),
+      ),
+      content: SizedBox(
+        width: 560,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: _mdCtrl,
+                maxLines: 9,
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(fontFamily: 'monospace', color: c.textPrimary),
+                decoration: const InputDecoration(
+                  labelText: 'Active WORLD_LOGIC_ACTIVE.md Source',
+                  alignLabelWithHint: true,
+                ),
+              ),
+              const SizedBox(height: 10),
+              if (report != null)
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: (report.valid ? c.success : c.error).withValues(
+                      alpha: 0.14,
+                    ),
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(
+                      color: report.valid ? c.success : c.error,
+                    ),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        report.summary,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: c.textPrimary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      if (report.issues.isNotEmpty) ...[
+                        const SizedBox(height: 6),
+                        ...report.issues
+                            .take(5)
+                            .map(
+                              (issue) => Padding(
+                                padding: const EdgeInsets.only(bottom: 3),
+                                child: Text(
+                                  'Line ${issue.line}${issue.ruleId != null ? " [${issue.ruleId}]" : ""} (${issue.field}): ${issue.message}',
+                                  style: Theme.of(context).textTheme.labelSmall
+                                      ?.copyWith(color: c.textSecondary),
+                                ),
+                              ),
+                            ),
+                      ],
+                    ],
+                  ),
+                ),
+              if (_commitMessage != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _commitMessage!,
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: c.error),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Close'),
+        ),
+        OutlinedButton(
+          onPressed: _runValidation,
+          child: const Text('Validate Schema'),
+        ),
+        LokaraPrimaryButton(
+          label: 'Commit Validated File',
+          onPressed: _commitChanges,
+        ),
+      ],
     );
   }
 }

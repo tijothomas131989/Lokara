@@ -292,7 +292,7 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         lokara_plan_story, lokara_poll_task_progress, lokara_read_active_world_logic_markdown,
         lokara_recover_project, lokara_rename_project, lokara_restore_default_world_logic,
         lokara_rollback_world_logic_recovery, lokara_run_diagnostics, lokara_save_ui_state,
-        lokara_set_project_archived,
+        lokara_set_project_archived, lokara_validate_world_logic_markdown,
     };
     use std::ffi::{CStr, CString};
 
@@ -375,6 +375,30 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         let rollback_json = CStr::from_ptr(rollback_ptr).to_string_lossy().into_owned();
         lokara_free_string(rollback_ptr);
         assert!(rollback_json.contains("\"customized_from_seed\":true"));
+
+        // Phase 3.3: Validate malformed Markdown reports line+rule_id and preserves active file
+        let bad_md = CString::new("## BAD-001: Broken\n```yaml\nid: BAD-001\nheading: Broken\ncategory: physics\noperation:\n  op_id: physics.set_gravity_y\n  expr: \"1 + ;\"\n```\nBroken explain.\n").unwrap();
+        let val_ptr = lokara_validate_world_logic_markdown(bad_md.as_ptr());
+        let val_json = CStr::from_ptr(val_ptr).to_string_lossy().into_owned();
+        lokara_free_string(val_ptr);
+        assert!(val_json.contains("\"valid\":false"));
+        assert!(val_json.contains("\"rule_id\":\"BAD-001\""));
+
+        let bad_commit_ptr = lokara_commit_world_logic_markdown(bad_md.as_ptr());
+        let bad_commit_json = CStr::from_ptr(bad_commit_ptr)
+            .to_string_lossy()
+            .into_owned();
+        lokara_free_string(bad_commit_ptr);
+        assert!(bad_commit_json.contains("\"ok\":false"));
+        assert!(bad_commit_json.contains("[rule BAD-001]"));
+
+        // Active customized copy must remain completely intact after rejected commit
+        let active_after_ptr = lokara_read_active_world_logic_markdown();
+        let active_after = CStr::from_ptr(active_after_ptr)
+            .to_string_lossy()
+            .into_owned();
+        lokara_free_string(active_after_ptr);
+        assert!(active_after.contains("Phase 3.2 FFI Edit"));
 
         let plan_ptr = lokara_plan_story(c_pid.as_ptr(), c_brief.as_ptr(), 4242);
         let plan_json = CStr::from_ptr(plan_ptr).to_string_lossy().into_owned();

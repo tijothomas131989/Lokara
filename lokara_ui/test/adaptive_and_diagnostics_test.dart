@@ -1077,4 +1077,86 @@ void main() {
       expect(ctrl.rules.length, 12);
     },
   );
+
+  test(
+    'Phase 3.3 LogicValidationReport parses Rust line+ruleId issues cleanly',
+    () {
+      final report = LokaraLogicValidationReport.fromRustJson({
+        'valid': false,
+        'rule_count': 1,
+        'parsed_rule_ids': ['PHYS-002'],
+        'issues': [
+          {
+            'line': 14,
+            'rule_id': 'PHYS-002',
+            'field': 'variables.speed.unit',
+            'message': "unknown unit 'parsecs'",
+          },
+        ],
+        'summary': "Rejected (1 issue(s)): first at line 14 [PHYS-002]: unknown unit 'parsecs'",
+      });
+      expect(report.loadedFromRustFfi, isTrue);
+      expect(report.valid, isFalse);
+      expect(report.issues.first.line, 14);
+      expect(report.issues.first.ruleId, 'PHYS-002');
+    },
+  );
+
+  testWidgets(
+    'Phase 3.3 WorldLogicScreen validates malformed Markdown and protects active copy',
+    (tester) async {
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      final themeCtrl = LokaraThemeController();
+      addTearDown(themeCtrl.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LokaraThemeFactory.buildThemeData(
+            family: themeCtrl.family,
+            mode: themeCtrl.mode,
+          ),
+          home: Scaffold(
+            body: ListenableBuilder(
+              listenable: ctrl,
+              builder: (context, _) => WorldLogicScreen(controller: ctrl),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final openValidatorBtn = find.text('Validate & Edit Markdown');
+      await tester.ensureVisible(openValidatorBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(openValidatorBtn);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Schema & Parser Validator (Phase 3.3)'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Schema validation passed'), findsOneWidget);
+
+      // Enter malformed Markdown with disallowed op & bad unit
+      await tester.enterText(
+        find.byType(TextField).last,
+        '## BAD-001: Broken\n```yaml\nid: BAD-001\ncategory: physics\nvariables:\n  d:\n    unit: parsecs\noperation:\n  op_id: shell.exec\n  expr: "1 + ;"\n```\n',
+      );
+      await tester.tap(find.text('Validate Schema'));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Rejected ('), findsOneWidget);
+      expect(find.textContaining('[BAD-001]'), findsWidgets);
+
+      // Attempt commit while invalid -> rejected cleanly without changing active rules
+      await tester.tap(find.text('Commit Validated File'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Commit rejected: fix validation issues first'),
+        findsOneWidget,
+      );
+      expect(ctrl.rules.length, 11);
+    },
+  );
 }

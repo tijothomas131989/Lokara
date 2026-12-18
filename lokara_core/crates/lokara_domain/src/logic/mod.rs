@@ -146,6 +146,16 @@ pub const OVERRIDE_POLICIES: [&str; 4] = [
 pub const ALLOWED_FORMULA_UNITS: [&str; 8] =
     ["m", "m/s", "m/s^2", "deg", "mm", "s", "ratio", "bool"];
 
+pub const ALLOWED_VALUE_TYPES: [&str; 4] = ["float", "int", "bool", "string"];
+
+pub fn is_valid_value_type(value_type: &str) -> bool {
+    ALLOWED_VALUE_TYPES.contains(&value_type)
+}
+
+pub fn is_valid_unit(unit: &str) -> bool {
+    ALLOWED_FORMULA_UNITS.contains(&unit)
+}
+
 /// Validates rule IDs against `PREFIX-NNN` (e.g., `PHYS-001`, `LIGHT-001`).
 pub fn validate_rule_id(id: &str) -> Result<(), LogicDomainError> {
     let Some((prefix, suffix)) = id.split_once('-') else {
@@ -325,6 +335,25 @@ pub struct LogicStorageStatus {
     pub seed_sha256: String,
     pub last_operation: String,
     pub status_summary: String,
+}
+
+/// Line- and rule-ID-attributed parser/schema error diagnostic (Phase 3.3.10).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogicParseIssue {
+    pub line: usize,
+    pub rule_id: Option<String>,
+    pub field: String,
+    pub message: String,
+}
+
+/// Non-destructive Phase 3.3 Markdown & Schema validation report.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogicValidationReport {
+    pub valid: bool,
+    pub rule_count: usize,
+    pub parsed_rule_ids: Vec<String>,
+    pub issues: Vec<LogicParseIssue>,
+    pub summary: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -597,10 +626,349 @@ pub enum ExprNode {
     Sub(Box<ExprNode>, Box<ExprNode>),
     Mul(Box<ExprNode>, Box<ExprNode>),
     Div(Box<ExprNode>, Box<ExprNode>),
+    Lt(Box<ExprNode>, Box<ExprNode>),
     Lte(Box<ExprNode>, Box<ExprNode>),
+    Gt(Box<ExprNode>, Box<ExprNode>),
     Gte(Box<ExprNode>, Box<ExprNode>),
+    Eq(Box<ExprNode>, Box<ExprNode>),
+    Neq(Box<ExprNode>, Box<ExprNode>),
     And(Box<ExprNode>, Box<ExprNode>),
     Max(Box<ExprNode>, Box<ExprNode>),
+    Min(Box<ExprNode>, Box<ExprNode>),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum ExprTok {
+    Number(f64),
+    Bool(bool),
+    Ident(String),
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Lt,
+    Lte,
+    Gt,
+    Gte,
+    EqEq,
+    Neq,
+    AndAnd,
+    LParen,
+    RParen,
+    Comma,
+}
+
+fn tokenize_expr(input: &str) -> Result<Vec<ExprTok>, LogicDomainError> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        return Err(LogicDomainError::InvalidExpression(
+            "empty expression".into(),
+        ));
+    }
+    let bytes = trimmed.as_bytes();
+    let mut i = 0usize;
+    let mut out = Vec::new();
+    while i < bytes.len() {
+        let ch = bytes[i] as char;
+        if ch.is_ascii_whitespace() {
+            i += 1;
+            continue;
+        }
+        if matches!(ch, ';' | '$' | '`' | '{' | '}' | '[' | ']') {
+            return Err(LogicDomainError::InvalidExpression(format!(
+                "disallowed character '{ch}' in declarative expression"
+            )));
+        }
+        if trimmed[i..].starts_with("<=") {
+            out.push(ExprTok::Lte);
+            i += 2;
+        } else if trimmed[i..].starts_with(">=") {
+            out.push(ExprTok::Gte);
+            i += 2;
+        } else if trimmed[i..].starts_with("==") {
+            out.push(ExprTok::EqEq);
+            i += 2;
+        } else if trimmed[i..].starts_with("!=") {
+            out.push(ExprTok::Neq);
+            i += 2;
+        } else if trimmed[i..].starts_with("&&") {
+            out.push(ExprTok::AndAnd);
+            i += 2;
+        } else {
+            match ch {
+                '+' => {
+                    out.push(ExprTok::Plus);
+                    i += 1;
+                }
+                '-' => {
+                    out.push(ExprTok::Minus);
+                    i += 1;
+                }
+                '*' => {
+                    out.push(ExprTok::Star);
+                    i += 1;
+                }
+                '/' => {
+                    out.push(ExprTok::Slash);
+                    i += 1;
+                }
+                '<' => {
+                    out.push(ExprTok::Lt);
+                    i += 1;
+                }
+                '>' => {
+                    out.push(ExprTok::Gt);
+                    i += 1;
+                }
+                '(' => {
+                    out.push(ExprTok::LParen);
+                    i += 1;
+                }
+                ')' => {
+                    out.push(ExprTok::RParen);
+                    i += 1;
+                }
+                ',' => {
+                    out.push(ExprTok::Comma);
+                    i += 1;
+                }
+                c if c.is_ascii_digit() || c == '.' => {
+                    let start = i;
+                    let mut dots = 0;
+                    while i < bytes.len() {
+                        let nc = bytes[i] as char;
+                        if nc == '.' {
+                            dots += 1;
+                            if dots > 1 {
+                                break;
+                            }
+                            i += 1;
+                        } else if nc.is_ascii_digit() {
+                            i += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    let num_str = &trimmed[start..i];
+                    let val = num_str.parse::<f64>().map_err(|_| {
+                        LogicDomainError::InvalidExpression(format!(
+                            "invalid numeric literal '{num_str}'"
+                        ))
+                    })?;
+                    out.push(ExprTok::Number(val));
+                }
+                c if c.is_ascii_alphabetic() || c == '_' => {
+                    let start = i;
+                    while i < bytes.len() {
+                        let nc = bytes[i] as char;
+                        if nc.is_ascii_alphanumeric() || nc == '_' || nc == '.' {
+                            i += 1;
+                        } else {
+                            break;
+                        }
+                    }
+                    let ident = &trimmed[start..i];
+                    if ident == "true" {
+                        out.push(ExprTok::Bool(true));
+                    } else if ident == "false" {
+                        out.push(ExprTok::Bool(false));
+                    } else {
+                        out.push(ExprTok::Ident(ident.to_string()));
+                    }
+                }
+                other => {
+                    return Err(LogicDomainError::InvalidExpression(format!(
+                        "unexpected token '{other}'"
+                    )));
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+struct ExprParser<'a> {
+    toks: &'a [ExprTok],
+    pos: usize,
+}
+
+impl<'a> ExprParser<'a> {
+    fn peek(&self) -> Option<&ExprTok> {
+        self.toks.get(self.pos)
+    }
+
+    fn next(&mut self) -> Option<&ExprTok> {
+        let t = self.toks.get(self.pos);
+        if t.is_some() {
+            self.pos += 1;
+        }
+        t
+    }
+
+    fn parse_and(&mut self, depth: usize) -> Result<ExprNode, LogicDomainError> {
+        if depth > 64 {
+            return Err(LogicDomainError::EvaluationLimitExceeded);
+        }
+        let mut node = self.parse_cmp(depth + 1)?;
+        while matches!(self.peek(), Some(ExprTok::AndAnd)) {
+            self.next();
+            let rhs = self.parse_cmp(depth + 1)?;
+            node = ExprNode::And(Box::new(node), Box::new(rhs));
+        }
+        Ok(node)
+    }
+
+    fn parse_cmp(&mut self, depth: usize) -> Result<ExprNode, LogicDomainError> {
+        if depth > 64 {
+            return Err(LogicDomainError::EvaluationLimitExceeded);
+        }
+        let mut node = self.parse_add(depth + 1)?;
+        while let Some(op) = self.peek().cloned() {
+            match op {
+                ExprTok::Lt => {
+                    self.next();
+                    let rhs = self.parse_add(depth + 1)?;
+                    node = ExprNode::Lt(Box::new(node), Box::new(rhs));
+                }
+                ExprTok::Lte => {
+                    self.next();
+                    let rhs = self.parse_add(depth + 1)?;
+                    node = ExprNode::Lte(Box::new(node), Box::new(rhs));
+                }
+                ExprTok::Gt => {
+                    self.next();
+                    let rhs = self.parse_add(depth + 1)?;
+                    node = ExprNode::Gt(Box::new(node), Box::new(rhs));
+                }
+                ExprTok::Gte => {
+                    self.next();
+                    let rhs = self.parse_add(depth + 1)?;
+                    node = ExprNode::Gte(Box::new(node), Box::new(rhs));
+                }
+                ExprTok::EqEq => {
+                    self.next();
+                    let rhs = self.parse_add(depth + 1)?;
+                    node = ExprNode::Eq(Box::new(node), Box::new(rhs));
+                }
+                ExprTok::Neq => {
+                    self.next();
+                    let rhs = self.parse_add(depth + 1)?;
+                    node = ExprNode::Neq(Box::new(node), Box::new(rhs));
+                }
+                _ => break,
+            }
+        }
+        Ok(node)
+    }
+
+    fn parse_add(&mut self, depth: usize) -> Result<ExprNode, LogicDomainError> {
+        if depth > 64 {
+            return Err(LogicDomainError::EvaluationLimitExceeded);
+        }
+        let mut node = self.parse_mul(depth + 1)?;
+        while let Some(op) = self.peek().cloned() {
+            match op {
+                ExprTok::Plus => {
+                    self.next();
+                    let rhs = self.parse_mul(depth + 1)?;
+                    node = ExprNode::Add(Box::new(node), Box::new(rhs));
+                }
+                ExprTok::Minus => {
+                    self.next();
+                    let rhs = self.parse_mul(depth + 1)?;
+                    node = ExprNode::Sub(Box::new(node), Box::new(rhs));
+                }
+                _ => break,
+            }
+        }
+        Ok(node)
+    }
+
+    fn parse_mul(&mut self, depth: usize) -> Result<ExprNode, LogicDomainError> {
+        if depth > 64 {
+            return Err(LogicDomainError::EvaluationLimitExceeded);
+        }
+        let mut node = self.parse_unary(depth + 1)?;
+        while let Some(op) = self.peek().cloned() {
+            match op {
+                ExprTok::Star => {
+                    self.next();
+                    let rhs = self.parse_unary(depth + 1)?;
+                    node = ExprNode::Mul(Box::new(node), Box::new(rhs));
+                }
+                ExprTok::Slash => {
+                    self.next();
+                    let rhs = self.parse_unary(depth + 1)?;
+                    node = ExprNode::Div(Box::new(node), Box::new(rhs));
+                }
+                _ => break,
+            }
+        }
+        Ok(node)
+    }
+
+    fn parse_unary(&mut self, depth: usize) -> Result<ExprNode, LogicDomainError> {
+        if depth > 64 {
+            return Err(LogicDomainError::EvaluationLimitExceeded);
+        }
+        if matches!(self.peek(), Some(ExprTok::Minus)) {
+            self.next();
+            let inner = self.parse_unary(depth + 1)?;
+            return Ok(ExprNode::Neg(Box::new(inner)));
+        }
+        self.parse_primary(depth + 1)
+    }
+
+    fn parse_primary(&mut self, depth: usize) -> Result<ExprNode, LogicDomainError> {
+        if depth > 64 {
+            return Err(LogicDomainError::EvaluationLimitExceeded);
+        }
+        let tok = self.next().cloned().ok_or_else(|| {
+            LogicDomainError::InvalidExpression("unexpected end of expression".into())
+        })?;
+        match tok {
+            ExprTok::Number(n) => Ok(ExprNode::Number(n)),
+            ExprTok::Bool(b) => Ok(ExprNode::Bool(b)),
+            ExprTok::LParen => {
+                let inner = self.parse_and(depth + 1)?;
+                if !matches!(self.next(), Some(ExprTok::RParen)) {
+                    return Err(LogicDomainError::InvalidExpression(
+                        "missing closing ')'".into(),
+                    ));
+                }
+                Ok(inner)
+            }
+            ExprTok::Ident(name) => {
+                if matches!(self.peek(), Some(ExprTok::LParen)) {
+                    self.next();
+                    let a = self.parse_and(depth + 1)?;
+                    if !matches!(self.next(), Some(ExprTok::Comma)) {
+                        return Err(LogicDomainError::InvalidExpression(format!(
+                            "function '{name}' expects 2 arguments separated by ','"
+                        )));
+                    }
+                    let b = self.parse_and(depth + 1)?;
+                    if !matches!(self.next(), Some(ExprTok::RParen)) {
+                        return Err(LogicDomainError::InvalidExpression(format!(
+                            "unclosed '(' in call to '{name}'"
+                        )));
+                    }
+                    match name.as_str() {
+                        "max" => Ok(ExprNode::Max(Box::new(a), Box::new(b))),
+                        "min" => Ok(ExprNode::Min(Box::new(a), Box::new(b))),
+                        other => Err(LogicDomainError::InvalidExpression(format!(
+                            "unknown or disallowed function '{other}' (allowed: min, max)"
+                        ))),
+                    }
+                } else {
+                    Ok(ExprNode::Var(name))
+                }
+            }
+            other => Err(LogicDomainError::InvalidExpression(format!(
+                "unexpected token {other:?} in expression"
+            ))),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -610,6 +978,22 @@ pub enum EvalValue {
 }
 
 impl ExprNode {
+    /// Parses a pure sandboxed expression string into an allowlisted AST (Phase 3.3.8).
+    pub fn parse(expr: &str) -> Result<Self, LogicDomainError> {
+        let toks = tokenize_expr(expr)?;
+        let mut parser = ExprParser {
+            toks: &toks,
+            pos: 0,
+        };
+        let node = parser.parse_and(0)?;
+        if parser.pos < parser.toks.len() {
+            return Err(LogicDomainError::InvalidExpression(format!(
+                "unexpected trailing token in expression '{expr}'"
+            )));
+        }
+        Ok(node)
+    }
+
     pub fn evaluate(
         &self,
         vars: &HashMap<String, EvalValue>,
@@ -645,15 +1029,36 @@ impl ExprNode {
                 Ok(EvalValue::Number(lv / rv))
             }
             ExprNode::Max(l, r) => bin_num(l, r, vars, depth, f64::max),
+            ExprNode::Min(l, r) => bin_num(l, r, vars, depth, f64::min),
+            ExprNode::Lt(l, r) => {
+                let lv = expect_num(l.evaluate(vars, depth + 1)?)?;
+                let rv = expect_num(r.evaluate(vars, depth + 1)?)?;
+                Ok(EvalValue::Bool(lv < rv))
+            }
             ExprNode::Lte(l, r) => {
                 let lv = expect_num(l.evaluate(vars, depth + 1)?)?;
                 let rv = expect_num(r.evaluate(vars, depth + 1)?)?;
                 Ok(EvalValue::Bool(lv <= rv))
             }
+            ExprNode::Gt(l, r) => {
+                let lv = expect_num(l.evaluate(vars, depth + 1)?)?;
+                let rv = expect_num(r.evaluate(vars, depth + 1)?)?;
+                Ok(EvalValue::Bool(lv > rv))
+            }
             ExprNode::Gte(l, r) => {
                 let lv = expect_num(l.evaluate(vars, depth + 1)?)?;
                 let rv = expect_num(r.evaluate(vars, depth + 1)?)?;
                 Ok(EvalValue::Bool(lv >= rv))
+            }
+            ExprNode::Eq(l, r) => {
+                let lv = l.evaluate(vars, depth + 1)?;
+                let rv = r.evaluate(vars, depth + 1)?;
+                Ok(EvalValue::Bool(lv == rv))
+            }
+            ExprNode::Neq(l, r) => {
+                let lv = l.evaluate(vars, depth + 1)?;
+                let rv = r.evaluate(vars, depth + 1)?;
+                Ok(EvalValue::Bool(lv != rv))
             }
             ExprNode::And(l, r) => {
                 let lv = expect_bool(l.evaluate(vars, depth + 1)?)?;
@@ -694,13 +1099,232 @@ fn bin_num(
     Ok(EvalValue::Number(op(lv, rv)))
 }
 
-/// Parses `WORLD_LOGIC_MASTER.md` sections containing `yaml` or `json` rule metadata blocks.
-pub fn parse_world_logic_markdown(markdown: &str) -> Result<Vec<WorldRule>, LogicDomainError> {
-    let mut rules = Vec::new();
+struct ParsedRuleMeta {
+    rule: WorldRule,
+    block_line: usize,
+    category_line: usize,
+    override_policy_line: usize,
+    version_line: usize,
+    op_id_line: usize,
+    expr_line: usize,
+    deps_line: usize,
+    var_lines: Vec<usize>,
+}
+
+fn parse_h2_heading(line: &str) -> Option<(Option<String>, String)> {
+    let trimmed = line.trim();
+    if !trimmed.starts_with("## ") {
+        return None;
+    }
+    let body = trimmed.trim_start_matches("## ").trim();
+    if let Some((left, right)) = body.split_once(':') {
+        let candidate_id = left.trim();
+        let title = right.trim();
+        if !candidate_id.is_empty() && !candidate_id.contains(' ') && candidate_id.contains('-') {
+            return Some((Some(candidate_id.to_string()), title.to_string()));
+        }
+    }
+    Some((None, body.to_string()))
+}
+
+fn check_typed_variable(
+    rule_id: Option<&String>,
+    line: usize,
+    var: &RuleVariableSpec,
+    issues: &mut Vec<LogicParseIssue>,
+) {
+    if !is_valid_value_type(&var.value_type) {
+        issues.push(LogicParseIssue {
+            line,
+            rule_id: rule_id.cloned(),
+            field: format!("variables.{}.type", var.name),
+            message: format!(
+                "invalid variable type '{}' (expected one of: {})",
+                var.value_type,
+                ALLOWED_VALUE_TYPES.join(", ")
+            ),
+        });
+    }
+    if !is_valid_unit(&var.unit) {
+        issues.push(LogicParseIssue {
+            line,
+            rule_id: rule_id.cloned(),
+            field: format!("variables.{}.unit", var.name),
+            message: format!(
+                "unknown unit '{}' (allowed units: {})",
+                var.unit,
+                ALLOWED_FORMULA_UNITS.join(", ")
+            ),
+        });
+    } else if var.value_type == "bool" && var.unit != "bool" {
+        issues.push(LogicParseIssue {
+            line,
+            rule_id: rule_id.cloned(),
+            field: format!("variables.{}.unit", var.name),
+            message: format!(
+                "boolean variable '{}' must declare unit 'bool' (found '{}')",
+                var.name, var.unit
+            ),
+        });
+    }
+
+    match var.value_type.as_str() {
+        "float" | "int" => {
+            if let Some(num) = var.default_value.as_f64() {
+                if var.value_type == "int" && num.fract().abs() > 1e-9 {
+                    issues.push(LogicParseIssue {
+                        line,
+                        rule_id: rule_id.cloned(),
+                        field: format!("variables.{}.default", var.name),
+                        message: format!(
+                            "integer variable '{}' cannot use fractional default {}",
+                            var.name, num
+                        ),
+                    });
+                }
+                if let (Some(mn), Some(mx)) = (var.min_value, var.max_value) {
+                    if mn > mx {
+                        issues.push(LogicParseIssue {
+                            line,
+                            rule_id: rule_id.cloned(),
+                            field: format!("variables.{}", var.name),
+                            message: format!(
+                                "invalid range for '{}': min ({mn}) > max ({mx})",
+                                var.name
+                            ),
+                        });
+                    }
+                }
+                if let Some(mn) = var.min_value {
+                    if num < mn {
+                        issues.push(LogicParseIssue {
+                            line,
+                            rule_id: rule_id.cloned(),
+                            field: format!("variables.{}.default", var.name),
+                            message: format!(
+                                "default value {num} for '{}' is below min {mn}",
+                                var.name
+                            ),
+                        });
+                    }
+                }
+                if let Some(mx) = var.max_value {
+                    if num > mx {
+                        issues.push(LogicParseIssue {
+                            line,
+                            rule_id: rule_id.cloned(),
+                            field: format!("variables.{}.default", var.name),
+                            message: format!(
+                                "default value {num} for '{}' exceeds max {mx}",
+                                var.name
+                            ),
+                        });
+                    }
+                }
+            } else {
+                issues.push(LogicParseIssue {
+                    line,
+                    rule_id: rule_id.cloned(),
+                    field: format!("variables.{}.default", var.name),
+                    message: format!(
+                        "variable '{}' expects numeric '{}' default value",
+                        var.name, var.value_type
+                    ),
+                });
+            }
+        }
+        "bool" if !var.default_value.is_boolean() => {
+            issues.push(LogicParseIssue {
+                line,
+                rule_id: rule_id.cloned(),
+                field: format!("variables.{}.default", var.name),
+                message: format!("boolean variable '{}' expects true/false default", var.name),
+            });
+        }
+        "string" if !var.default_value.is_string() => {
+            issues.push(LogicParseIssue {
+                line,
+                rule_id: rule_id.cloned(),
+                field: format!("variables.{}.default", var.name),
+                message: format!("string variable '{}' expects string default", var.name),
+            });
+        }
+        _ => {}
+    }
+}
+
+fn detect_dependency_cycles(metas: &[ParsedRuleMeta], issues: &mut Vec<LogicParseIssue>) {
+    let mut adj: HashMap<&str, (&ParsedRuleMeta, &[String])> = HashMap::new();
+    for m in metas {
+        if !m.rule.id.is_empty() {
+            adj.insert(m.rule.id.as_str(), (m, m.rule.dependencies.as_slice()));
+        }
+    }
+    let mut state: HashMap<&str, u8> = HashMap::new(); // 0/None=unvisited, 1=visiting, 2=done
+
+    fn dfs<'a>(
+        node: &'a str,
+        adj: &HashMap<&'a str, (&'a ParsedRuleMeta, &'a [String])>,
+        state: &mut HashMap<&'a str, u8>,
+        stack: &mut Vec<&'a str>,
+        issues: &mut Vec<LogicParseIssue>,
+    ) {
+        state.insert(node, 1);
+        stack.push(node);
+        if let Some((meta, deps)) = adj.get(node) {
+            for dep in *deps {
+                let dep_str = dep.as_str();
+                if dep_str == node {
+                    continue; // self-dependency already flagged individually
+                }
+                match state.get(dep_str).copied().unwrap_or(0) {
+                    1 => {
+                        issues.push(LogicParseIssue {
+                            line: meta.deps_line,
+                            rule_id: Some(meta.rule.id.clone()),
+                            field: "dependencies".into(),
+                            message: format!(
+                                "circular dependency detected: {} -> {}",
+                                stack.join(" -> "),
+                                dep_str
+                            ),
+                        });
+                    }
+                    0 if adj.contains_key(dep_str) => {
+                        dfs(dep_str, adj, state, stack, issues);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        stack.pop();
+        state.insert(node, 2);
+    }
+
+    for m in metas {
+        let id = m.rule.id.as_str();
+        if !id.is_empty() && state.get(id).copied().unwrap_or(0) == 0 {
+            let mut stack = Vec::new();
+            dfs(id, &adj, &mut state, &mut stack, issues);
+        }
+    }
+}
+
+/// Non-destructively parses and validates Markdown/YAML/JSON rules, collecting all
+/// Phase 3.3 schema issues with line numbers and rule IDs.
+pub fn validate_world_logic_markdown(markdown: &str) -> (Vec<WorldRule>, LogicValidationReport) {
+    let mut parsed_metas: Vec<ParsedRuleMeta> = Vec::new();
+    let mut issues: Vec<LogicParseIssue> = Vec::new();
     let lines: Vec<&str> = markdown.lines().collect();
+    let mut last_h2: Option<(usize, Option<String>, String)> = None;
     let mut i = 0;
 
     while i < lines.len() {
+        if let Some((hdr_id, hdr_title)) = parse_h2_heading(lines[i]) {
+            last_h2 = Some((i + 1, hdr_id, hdr_title));
+            i += 1;
+            continue;
+        }
         let trimmed = lines[i].trim();
         if trimmed == "```yaml" || trimmed == "```json" {
             let is_json = trimmed == "```json";
@@ -713,11 +1337,15 @@ pub fn parse_world_logic_markdown(markdown: &str) -> Result<Vec<WorldRule>, Logi
                 i += 1;
             }
             if i >= lines.len() {
-                return Err(LogicDomainError::ParseError {
+                issues.push(LogicParseIssue {
                     line: start_line,
+                    rule_id: last_h2.as_ref().and_then(|h| h.1.clone()),
+                    field: "fenced_block".into(),
                     message: "unterminated fenced metadata block".into(),
                 });
+                break;
             }
+
             // Capture plain-language explanation following the block until next heading
             let mut explanation = String::new();
             let mut j = i + 1;
@@ -732,32 +1360,303 @@ pub fn parse_world_logic_markdown(markdown: &str) -> Result<Vec<WorldRule>, Logi
                 j += 1;
             }
 
-            let rule = if is_json {
-                let mut r: WorldRule =
-                    serde_json::from_str(&block).map_err(|e| LogicDomainError::ParseError {
-                        line: start_line,
-                        message: e.to_string(),
-                    })?;
-                if r.explanation.is_empty() {
-                    r.explanation = explanation;
+            if is_json {
+                match serde_json::from_str::<WorldRule>(&block) {
+                    Ok(mut r) => {
+                        if r.heading.is_empty() {
+                            if let Some((_, _, ref title)) = last_h2 {
+                                r.heading = title.clone();
+                            }
+                        }
+                        if r.explanation.is_empty() {
+                            r.explanation = explanation;
+                        }
+                        if let Some((hdr_line, Some(ref hdr_id), _)) = last_h2 {
+                            if !r.id.is_empty() && hdr_id != &r.id {
+                                issues.push(LogicParseIssue {
+                                    line: hdr_line,
+                                    rule_id: Some(r.id.clone()),
+                                    field: "heading".into(),
+                                    message: format!(
+                                        "Markdown heading ID '{}' does not match JSON metadata id '{}'",
+                                        hdr_id, r.id
+                                    ),
+                                });
+                            }
+                        }
+                        let var_lines = vec![start_line + 1; r.variables.len()];
+                        parsed_metas.push(ParsedRuleMeta {
+                            rule: r,
+                            block_line: start_line,
+                            category_line: start_line + 1,
+                            override_policy_line: start_line + 1,
+                            version_line: start_line + 1,
+                            op_id_line: start_line + 1,
+                            expr_line: start_line + 1,
+                            deps_line: start_line + 1,
+                            var_lines,
+                        });
+                    }
+                    Err(e) => {
+                        issues.push(LogicParseIssue {
+                            line: start_line,
+                            rule_id: last_h2.as_ref().and_then(|h| h.1.clone()),
+                            field: "json".into(),
+                            message: e.to_string(),
+                        });
+                    }
                 }
-                r
             } else {
-                parse_simple_yaml_rule(&block, explanation, start_line)?
-            };
-            rules.push(rule);
+                match parse_simple_yaml_rule(&block, explanation, start_line + 1) {
+                    Ok(mut meta) => {
+                        if meta.rule.heading.is_empty() {
+                            if let Some((_, _, ref title)) = last_h2 {
+                                meta.rule.heading = title.clone();
+                            }
+                        }
+                        if let Some((hdr_line, Some(ref hdr_id), _)) = last_h2 {
+                            if !meta.rule.id.is_empty() && hdr_id != &meta.rule.id {
+                                issues.push(LogicParseIssue {
+                                    line: hdr_line,
+                                    rule_id: Some(meta.rule.id.clone()),
+                                    field: "heading".into(),
+                                    message: format!(
+                                        "Markdown heading ID '{}' does not match YAML metadata id '{}'",
+                                        hdr_id, meta.rule.id
+                                    ),
+                                });
+                            }
+                        }
+                        parsed_metas.push(meta);
+                    }
+                    Err(LogicDomainError::ParseError { line, message }) => {
+                        issues.push(LogicParseIssue {
+                            line,
+                            rule_id: last_h2.as_ref().and_then(|h| h.1.clone()),
+                            field: "yaml".into(),
+                            message,
+                        });
+                    }
+                    Err(e) => {
+                        issues.push(LogicParseIssue {
+                            line: start_line,
+                            rule_id: last_h2.as_ref().and_then(|h| h.1.clone()),
+                            field: "yaml".into(),
+                            message: e.to_string(),
+                        });
+                    }
+                }
+            }
+            last_h2 = None;
         }
         i += 1;
     }
 
+    if parsed_metas.is_empty() && issues.is_empty() {
+        issues.push(LogicParseIssue {
+            line: 1,
+            rule_id: None,
+            field: "markdown".into(),
+            message: "no fenced ```yaml or ```json rule blocks found".into(),
+        });
+    }
+
+    let mut seen_ids: HashSet<String> = HashSet::new();
+    let mut parsed_rule_ids: Vec<String> = Vec::new();
+
+    for meta in &parsed_metas {
+        let r = &meta.rule;
+        let rid_opt = if r.id.is_empty() { None } else { Some(&r.id) };
+
+        if r.id.is_empty()
+            || r.heading.is_empty()
+            || r.category.is_empty()
+            || r.version.is_empty()
+            || r.operation.op_id.is_empty()
+            || r.operation.expr.trim().is_empty()
+            || r.explanation.trim().is_empty()
+        {
+            issues.push(LogicParseIssue {
+                line: meta.block_line,
+                rule_id: rid_opt.cloned(),
+                field: "required_fields".into(),
+                message: "missing required field (id, heading, category, version, operation.op_id, operation.expr, or explanation)".into(),
+            });
+        }
+
+        if !r.id.is_empty() {
+            if let Err(e) = validate_rule_id(&r.id) {
+                issues.push(LogicParseIssue {
+                    line: meta.block_line,
+                    rule_id: rid_opt.cloned(),
+                    field: "id".into(),
+                    message: e.to_string(),
+                });
+            } else if !seen_ids.insert(r.id.clone()) {
+                issues.push(LogicParseIssue {
+                    line: meta.block_line,
+                    rule_id: rid_opt.cloned(),
+                    field: "id".into(),
+                    message: format!("duplicate rule ID '{}'", r.id),
+                });
+            } else {
+                parsed_rule_ids.push(r.id.clone());
+            }
+        }
+
+        if !r.category.is_empty() && !is_valid_category(&r.category) {
+            issues.push(LogicParseIssue {
+                line: meta.category_line,
+                rule_id: rid_opt.cloned(),
+                field: "category".into(),
+                message: format!("unknown category '{}'", r.category),
+            });
+        }
+
+        if !is_valid_override_policy(&r.override_policy) {
+            issues.push(LogicParseIssue {
+                line: meta.override_policy_line,
+                rule_id: rid_opt.cloned(),
+                field: "override_policy".into(),
+                message: format!(
+                    "unknown override_policy '{}' (expected: {})",
+                    r.override_policy,
+                    OVERRIDE_POLICIES.join(", ")
+                ),
+            });
+        }
+
+        if r.version.split('.').count() != 3 {
+            issues.push(LogicParseIssue {
+                line: meta.version_line,
+                rule_id: rid_opt.cloned(),
+                field: "version".into(),
+                message: format!("invalid rule SemVer '{}' (expected X.Y.Z)", r.version),
+            });
+        }
+
+        if !r.operation.op_id.is_empty() && !is_allowlisted_op(&r.operation.op_id) {
+            issues.push(LogicParseIssue {
+                line: meta.op_id_line,
+                rule_id: rid_opt.cloned(),
+                field: "operation.op_id".into(),
+                message: format!(
+                    "operation '{}' is not in the LOKARA allowlist",
+                    r.operation.op_id
+                ),
+            });
+        }
+
+        if !r.operation.expr.trim().is_empty() {
+            if let Err(e) = ExprNode::parse(&r.operation.expr) {
+                issues.push(LogicParseIssue {
+                    line: meta.expr_line,
+                    rule_id: rid_opt.cloned(),
+                    field: "operation.expr".into(),
+                    message: e.to_string(),
+                });
+            }
+        }
+
+        for (idx, var) in r.variables.iter().enumerate() {
+            let vline = meta.var_lines.get(idx).copied().unwrap_or(meta.block_line);
+            check_typed_variable(rid_opt, vline, var, &mut issues);
+        }
+    }
+
+    // Validate dependency ID syntax, self-dependencies, targets, and cycles
+    let all_ids: HashSet<&str> = parsed_metas
+        .iter()
+        .filter(|m| !m.rule.id.is_empty())
+        .map(|m| m.rule.id.as_str())
+        .collect();
+    for meta in &parsed_metas {
+        let rid_opt = if meta.rule.id.is_empty() {
+            None
+        } else {
+            Some(meta.rule.id.clone())
+        };
+        for dep in &meta.rule.dependencies {
+            if let Err(e) = validate_rule_id(dep) {
+                issues.push(LogicParseIssue {
+                    line: meta.deps_line,
+                    rule_id: rid_opt.clone(),
+                    field: "dependencies".into(),
+                    message: e.to_string(),
+                });
+            } else if dep == &meta.rule.id {
+                issues.push(LogicParseIssue {
+                    line: meta.deps_line,
+                    rule_id: rid_opt.clone(),
+                    field: "dependencies".into(),
+                    message: format!("rule '{}' cannot depend on itself", meta.rule.id),
+                });
+            } else if !all_ids.contains(dep.as_str()) {
+                issues.push(LogicParseIssue {
+                    line: meta.deps_line,
+                    rule_id: rid_opt.clone(),
+                    field: "dependencies".into(),
+                    message: format!("missing dependency rule ID '{}'", dep),
+                });
+            }
+        }
+    }
+    detect_dependency_cycles(&parsed_metas, &mut issues);
+
+    let rules: Vec<WorldRule> = parsed_metas.into_iter().map(|m| m.rule).collect();
+    let valid = issues.is_empty();
+    let summary = if valid {
+        format!(
+            "Schema validation passed: {} rule(s) validated across categories with 0 errors.",
+            rules.len()
+        )
+    } else {
+        let first = &issues[0];
+        let rid_tag = first
+            .rule_id
+            .as_deref()
+            .map(|r| format!(" [{r}]"))
+            .unwrap_or_default();
+        format!(
+            "Rejected ({} issue(s)): first at line {}{}: {}",
+            issues.len(),
+            first.line,
+            rid_tag,
+            first.message
+        )
+    };
+    let report = LogicValidationReport {
+        valid,
+        rule_count: rules.len(),
+        parsed_rule_ids,
+        issues,
+        summary,
+    };
+    (rules, report)
+}
+
+/// Parses `WORLD_LOGIC_MASTER.md` sections containing `yaml` or `json` rule metadata blocks.
+pub fn parse_world_logic_markdown(markdown: &str) -> Result<Vec<WorldRule>, LogicDomainError> {
+    let (rules, report) = validate_world_logic_markdown(markdown);
+    if !report.valid {
+        let first = &report.issues[0];
+        let msg = match &first.rule_id {
+            Some(rid) => format!("[rule {rid}] {}: {}", first.field, first.message),
+            None => format!("{}: {}", first.field, first.message),
+        };
+        return Err(LogicDomainError::ParseError {
+            line: first.line,
+            message: msg,
+        });
+    }
     Ok(rules)
 }
 
 fn parse_simple_yaml_rule(
     yaml: &str,
-    explanation: String,
+    prose_explanation: String,
     start_line: usize,
-) -> Result<WorldRule, LogicDomainError> {
+) -> Result<ParsedRuleMeta, LogicDomainError> {
     let mut id = String::new();
     let mut heading = String::new();
     let mut category = String::new();
@@ -768,18 +1667,28 @@ fn parse_simple_yaml_rule(
     let mut status = "active".to_string();
     let mut version = "1.0.0".to_string();
     let mut author = default_author();
+    let mut yaml_explanation = String::new();
     let mut tags = Vec::new();
     let mut variables: Vec<RuleVariableSpec> = Vec::new();
+    let mut var_lines: Vec<usize> = Vec::new();
     let mut op_id = String::new();
     let mut expr = String::new();
     let mut dependencies = Vec::new();
     let mut conditions = Vec::new();
     let mut tests: Vec<RuleTestCase> = Vec::new();
 
+    let mut category_line = start_line;
+    let mut override_policy_line = start_line;
+    let mut version_line = start_line;
+    let mut op_id_line = start_line;
+    let mut expr_line = start_line;
+    let mut deps_line = start_line;
+
     let mut section = "";
     let mut cond_field = String::new();
     let mut cond_op = ConditionOp::Eq;
     let mut cur_var_name = String::new();
+    let mut cur_var_line = start_line;
     let mut cur_var_type = "float".to_string();
     let mut cur_var_unit = "m".to_string();
     let mut cur_var_default = serde_json::json!(0.0);
@@ -791,7 +1700,9 @@ fn parse_simple_yaml_rule(
     let mut cur_test_expected: HashMap<String, serde_json::Value> = HashMap::new();
 
     let flush_var = |variables: &mut Vec<RuleVariableSpec>,
+                     vlines: &mut Vec<usize>,
                      name: &mut String,
+                     vline: usize,
                      vtype: &mut String,
                      unit: &mut String,
                      def: &mut serde_json::Value,
@@ -806,6 +1717,7 @@ fn parse_simple_yaml_rule(
                 min_value: *min_v,
                 max_value: *max_v,
             });
+            vlines.push(vline);
             name.clear();
             *vtype = "float".to_string();
             *unit = "m".to_string();
@@ -829,6 +1741,7 @@ fn parse_simple_yaml_rule(
     };
 
     for (offset, raw) in yaml.lines().enumerate() {
+        let cur_line = start_line + offset;
         let line = raw.trim();
         if line.is_empty() || line.starts_with('#') {
             continue;
@@ -837,7 +1750,9 @@ fn parse_simple_yaml_rule(
         if indent == 0 {
             flush_var(
                 &mut variables,
+                &mut var_lines,
                 &mut cur_var_name,
+                cur_var_line,
                 &mut cur_var_type,
                 &mut cur_var_unit,
                 &mut cur_var_default,
@@ -858,7 +1773,10 @@ fn parse_simple_yaml_rule(
                 match key {
                     "id" => id = val.to_string(),
                     "heading" => heading = val.to_string(),
-                    "category" => category = val.to_string(),
+                    "category" => {
+                        category = val.to_string();
+                        category_line = cur_line;
+                    }
                     "rule_type" => {
                         rule_type = match val {
                             "physical_truth" => RuleType::PhysicalTruth,
@@ -867,7 +1785,7 @@ fn parse_simple_yaml_rule(
                             "engine_constraint" => RuleType::EngineConstraint,
                             other => {
                                 return Err(LogicDomainError::ParseError {
-                                    line: start_line + offset,
+                                    line: cur_line,
                                     message: format!("unknown rule_type '{other}'"),
                                 })
                             }
@@ -883,7 +1801,7 @@ fn parse_simple_yaml_rule(
                             "temporary_preview" => RuleScope::TemporaryPreview,
                             other => {
                                 return Err(LogicDomainError::ParseError {
-                                    line: start_line + offset,
+                                    line: cur_line,
                                     message: format!("unknown scope '{other}'"),
                                 })
                             }
@@ -893,16 +1811,26 @@ fn parse_simple_yaml_rule(
                         priority =
                             val.parse::<i32>()
                                 .map_err(|_| LogicDomainError::ParseError {
-                                    line: start_line + offset,
+                                    line: cur_line,
                                     message: "invalid integer priority".into(),
                                 })?;
                     }
-                    "override_policy" => override_policy = val.to_string(),
+                    "override_policy" => {
+                        override_policy = val.to_string();
+                        override_policy_line = cur_line;
+                    }
                     "status" => status = val.to_string(),
-                    "version" => version = val.to_string(),
+                    "version" => {
+                        version = val.to_string();
+                        version_line = cur_line;
+                    }
                     "author" => author = val.to_string(),
+                    "explanation" => yaml_explanation = val.to_string(),
                     "tags" => tags = parse_inline_list(val),
-                    "dependencies" => dependencies = parse_inline_list(val),
+                    "dependencies" => {
+                        dependencies = parse_inline_list(val);
+                        deps_line = cur_line;
+                    }
                     "variables" => section = "variables",
                     "conditions" => section = "conditions",
                     "operation" => section = "operation",
@@ -914,7 +1842,9 @@ fn parse_simple_yaml_rule(
             if indent <= 2 && line.ends_with(':') {
                 flush_var(
                     &mut variables,
+                    &mut var_lines,
                     &mut cur_var_name,
+                    cur_var_line,
                     &mut cur_var_type,
                     &mut cur_var_unit,
                     &mut cur_var_default,
@@ -922,14 +1852,33 @@ fn parse_simple_yaml_rule(
                     &mut cur_var_max,
                 );
                 cur_var_name = line.trim_end_matches(':').trim().to_string();
+                cur_var_line = cur_line;
             } else if let Some((k, v)) = line.split_once(':') {
                 let val = v.trim().trim_matches('"');
                 match k.trim() {
                     "type" => cur_var_type = val.to_string(),
                     "unit" => cur_var_unit = val.to_string(),
                     "default" => cur_var_default = parse_yaml_scalar(val),
-                    "min" => cur_var_min = val.parse::<f64>().ok(),
-                    "max" => cur_var_max = val.parse::<f64>().ok(),
+                    "min" => {
+                        cur_var_min =
+                            Some(
+                                val.parse::<f64>()
+                                    .map_err(|_| LogicDomainError::ParseError {
+                                        line: cur_line,
+                                        message: format!("invalid numeric min bound '{val}'"),
+                                    })?,
+                            );
+                    }
+                    "max" => {
+                        cur_var_max =
+                            Some(
+                                val.parse::<f64>()
+                                    .map_err(|_| LogicDomainError::ParseError {
+                                        line: cur_line,
+                                        message: format!("invalid numeric max bound '{val}'"),
+                                    })?,
+                            );
+                    }
                     _ => {}
                 }
             }
@@ -937,8 +1886,14 @@ fn parse_simple_yaml_rule(
             if let Some((k, v)) = line.split_once(':') {
                 let val = v.trim().trim_matches('"');
                 match k.trim() {
-                    "op_id" => op_id = val.to_string(),
-                    "expr" => expr = val.to_string(),
+                    "op_id" => {
+                        op_id = val.to_string();
+                        op_id_line = cur_line;
+                    }
+                    "expr" => {
+                        expr = val.to_string();
+                        expr_line = cur_line;
+                    }
                     _ => {}
                 }
             }
@@ -1002,7 +1957,9 @@ fn parse_simple_yaml_rule(
     }
     flush_var(
         &mut variables,
+        &mut var_lines,
         &mut cur_var_name,
+        cur_var_line,
         &mut cur_var_type,
         &mut cur_var_unit,
         &mut cur_var_default,
@@ -1016,32 +1973,40 @@ fn parse_simple_yaml_rule(
         &mut cur_test_expected,
     );
 
-    if id.is_empty() || heading.is_empty() || category.is_empty() || op_id.is_empty() {
-        return Err(LogicDomainError::ParseError {
-            line: start_line,
-            message: "missing required rule fields (id, heading, category, or operation.op_id)"
-                .into(),
-        });
-    }
+    let explanation = if !prose_explanation.trim().is_empty() {
+        prose_explanation
+    } else {
+        yaml_explanation
+    };
 
-    Ok(WorldRule {
-        id,
-        heading,
-        category,
-        rule_type,
-        scope,
-        priority,
-        override_policy,
-        status,
-        version,
-        author,
-        tags,
-        variables,
-        conditions,
-        operation: RuleOperation { op_id, expr },
-        dependencies,
-        tests,
-        explanation,
+    Ok(ParsedRuleMeta {
+        rule: WorldRule {
+            id,
+            heading,
+            category,
+            rule_type,
+            scope,
+            priority,
+            override_policy,
+            status,
+            version,
+            author,
+            tags,
+            variables,
+            conditions,
+            operation: RuleOperation { op_id, expr },
+            dependencies,
+            tests,
+            explanation,
+        },
+        block_line: start_line.saturating_sub(1).max(1),
+        category_line,
+        override_policy_line,
+        version_line,
+        op_id_line,
+        expr_line,
+        deps_line,
+        var_lines,
     })
 }
 

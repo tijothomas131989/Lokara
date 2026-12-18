@@ -216,6 +216,10 @@ class LokaraNativeBridge {
           .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
             'lokara_rollback_world_logic_recovery',
           );
+      _validateLogicMd = _lib!
+          .lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
+            'lokara_validate_world_logic_markdown',
+          );
       _diag = _lib!.lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
         'lokara_run_diagnostics',
       );
@@ -309,6 +313,7 @@ class LokaraNativeBridge {
   _LokaraOneStrDart? _commitLogicMd;
   _LokaraNoArgDart? _restoreDefaultLogic;
   _LokaraNoArgDart? _rollbackLogicRecovery;
+  _LokaraOneStrDart? _validateLogicMd;
   _LokaraOneStrDart? _diag;
   _LokaraOneStrDart? _saveUiState;
   _LokaraNoArgDart? _loadUiState;
@@ -516,6 +521,17 @@ class LokaraNativeBridge {
     final fn = _rollbackLogicRecovery;
     if (fn == null) return null;
     return _consumeUtf8(fn());
+  }
+
+  String? tryValidateWorldLogicMarkdown(String markdown) {
+    final fn = _validateLogicMd;
+    if (fn == null) return null;
+    final ptr = _allocUtf8(markdown);
+    try {
+      return _consumeUtf8(fn(ptr));
+    } finally {
+      _freeAlloc(ptr);
+    }
   }
 
   String? tryRunDiagnostics(String auditedAtUtc) {

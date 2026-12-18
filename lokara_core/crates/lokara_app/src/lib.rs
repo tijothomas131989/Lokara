@@ -15,7 +15,8 @@ use lokara_domain::director_contract::{
     CURRENT_DIRECTOR_SCHEMA_VERSION,
 };
 use lokara_domain::logic::{
-    parse_world_logic_markdown, LogicStorageStatus, RuleConflict, RuleRegistry, WorldRule,
+    parse_world_logic_markdown, validate_world_logic_markdown, LogicStorageStatus,
+    LogicValidationReport, RuleConflict, RuleRegistry, WorldRule,
 };
 use lokara_domain::project::{
     validate_project_id, ProjectHealthStatus, ProjectIntegrityReport, ProjectInventoryItem,
@@ -434,6 +435,11 @@ impl<L: LogicRepository> LogicUseCases<L> {
 
     pub fn read_active_markdown(&self) -> Result<String, AppError> {
         self.repo.read_active_markdown()
+    }
+
+    pub fn validate_markdown_report(&self, markdown: &str) -> LogicValidationReport {
+        let (_, report) = validate_world_logic_markdown(markdown);
+        report
     }
 
     pub fn storage_status(&self, seed_markdown: &str) -> Result<LogicStorageStatus, AppError> {

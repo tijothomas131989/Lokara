@@ -1908,3 +1908,62 @@ class LokaraLogicStorageStatus {
     );
   }
 }
+
+@immutable
+class LokaraLogicParseIssue {
+  const LokaraLogicParseIssue({
+    required this.line,
+    this.ruleId,
+    required this.field,
+    required this.message,
+  });
+
+  final int line;
+  final String? ruleId;
+  final String field;
+  final String message;
+
+  factory LokaraLogicParseIssue.fromRustJson(Map<String, dynamic> json) {
+    return LokaraLogicParseIssue(
+      line: (json['line'] as num?)?.toInt() ?? 1,
+      ruleId: json['rule_id'] as String?,
+      field: (json['field'] as String?) ?? 'markdown',
+      message: (json['message'] as String?) ?? '',
+    );
+  }
+}
+
+@immutable
+class LokaraLogicValidationReport {
+  const LokaraLogicValidationReport({
+    required this.valid,
+    required this.ruleCount,
+    required this.parsedRuleIds,
+    required this.issues,
+    required this.summary,
+    required this.loadedFromRustFfi,
+  });
+
+  final bool valid;
+  final int ruleCount;
+  final List<String> parsedRuleIds;
+  final List<LokaraLogicParseIssue> issues;
+  final String summary;
+  final bool loadedFromRustFfi;
+
+  factory LokaraLogicValidationReport.fromRustJson(Map<String, dynamic> json) {
+    return LokaraLogicValidationReport(
+      valid: (json['valid'] as bool?) ?? false,
+      ruleCount: (json['rule_count'] as num?)?.toInt() ?? 0,
+      parsedRuleIds: ((json['parsed_rule_ids'] as List<dynamic>?) ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+      issues: ((json['issues'] as List<dynamic>?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(LokaraLogicParseIssue.fromRustJson)
+          .toList(),
+      summary: (json['summary'] as String?) ?? '',
+      loadedFromRustFfi: true,
+    );
+  }
+}

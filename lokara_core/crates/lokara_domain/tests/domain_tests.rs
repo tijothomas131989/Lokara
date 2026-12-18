@@ -10,8 +10,9 @@ use lokara_domain::geometry::{
     generate_cone, generate_cube, generate_cylinder, generate_plane, generate_uv_sphere,
 };
 use lokara_domain::logic::{
-    parse_world_logic_markdown, validate_rule_id, ConflictKind, EvalValue, ExprNode,
-    LogicMasterSpec, RuleOperation, RuleRegistry, RuleScope, RuleType, WorldRule,
+    parse_world_logic_markdown, validate_rule_id, validate_world_logic_markdown, ConflictKind,
+    EvalValue, ExprNode, LogicMasterSpec, RuleOperation, RuleRegistry, RuleScope, RuleType,
+    WorldRule,
 };
 use lokara_domain::math::{Aabb, DeterministicRng, Ray, Transform, Vec3};
 use lokara_domain::project::{validate_safe_relative_path, ProjectManifest, QualityTier};
@@ -407,4 +408,96 @@ fn project_structure_contracts_classify_cache_vs_source_and_verify_object_ids() 
     let policy = ProjectMigrationPolicy::v1();
     assert!(policy.snapshot_before_migration);
     assert_eq!(policy.max_supported_schema, 1);
+}
+
+#[test]
+fn phase_3_3_parser_and_schema_validation_enforce_all_contracts() {
+    // Valid seed passes with zero issues
+    let seed = include_str!("../../../assets/WORLD_LOGIC_MASTER.md");
+    let (rules, report) = validate_world_logic_markdown(seed);
+    assert!(
+        report.valid,
+        "expected seed valid, got: {:?}",
+        report.issues
+    );
+    assert_eq!(rules.len(), 11);
+    assert!(report.issues.is_empty());
+
+    // ExprNode::parse evaluates safe math and rejects shell / disallowed ops
+    let ast = ExprNode::parse("max(camera_y, terrain_y + 0.35)").unwrap();
+    let mut vars = HashMap::new();
+    vars.insert("camera_y".into(), EvalValue::Number(5.0));
+    vars.insert("terrain_y".into(), EvalValue::Number(10.0));
+    assert_eq!(ast.evaluate(&vars, 0).unwrap(), EvalValue::Number(10.35));
+    assert!(ExprNode::parse("system('rm -rf'); 1").is_err());
+
+    // Malformed document collects exact line numbers and rule IDs without panicking
+    let malformed = r#"
+## PHYS-001: Mismatched Header ID
+
+```yaml
+id: PHYS-002
+category: invalid_cat
+rule_type: physical_truth
+scope: project
+version: 1.0.0
+variables:
+  weird_var:
+    type: float
+    unit: lightyears
+    default: 200.0
+    min: 5.0
+    max: 50.0
+operation:
+  op_id: shell.run
+  expr: "1 + ;"
+dependencies: [PHYS-003]
+```
+
+## PHYS-003: Cycle Leg
+
+```yaml
+id: PHYS-003
+heading: Cycle Leg
+category: physics
+rule_type: physical_truth
+scope: project
+version: 1.0.0
+operation:
+  op_id: physics.set_gravity_y
+  expr: "-9.8"
+dependencies: [PHYS-002]
+```
+
+Explains cycle leg.
+"#;
+    let (_, bad_report) = validate_world_logic_markdown(malformed);
+    assert!(!bad_report.valid);
+    assert!(bad_report.issues.iter().any(|i| {
+        i.rule_id.as_deref() == Some("PHYS-002") && i.field == "heading" && i.line >= 2
+    }));
+    assert!(bad_report
+        .issues
+        .iter()
+        .any(|i| i.field == "category" && i.rule_id.as_deref() == Some("PHYS-002")));
+    assert!(bad_report
+        .issues
+        .iter()
+        .any(|i| i.field.ends_with(".unit") && i.message.contains("lightyears")));
+    assert!(bad_report
+        .issues
+        .iter()
+        .any(|i| i.field.ends_with(".default") && i.message.contains("exceeds max")));
+    assert!(bad_report
+        .issues
+        .iter()
+        .any(|i| i.field == "operation.op_id"));
+    assert!(bad_report
+        .issues
+        .iter()
+        .any(|i| i.field == "operation.expr"));
+    assert!(bad_report
+        .issues
+        .iter()
+        .any(|i| i.field == "dependencies" && i.message.contains("circular dependency")));
 }
