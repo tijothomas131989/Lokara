@@ -1165,7 +1165,7 @@ void main() {
       'rule_id': 'WEAT-001',
       'direct_dependencies': ['WATR-001'],
       'transitive_dependencies': ['WATR-001', 'PHYS-001'],
-      'reverse_dependents': [],
+      'reverse_dependents': <String>[],
     });
     expect(lookup.loadedFromRustFfi, isTrue);
     expect(lookup.transitiveDependencies, ['WATR-001', 'PHYS-001']);
@@ -1183,7 +1183,7 @@ void main() {
     expect(idx.disposable, isTrue);
 
     final res = LokaraRuleRetrievalResult.fromRustJson({
-      'matched_rules': [],
+      'matched_rules': <Map<String, dynamic>>[],
       'included_dependency_ids': ['PHYS-001'],
       'matched_keywords': ['waterfall'],
       'index_generation': 3,
