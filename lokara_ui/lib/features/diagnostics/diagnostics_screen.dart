@@ -155,7 +155,7 @@ class _DiagnosticsControlCenterScreenState
                                         : 4,
                                     crossAxisSpacing: 10,
                                     mainAxisSpacing: 10,
-                                    mainAxisExtent: 118,
+                                    mainAxisExtent: 140,
                                   ),
                               children: [
                                 LokaraKpiTile(

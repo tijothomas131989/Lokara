@@ -48,13 +48,14 @@ void main() {
 
       expect(find.text('100/100'), findsOneWidget);
       expect(find.text('CURRENT HEALTH'), findsOneWidget);
-      expect(find.text('INCIDENT HISTORY'), findsOneWidget);
       expect(
         find.text(
           '✓ NO ACTIVE ISSUES — All monitored systems are currently healthy.',
         ),
         findsOneWidget,
       );
+      await tester.scrollUntilVisible(find.text('INCIDENT HISTORY'), 300);
+      expect(find.text('INCIDENT HISTORY'), findsOneWidget);
     },
   );
 
