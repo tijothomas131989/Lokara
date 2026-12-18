@@ -122,7 +122,10 @@ void main() {
       find.text('Phase 0.2 — Technical Probes & Licences'),
       findsOneWidget,
     );
-    await tester.tap(find.text('Inspect Phase 0.2 Report'));
+    final reportBtn = find.text('Inspect Phase 0.2 Report');
+    await tester.ensureVisible(reportBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(reportBtn);
     await tester.pumpAndSettle();
 
     expect(find.text('0.2.1–0.2.11 Evaluated Stack Decisions'), findsOneWidget);
