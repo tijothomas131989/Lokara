@@ -1304,7 +1304,7 @@ void main() {
         category: 'physics',
         ruleType: 'creative_override',
         scope: 'scene',
-        opId: 'lighting.sun_elevation',
+        opId: 'physics.gravity_note',
         expression: '20.0',
         explanation: 'Downward terrestrial gravity world axis physics note.',
       ),
