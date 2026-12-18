@@ -421,11 +421,116 @@ pub struct RuleConflict {
     pub suggested_resolutions: Vec<String>,
 }
 
-/// In-memory indexed rule registry. Disposable and rebuildable from `WORLD_LOGIC_MASTER.md`.
+/// Phase 3.4 dependency graph lookup for a rule (direct, transitive, and reverse dependents).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleDependencyLookup {
+    pub rule_id: String,
+    pub direct_dependencies: Vec<String>,
+    pub transitive_dependencies: Vec<String>,
+    pub reverse_dependents: Vec<String>,
+}
+
+/// Phase 3.4 agent/UI bounded retrieval query across indexed world logic rules.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RuleRetrievalQuery {
+    #[serde(default)]
+    pub task_text: String,
+    #[serde(default)]
+    pub categories: Vec<String>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub scope: Option<RuleScope>,
+    #[serde(default)]
+    pub rule_type: Option<RuleType>,
+    #[serde(default = "default_true")]
+    pub include_dependencies: bool,
+    #[serde(default = "default_max_rules")]
+    pub max_rules: usize,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn default_max_rules() -> usize {
+    6
+}
+
+/// Phase 3.4 bounded retrieval response + disposable index metadata.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct RuleRetrievalResult {
+    pub matched_rules: Vec<WorldRule>,
+    pub included_dependency_ids: Vec<String>,
+    pub matched_keywords: Vec<String>,
+    pub index_generation: u64,
+    pub total_indexed_rules: usize,
+    pub unique_keyword_count: usize,
+    pub unique_tag_count: usize,
+    pub disposable_index_note: String,
+}
+
+/// Phase 3.4 disposable in-memory registry index summary.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RegistryIndexStatus {
+    pub index_generation: u64,
+    pub rule_count: usize,
+    pub category_count: usize,
+    pub tag_count: usize,
+    pub keyword_count: usize,
+    pub disposable: bool,
+    pub rebuild_reason: String,
+}
+
+fn extract_keywords(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    for ch in text.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            cur.push(ch.to_ascii_lowercase());
+        } else if !cur.is_empty() {
+            if cur.len() >= 2 {
+                out.push(std::mem::take(&mut cur));
+            } else {
+                cur.clear();
+            }
+        }
+    }
+    if cur.len() >= 2 {
+        out.push(cur);
+    }
+    out
+}
+
+fn push_unique(vec: &mut Vec<String>, val: &str) {
+    if !vec.iter().any(|existing| existing == val) {
+        vec.push(val.to_string());
+    }
+}
+
+/// In-memory multi-indexed rule registry. Disposable and rebuildable from active Markdown (Phase 3.4).
 #[derive(Debug, Default, Clone)]
 pub struct RuleRegistry {
     rules: HashMap<String, WorldRule>,
     by_category: HashMap<String, Vec<String>>,
+    by_tag: HashMap<String, Vec<String>>,
+    by_keyword: HashMap<String, Vec<String>>,
+    by_scope: HashMap<u8, Vec<String>>,
+    by_rule_type: HashMap<u8, Vec<String>>,
+    dependents_of: HashMap<String, Vec<String>>,
+}
+
+fn scope_key(s: RuleScope) -> u8 {
+    s as u8
+}
+
+fn rule_type_key(t: RuleType) -> u8 {
+    match t {
+        RuleType::PhysicalTruth => 0,
+        RuleType::SimulationApproximation => 1,
+        RuleType::CreativeOverride => 2,
+        RuleType::EngineConstraint => 3,
+    }
 }
 
 impl RuleRegistry {
@@ -447,11 +552,36 @@ impl RuleRegistry {
             if !is_allowlisted_op(&rule.operation.op_id) {
                 return Err(LogicDomainError::DisallowedOperation(rule.operation.op_id));
             }
-            reg.by_category
-                .entry(rule.category.clone())
-                .or_default()
-                .push(rule.id.clone());
-            reg.rules.insert(rule.id.clone(), rule);
+
+            let rid = rule.id.clone();
+            push_unique(
+                reg.by_category.entry(rule.category.clone()).or_default(),
+                &rid,
+            );
+            push_unique(reg.by_scope.entry(scope_key(rule.scope)).or_default(), &rid);
+            push_unique(
+                reg.by_rule_type
+                    .entry(rule_type_key(rule.rule_type))
+                    .or_default(),
+                &rid,
+            );
+            for tag in &rule.tags {
+                let norm = tag.trim().to_ascii_lowercase();
+                if !norm.is_empty() {
+                    push_unique(reg.by_tag.entry(norm.clone()).or_default(), &rid);
+                    push_unique(reg.by_keyword.entry(norm).or_default(), &rid);
+                }
+            }
+            for kw in extract_keywords(&format!(
+                "{} {} {} {} {}",
+                rule.id, rule.heading, rule.category, rule.operation.op_id, rule.explanation
+            )) {
+                push_unique(reg.by_keyword.entry(kw).or_default(), &rid);
+            }
+            for dep in &rule.dependencies {
+                push_unique(reg.dependents_of.entry(dep.clone()).or_default(), &rid);
+            }
+            reg.rules.insert(rid, rule);
         }
         // Validate dependencies exist
         for rule in reg.rules.values() {
@@ -460,6 +590,18 @@ impl RuleRegistry {
                     return Err(LogicDomainError::MissingDependency(dep.clone()));
                 }
             }
+        }
+        // Sort index buckets deterministically by rule ID
+        for bucket in reg
+            .by_category
+            .values_mut()
+            .chain(reg.by_tag.values_mut())
+            .chain(reg.by_keyword.values_mut())
+            .chain(reg.by_scope.values_mut())
+            .chain(reg.by_rule_type.values_mut())
+            .chain(reg.dependents_of.values_mut())
+        {
+            bucket.sort();
         }
         Ok(reg)
     }
@@ -472,6 +614,18 @@ impl RuleRegistry {
         self.rules.is_empty()
     }
 
+    pub fn tag_count(&self) -> usize {
+        self.by_tag.len()
+    }
+
+    pub fn keyword_count(&self) -> usize {
+        self.by_keyword.len()
+    }
+
+    pub fn category_count(&self) -> usize {
+        self.by_category.len()
+    }
+
     pub fn get(&self, id: &str) -> Option<&WorldRule> {
         self.rules.get(id)
     }
@@ -481,6 +635,66 @@ impl RuleRegistry {
             .get(category)
             .map(|ids| ids.iter().filter_map(|id| self.rules.get(id)).collect())
             .unwrap_or_default()
+    }
+
+    pub fn list_by_tag(&self, tag: &str) -> Vec<&WorldRule> {
+        let key = tag.trim().to_ascii_lowercase();
+        self.by_tag
+            .get(&key)
+            .map(|ids| ids.iter().filter_map(|id| self.rules.get(id)).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn list_by_keyword(&self, keyword: &str) -> Vec<&WorldRule> {
+        let key = keyword.trim().to_ascii_lowercase();
+        self.by_keyword
+            .get(&key)
+            .map(|ids| ids.iter().filter_map(|id| self.rules.get(id)).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn list_by_scope(&self, scope: RuleScope) -> Vec<&WorldRule> {
+        self.by_scope
+            .get(&scope_key(scope))
+            .map(|ids| ids.iter().filter_map(|id| self.rules.get(id)).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn list_by_rule_type(&self, rule_type: RuleType) -> Vec<&WorldRule> {
+        self.by_rule_type
+            .get(&rule_type_key(rule_type))
+            .map(|ids| ids.iter().filter_map(|id| self.rules.get(id)).collect())
+            .unwrap_or_default()
+    }
+
+    pub fn lookup_dependencies(&self, id: &str) -> Option<RuleDependencyLookup> {
+        let rule = self.rules.get(id)?;
+        let direct_dependencies = rule.dependencies.clone();
+        let mut transitive_dependencies = Vec::new();
+        let mut visited: HashSet<String> = HashSet::new();
+        visited.insert(id.to_string());
+        let mut queue: std::collections::VecDeque<String> =
+            direct_dependencies.iter().cloned().collect();
+        while let Some(dep_id) = queue.pop_front() {
+            if !visited.insert(dep_id.clone()) {
+                continue;
+            }
+            transitive_dependencies.push(dep_id.clone());
+            if let Some(dep_rule) = self.rules.get(&dep_id) {
+                for next_dep in &dep_rule.dependencies {
+                    if !visited.contains(next_dep) {
+                        queue.push_back(next_dep.clone());
+                    }
+                }
+            }
+        }
+        let reverse_dependents = self.dependents_of.get(id).cloned().unwrap_or_default();
+        Some(RuleDependencyLookup {
+            rule_id: id.to_string(),
+            direct_dependencies,
+            transitive_dependencies,
+            reverse_dependents,
+        })
     }
 
     pub fn list_all(&self) -> Vec<&WorldRule> {
@@ -503,6 +717,135 @@ impl RuleRegistry {
             .collect();
         matched.sort_by(|a, b| a.scope.cmp(&b.scope).then_with(|| a.id.cmp(&b.id)));
         matched
+    }
+
+    /// Phase 3.4 task-bounded retrieval over secondary category, tag, keyword, scope,
+    /// rule-type & transitive dependency indexes.
+    pub fn retrieve_for_task(
+        &self,
+        query: &RuleRetrievalQuery,
+        index_generation: u64,
+    ) -> RuleRetrievalResult {
+        let max_rules = query.max_rules.clamp(1, 32);
+        let task_kws = extract_keywords(&query.task_text);
+        let mut matched_keywords = Vec::new();
+        let mut scores: HashMap<String, usize> = HashMap::new();
+
+        for cat in &query.categories {
+            if let Some(ids) = self.by_category.get(cat.as_str()) {
+                for id in ids {
+                    *scores.entry(id.clone()).or_insert(0) += 4;
+                }
+            }
+        }
+        for tag in &query.tags {
+            let norm = tag.trim().to_ascii_lowercase();
+            if let Some(ids) = self.by_tag.get(&norm) {
+                push_unique(&mut matched_keywords, &norm);
+                for id in ids {
+                    *scores.entry(id.clone()).or_insert(0) += 3;
+                }
+            }
+        }
+        for kw in &task_kws {
+            if let Some(ids) = self.by_keyword.get(kw) {
+                push_unique(&mut matched_keywords, kw);
+                for id in ids {
+                    *scores.entry(id.clone()).or_insert(0) += 2;
+                }
+            }
+        }
+
+        // If no search terms/tags/categories were given, start from scope/type filtered set
+        let has_ranking_terms =
+            !query.categories.is_empty() || !query.tags.is_empty() || !task_kws.is_empty();
+        let mut candidates: Vec<(&WorldRule, usize)> = if has_ranking_terms {
+            scores
+                .into_iter()
+                .filter_map(|(id, sc)| self.rules.get(&id).map(|r| (r, sc)))
+                .collect()
+        } else {
+            self.rules.values().map(|r| (r, 1usize)).collect()
+        };
+
+        if let Some(scope_filter) = query.scope {
+            candidates.retain(|(r, _)| r.scope == scope_filter);
+        }
+        if let Some(type_filter) = query.rule_type {
+            candidates.retain(|(r, _)| r.rule_type == type_filter);
+        }
+
+        candidates.sort_by(|(a, sa), (b, sb)| {
+            sb.cmp(sa)
+                .then_with(|| a.scope.cmp(&b.scope))
+                .then_with(|| b.priority.cmp(&a.priority))
+                .then_with(|| a.id.cmp(&b.id))
+        });
+
+        let mut selected_ids: Vec<String> = Vec::new();
+        let mut included_dependency_ids: Vec<String> = Vec::new();
+        for (rule, _) in candidates {
+            if selected_ids.len() >= max_rules {
+                break;
+            }
+            push_unique(&mut selected_ids, &rule.id);
+        }
+
+        if query.include_dependencies {
+            let seeds = selected_ids.clone();
+            for seed_id in seeds {
+                if let Some(dep_info) = self.lookup_dependencies(&seed_id) {
+                    for dep_id in dep_info.transitive_dependencies {
+                        if selected_ids.len() >= max_rules {
+                            break;
+                        }
+                        if !selected_ids.iter().any(|existing| existing == &dep_id) {
+                            selected_ids.push(dep_id.clone());
+                            push_unique(&mut included_dependency_ids, &dep_id);
+                        }
+                    }
+                }
+            }
+        }
+
+        let mut matched_rules: Vec<WorldRule> = selected_ids
+            .iter()
+            .filter_map(|id| self.rules.get(id).cloned())
+            .collect();
+        matched_rules.sort_by(|a, b| a.scope.cmp(&b.scope).then_with(|| a.id.cmp(&b.id)));
+
+        RuleRetrievalResult {
+            matched_rules,
+            included_dependency_ids,
+            matched_keywords,
+            index_generation,
+            total_indexed_rules: self.len(),
+            unique_keyword_count: self.keyword_count(),
+            unique_tag_count: self.tag_count(),
+            disposable_index_note:
+                "Index rebuilt on demand from WORLD_LOGIC_ACTIVE.md; disposable and never stored as canonical truth."
+                    .into(),
+        }
+    }
+
+    pub fn format_compact_agent_context(&self, task_text: &str, max_rules: usize) -> String {
+        let query = RuleRetrievalQuery {
+            task_text: task_text.to_string(),
+            max_rules,
+            include_dependencies: true,
+            ..Default::default()
+        };
+        let res = self.retrieve_for_task(&query, 1);
+        res.matched_rules
+            .iter()
+            .map(|r| {
+                format!(
+                    "[{} | {}] {} -> {}",
+                    r.id, r.category, r.operation.op_id, r.operation.expr
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     /// Structured conflict detection for incoming rules (Phase 3.5).

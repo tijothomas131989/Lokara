@@ -1159,4 +1159,99 @@ void main() {
       expect(ctrl.rules.length, 11);
     },
   );
+
+  test('Phase 3.4 RuleRetrievalResult, DependencyLookup & IndexStatus parse Rust FFI payloads', () {
+    final lookup = LokaraRuleDependencyLookup.fromRustJson({
+      'rule_id': 'WEAT-001',
+      'direct_dependencies': ['WATR-001'],
+      'transitive_dependencies': ['WATR-001', 'PHYS-001'],
+      'reverse_dependents': [],
+    });
+    expect(lookup.loadedFromRustFfi, isTrue);
+    expect(lookup.transitiveDependencies, ['WATR-001', 'PHYS-001']);
+
+    final idx = LokaraRegistryIndexStatus.fromRustJson({
+      'index_generation': 3,
+      'rule_count': 11,
+      'category_count': 10,
+      'tag_count': 24,
+      'keyword_count': 60,
+      'disposable': true,
+      'rebuild_reason': 'manual_rebuild',
+    });
+    expect(idx.indexGeneration, 3);
+    expect(idx.disposable, isTrue);
+
+    final res = LokaraRuleRetrievalResult.fromRustJson({
+      'matched_rules': [],
+      'included_dependency_ids': ['PHYS-001'],
+      'matched_keywords': ['waterfall'],
+      'index_generation': 3,
+      'total_indexed_rules': 11,
+      'unique_keyword_count': 60,
+      'unique_tag_count': 24,
+      'disposable_index_note': 'Disposable index',
+    });
+    expect(res.loadedFromRustFfi, isTrue);
+    expect(res.includedDependencyIds, ['PHYS-001']);
+  });
+
+  testWidgets(
+    'Phase 3.4 WorldLogicScreen filters scope/type, rebuilds disposable index & retrieves task rules',
+    (tester) async {
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      final themeCtrl = LokaraThemeController();
+      addTearDown(themeCtrl.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LokaraThemeFactory.buildThemeData(
+            family: themeCtrl.family,
+            mode: themeCtrl.mode,
+          ),
+          home: Scaffold(
+            body: ListenableBuilder(
+              listenable: ctrl,
+              builder: (context, _) => WorldLogicScreen(controller: ctrl),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Open Task Retrieval (3.4) dialog
+      final taskBtn = find.text('Task Retrieval (3.4)');
+      await tester.ensureVisible(taskBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(taskBtn);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.text('Bounded Agent Task Retrieval (Phase 3.4)'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Matched '), findsOneWidget);
+      await tester.tap(find.text('Close'));
+      await tester.pumpAndSettle();
+
+      // Rebuild disposable index bumps generation 1 -> 2
+      final rebuildBtn = find.text('Rebuild Index (gen 1)');
+      await tester.ensureVisible(rebuildBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(rebuildBtn);
+      await tester.pumpAndSettle();
+      expect(find.text('Rebuild Index (gen 2)'), findsOneWidget);
+
+      // Inspect Deps Graph on PHYS-001
+      final mainList = find.byType(Scrollable).first;
+      final depsBtn = find.text('Deps Graph').first;
+      await tester.scrollUntilVisible(depsBtn, 150, scrollable: mainList);
+      await tester.ensureVisible(depsBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(depsBtn);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Dependency Graph:'), findsOneWidget);
+    },
+  );
 }

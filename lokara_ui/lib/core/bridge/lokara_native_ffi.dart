@@ -220,6 +220,18 @@ class LokaraNativeBridge {
           .lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
             'lokara_validate_world_logic_markdown',
           );
+      _queryLogicRegistry = _lib!
+          .lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
+            'lokara_query_world_logic_registry',
+          );
+      _rebuildLogicIndex = _lib!
+          .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+            'lokara_rebuild_world_logic_index',
+          );
+      _lookupRuleDeps = _lib!
+          .lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
+            'lokara_lookup_rule_dependencies',
+          );
       _diag = _lib!.lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
         'lokara_run_diagnostics',
       );
@@ -314,6 +326,9 @@ class LokaraNativeBridge {
   _LokaraNoArgDart? _restoreDefaultLogic;
   _LokaraNoArgDart? _rollbackLogicRecovery;
   _LokaraOneStrDart? _validateLogicMd;
+  _LokaraOneStrDart? _queryLogicRegistry;
+  _LokaraNoArgDart? _rebuildLogicIndex;
+  _LokaraOneStrDart? _lookupRuleDeps;
   _LokaraOneStrDart? _diag;
   _LokaraOneStrDart? _saveUiState;
   _LokaraNoArgDart? _loadUiState;
@@ -527,6 +542,34 @@ class LokaraNativeBridge {
     final fn = _validateLogicMd;
     if (fn == null) return null;
     final ptr = _allocUtf8(markdown);
+    try {
+      return _consumeUtf8(fn(ptr));
+    } finally {
+      _freeAlloc(ptr);
+    }
+  }
+
+  String? tryQueryWorldLogicRegistry(String queryJson) {
+    final fn = _queryLogicRegistry;
+    if (fn == null) return null;
+    final ptr = _allocUtf8(queryJson);
+    try {
+      return _consumeUtf8(fn(ptr));
+    } finally {
+      _freeAlloc(ptr);
+    }
+  }
+
+  String? tryRebuildWorldLogicIndex() {
+    final fn = _rebuildLogicIndex;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryLookupRuleDependencies(String ruleId) {
+    final fn = _lookupRuleDeps;
+    if (fn == null) return null;
+    final ptr = _allocUtf8(ruleId);
     try {
       return _consumeUtf8(fn(ptr));
     } finally {

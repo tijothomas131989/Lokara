@@ -11,8 +11,8 @@ use lokara_domain::geometry::{
 };
 use lokara_domain::logic::{
     parse_world_logic_markdown, validate_rule_id, validate_world_logic_markdown, ConflictKind,
-    EvalValue, ExprNode, LogicMasterSpec, RuleOperation, RuleRegistry, RuleScope, RuleType,
-    WorldRule,
+    EvalValue, ExprNode, LogicMasterSpec, RuleOperation, RuleRegistry, RuleRetrievalQuery,
+    RuleScope, RuleType, WorldRule,
 };
 use lokara_domain::math::{Aabb, DeterministicRng, Ray, Transform, Vec3};
 use lokara_domain::project::{validate_safe_relative_path, ProjectManifest, QualityTier};
@@ -500,4 +500,59 @@ Explains cycle leg.
         .issues
         .iter()
         .any(|i| i.field == "dependencies" && i.message.contains("circular dependency")));
+}
+
+#[test]
+fn phase_3_4_indexed_registry_supports_tags_keywords_scopes_deps_and_bounded_retrieval() {
+    let seed = include_str!("../../../assets/WORLD_LOGIC_MASTER.md");
+    let rules = parse_world_logic_markdown(seed).unwrap();
+    let reg = RuleRegistry::from_rules(rules).unwrap();
+
+    // Category, tag, keyword, scope & rule-type indexes
+    assert!(!reg.list_by_tag("waterfall").is_empty());
+    assert!(!reg.list_by_keyword("gravity").is_empty());
+    let core_rules = reg.list_by_scope(RuleScope::CorePhysical);
+    assert!(core_rules.iter().any(|r| r.id == "PHYS-001"));
+    assert!(core_rules.iter().any(|r| r.id == "WATR-001"));
+    assert!(core_rules
+        .iter()
+        .all(|r| r.scope == RuleScope::CorePhysical));
+
+    let overrides = reg.list_by_rule_type(RuleType::CreativeOverride);
+    assert!(overrides.iter().any(|r| r.id == "LIGHT-001"));
+    assert!(overrides
+        .iter()
+        .all(|r| r.rule_type == RuleType::CreativeOverride));
+
+    // Direct, transitive & reverse dependency lookup (WEAT-001 -> WATR-001 -> PHYS-001)
+    let weat_deps = reg.lookup_dependencies("WEAT-001").unwrap();
+    assert_eq!(weat_deps.direct_dependencies, vec!["WATR-001"]);
+    assert!(weat_deps
+        .transitive_dependencies
+        .contains(&"WATR-001".to_string()));
+    assert!(weat_deps
+        .transitive_dependencies
+        .contains(&"PHYS-001".to_string()));
+    let phys_deps = reg.lookup_dependencies("PHYS-001").unwrap();
+    assert!(phys_deps
+        .reverse_dependents
+        .contains(&"WATR-001".to_string()));
+
+    // Task-bounded agent retrieval pulls relevant rules + dependencies cleanly capped
+    let res = reg.retrieve_for_task(
+        &RuleRetrievalQuery {
+            task_text: "waterfall mist spray in mountain valley".into(),
+            categories: vec![],
+            tags: vec!["mist".into()],
+            scope: None,
+            rule_type: None,
+            include_dependencies: true,
+            max_rules: 4,
+        },
+        1,
+    );
+    assert!(res.matched_rules.len() <= 4);
+    assert!(res.matched_rules.iter().any(|r| r.id == "WEAT-001"));
+    assert!(res.unique_keyword_count >= 20);
+    assert!(res.unique_tag_count >= 10);
 }

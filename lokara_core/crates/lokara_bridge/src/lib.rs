@@ -23,7 +23,8 @@ use lokara_domain::director_contract::ProductionPlan;
 use lokara_domain::geometry::generate_cube;
 use lokara_domain::lifecycle::UiSessionState;
 use lokara_domain::logic::{
-    LogicMasterSpec, LogicStorageStatus, LogicValidationReport, RuleConflict, WorldRule,
+    LogicMasterSpec, LogicStorageStatus, LogicValidationReport, RegistryIndexStatus, RuleConflict,
+    RuleDependencyLookup, RuleRetrievalQuery, RuleRetrievalResult, WorldRule,
 };
 use lokara_domain::product_spec::ProductScopeSpec;
 use lokara_domain::project::{
@@ -688,6 +689,40 @@ impl LokaraRuntimeFacade {
         }
     }
 
+    pub fn query_world_logic_registry(
+        &self,
+        query: &RuleRetrievalQuery,
+    ) -> BridgeResponse<RuleRetrievalResult> {
+        match self.logic.query_registry(query) {
+            Ok(res) => BridgeResponse::success(res),
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    pub fn rebuild_world_logic_index(&self) -> BridgeResponse<RegistryIndexStatus> {
+        match self.logic.rebuild_index("manual_rebuild") {
+            Ok(st) => {
+                self.logs.record(
+                    "INFO",
+                    "world_logic",
+                    &format!(
+                        "Rebuilt disposable RuleRegistry gen {} ({} rules, {} keywords)",
+                        st.index_generation, st.rule_count, st.keyword_count
+                    ),
+                );
+                BridgeResponse::success(st)
+            }
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    pub fn lookup_rule_dependencies(&self, rule_id: &str) -> BridgeResponse<RuleDependencyLookup> {
+        match self.logic.lookup_dependencies(rule_id) {
+            Ok(info) => BridgeResponse::success(info),
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
     pub fn plan_story(
         &self,
         project_id: &str,
@@ -701,13 +736,14 @@ impl LokaraRuntimeFacade {
             0.5,
             "Planning production anchors and shots",
         );
+        let relevant_ctx = self.logic.format_agent_context_for_task(story_brief, 6);
         let req = PlanRequest {
             project_id,
             story_brief,
             seed,
             specialist_model_id: None,
             estimated_total_mb: 0,
-            relevant_rules_context: "",
+            relevant_rules_context: &relevant_ctx,
         };
         match self
             .orchestrator

@@ -16,7 +16,8 @@ use lokara_domain::director_contract::{
 };
 use lokara_domain::logic::{
     parse_world_logic_markdown, validate_world_logic_markdown, LogicStorageStatus,
-    LogicValidationReport, RuleConflict, RuleRegistry, WorldRule,
+    LogicValidationReport, RegistryIndexStatus, RuleConflict, RuleDependencyLookup, RuleRegistry,
+    RuleRetrievalQuery, RuleRetrievalResult, WorldRule,
 };
 use lokara_domain::project::{
     validate_project_id, ProjectHealthStatus, ProjectIntegrityReport, ProjectInventoryItem,
@@ -24,7 +25,7 @@ use lokara_domain::project::{
 };
 use lokara_engine::{generate_vertical_slice_scene, SceneGraph};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -413,19 +414,93 @@ impl<R: ProjectRepository> ProjectUseCases<R> {
     }
 }
 
+struct CachedRuleIndex {
+    generation: u64,
+    markdown_snapshot: String,
+    registry: RuleRegistry,
+}
+
 pub struct LogicUseCases<L: LogicRepository> {
     repo: Arc<L>,
+    disposable_index: Mutex<Option<CachedRuleIndex>>,
+    next_generation: std::sync::atomic::AtomicU64,
 }
 
 impl<L: LogicRepository> LogicUseCases<L> {
     pub fn new(repo: Arc<L>) -> Self {
-        Self { repo }
+        Self {
+            repo,
+            disposable_index: Mutex::new(None),
+            next_generation: std::sync::atomic::AtomicU64::new(1),
+        }
+    }
+
+    fn ensure_registry_with_generation(&self) -> Result<(RuleRegistry, u64), AppError> {
+        let md = self.repo.read_active_markdown()?;
+        let mut guard = self
+            .disposable_index
+            .lock()
+            .map_err(|_| AppError::Logic("disposable index lock poisoned".into()))?;
+        if let Some(cached) = guard.as_ref() {
+            if cached.markdown_snapshot == md {
+                return Ok((cached.registry.clone(), cached.generation));
+            }
+        }
+        // Rebuild disposable index when missing or active file changed (Phase 3.4.8 / 3.4.9)
+        let rules = parse_world_logic_markdown(&md).map_err(|e| AppError::Logic(e.to_string()))?;
+        let reg = RuleRegistry::from_rules(rules).map_err(|e| AppError::Logic(e.to_string()))?;
+        let gen = self.next_generation.fetch_add(1, Ordering::SeqCst);
+        *guard = Some(CachedRuleIndex {
+            generation: gen,
+            markdown_snapshot: md,
+            registry: reg.clone(),
+        });
+        Ok((reg, gen))
+    }
+
+    pub fn dispose_index(&self) {
+        if let Ok(mut guard) = self.disposable_index.lock() {
+            *guard = None;
+        }
+    }
+
+    pub fn rebuild_index(&self, reason: &str) -> Result<RegistryIndexStatus, AppError> {
+        self.dispose_index();
+        let (reg, gen) = self.ensure_registry_with_generation()?;
+        Ok(RegistryIndexStatus {
+            index_generation: gen,
+            rule_count: reg.len(),
+            category_count: reg.category_count(),
+            tag_count: reg.tag_count(),
+            keyword_count: reg.keyword_count(),
+            disposable: true,
+            rebuild_reason: reason.to_string(),
+        })
     }
 
     pub fn load_registry(&self) -> Result<RuleRegistry, AppError> {
-        let md = self.repo.read_active_markdown()?;
-        let rules = parse_world_logic_markdown(&md).map_err(|e| AppError::Logic(e.to_string()))?;
-        RuleRegistry::from_rules(rules).map_err(|e| AppError::Logic(e.to_string()))
+        let (reg, _) = self.ensure_registry_with_generation()?;
+        Ok(reg)
+    }
+
+    pub fn query_registry(
+        &self,
+        query: &RuleRetrievalQuery,
+    ) -> Result<RuleRetrievalResult, AppError> {
+        let (reg, gen) = self.ensure_registry_with_generation()?;
+        Ok(reg.retrieve_for_task(query, gen))
+    }
+
+    pub fn lookup_dependencies(&self, rule_id: &str) -> Result<RuleDependencyLookup, AppError> {
+        let (reg, _) = self.ensure_registry_with_generation()?;
+        reg.lookup_dependencies(rule_id)
+            .ok_or_else(|| AppError::Logic(format!("rule ID '{rule_id}' not found in registry")))
+    }
+
+    pub fn format_agent_context_for_task(&self, task_text: &str, max_rules: usize) -> String {
+        self.ensure_registry_with_generation()
+            .map(|(reg, _)| reg.format_compact_agent_context(task_text, max_rules))
+            .unwrap_or_default()
     }
 
     pub fn check_incoming_rule(&self, incoming: &WorldRule) -> Result<Vec<RuleConflict>, AppError> {
@@ -452,6 +527,7 @@ impl<L: LogicRepository> LogicUseCases<L> {
         seed_markdown: &str,
     ) -> Result<LogicStorageStatus, AppError> {
         self.repo.commit_validated_markdown(next_markdown)?;
+        let _ = self.rebuild_index("commit_validated_markdown");
         self.repo.status(seed_markdown, "commit_validated_markdown")
     }
 
@@ -459,14 +535,18 @@ impl<L: LogicRepository> LogicUseCases<L> {
         &self,
         seed_markdown: &str,
     ) -> Result<LogicStorageStatus, AppError> {
-        self.repo.restore_default_seed(seed_markdown)
+        let status = self.repo.restore_default_seed(seed_markdown)?;
+        let _ = self.rebuild_index("restore_default_seed");
+        Ok(status)
     }
 
     pub fn rollback_to_recovery_copy(
         &self,
         seed_markdown: &str,
     ) -> Result<LogicStorageStatus, AppError> {
-        self.repo.rollback_to_recovery_copy(seed_markdown)
+        let status = self.repo.rollback_to_recovery_copy(seed_markdown)?;
+        let _ = self.rebuild_index("rollback_to_recovery_copy");
+        Ok(status)
     }
 }
 

@@ -306,6 +306,14 @@ class LokaraStudioController extends ChangeNotifier {
   LokaraLogicStorageStatus _logicStorageStatus =
       LokaraLogicStorageStatus.fallbackV1(ruleCount: 11);
   LokaraLogicValidationReport? _lastValidationReport;
+  LokaraRegistryIndexStatus _registryIndexStatus =
+      LokaraRegistryIndexStatus.fallback(
+        indexGeneration: 1,
+        ruleCount: 11,
+        categoryCount: 9,
+        tagCount: 12,
+        keywordCount: 45,
+      );
   List<LokaraWorldRuleItem>? _hostRecoveryRulesBackup;
   bool _hostRecoveryCustomized = false;
 
@@ -379,6 +387,7 @@ class LokaraStudioController extends ChangeNotifier {
   LokaraLogicStorageStatus get logicStorageStatus => _logicStorageStatus;
   LokaraLogicValidationReport? get lastValidationReport =>
       _lastValidationReport;
+  LokaraRegistryIndexStatus get registryIndexStatus => _registryIndexStatus;
   LokaraFfiBenchmarkResult? get ffiBenchmark => _ffiBenchmark;
   LokaraGpuProbeInfo? get gpuProbe => _gpuProbe;
   LokaraMediaCodecProbeInfo? get codecProbe => _codecProbe;
@@ -1581,8 +1590,215 @@ class LokaraStudioController extends ChangeNotifier {
           statusDecoded['data'] as Map<String, dynamic>,
         );
       }
+      final idxRaw = bridge.tryRebuildWorldLogicIndex();
+      final idxDecoded = _decodeBridgeResponse(idxRaw);
+      if (idxDecoded != null &&
+          idxDecoded['ok'] == true &&
+          idxDecoded['data'] is Map<String, dynamic>) {
+        _registryIndexStatus = LokaraRegistryIndexStatus.fromRustJson(
+          idxDecoded['data'] as Map<String, dynamic>,
+        );
+      }
     }
     if (notify) notifyListeners();
+  }
+
+  LokaraRegistryIndexStatus rebuildWorldLogicIndex({
+    String reason = 'manual_rebuild',
+    bool notify = true,
+  }) {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryRebuildWorldLogicIndex(),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        _registryIndexStatus = LokaraRegistryIndexStatus.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+        if (notify) notifyListeners();
+        return _registryIndexStatus;
+      }
+    }
+    final cats = <String>{};
+    final tags = <String>{};
+    final keywords = <String>{};
+    final wordRe = RegExp(r'[a-z0-9_]{2,}');
+    for (final r in _rules) {
+      cats.add(r.category);
+      for (final t in r.tags) {
+        final norm = t.trim().toLowerCase();
+        if (norm.isNotEmpty) {
+          tags.add(norm);
+          keywords.add(norm);
+        }
+      }
+      final text =
+          '${r.id} ${r.heading} ${r.category} ${r.opId} ${r.explanation}'
+              .toLowerCase();
+      for (final m in wordRe.allMatches(text)) {
+        keywords.add(m.group(0)!);
+      }
+    }
+    _registryIndexStatus = LokaraRegistryIndexStatus.fallback(
+      indexGeneration: _registryIndexStatus.indexGeneration + 1,
+      ruleCount: _rules.length,
+      categoryCount: cats.length,
+      tagCount: tags.length + _rules.length,
+      keywordCount: keywords.length,
+      rebuildReason: reason,
+    );
+    if (notify) notifyListeners();
+    return _registryIndexStatus;
+  }
+
+  LokaraRuleDependencyLookup lookupRuleDependencies(String ruleId) {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryLookupRuleDependencies(ruleId),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        return LokaraRuleDependencyLookup.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+      }
+    }
+    final byId = {for (final r in _rules) r.id: r};
+    final rule = byId[ruleId];
+    final direct = rule?.dependencies ?? const <String>[];
+    final transitive = <String>[];
+    final visited = <String>{ruleId};
+    final queue = List<String>.from(direct);
+    while (queue.isNotEmpty) {
+      final dep = queue.removeAt(0);
+      if (!visited.add(dep)) continue;
+      transitive.add(dep);
+      final target = byId[dep];
+      if (target != null) {
+        for (final nextDep in target.dependencies) {
+          if (!visited.contains(nextDep)) queue.add(nextDep);
+        }
+      }
+    }
+    final reverse =
+        _rules
+            .where((r) => r.dependencies.contains(ruleId))
+            .map((r) => r.id)
+            .toList()
+          ..sort();
+    return LokaraRuleDependencyLookup(
+      ruleId: ruleId,
+      directDependencies: direct,
+      transitiveDependencies: transitive,
+      reverseDependents: reverse,
+      loadedFromRustFfi: false,
+    );
+  }
+
+  LokaraRuleRetrievalResult queryRelevantRulesForTask(
+    String taskText, {
+    String? category,
+    String? scope,
+    String? ruleType,
+    int maxRules = 6,
+  }) {
+    if (_nativeConnected) {
+      final payload = jsonEncode({
+        'task_text': taskText,
+        'categories': category != null && category != 'all'
+            ? [category]
+            : <String>[],
+        'tags': const <String>[],
+        if (scope != null && scope != 'all') 'scope': scope,
+        if (ruleType != null && ruleType != 'all') 'rule_type': ruleType,
+        'include_dependencies': true,
+        'max_rules': maxRules,
+      });
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryQueryWorldLogicRegistry(payload),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        return LokaraRuleRetrievalResult.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+      }
+    }
+
+    final wordRe = RegExp(r'[a-z0-9_]{2,}');
+    final taskTerms = wordRe
+        .allMatches(taskText.toLowerCase())
+        .map((m) => m.group(0)!)
+        .toSet();
+    final matchedKeywords = <String>[];
+    final scored = <(LokaraWorldRuleItem, int)>[];
+
+    for (final r in _rules) {
+      if (category != null && category != 'all' && r.category != category) {
+        continue;
+      }
+      if (scope != null && scope != 'all' && r.scope != scope) continue;
+      if (ruleType != null && ruleType != 'all' && r.ruleType != ruleType) {
+        continue;
+      }
+      int score = 0;
+      if (taskTerms.isEmpty) {
+        score = 1;
+      } else {
+        final haystack =
+            '${r.id} ${r.heading} ${r.category} ${r.opId} ${r.explanation} ${r.tags.join(" ")}'
+                .toLowerCase();
+        for (final term in taskTerms) {
+          if (haystack.contains(term)) {
+            score += 2;
+            if (!matchedKeywords.contains(term)) matchedKeywords.add(term);
+          }
+        }
+      }
+      if (score > 0) scored.add((r, score));
+    }
+
+    scored.sort((a, b) {
+      final byScore = b.$2.compareTo(a.$2);
+      if (byScore != 0) return byScore;
+      return b.$1.priority.compareTo(a.$1.priority);
+    });
+
+    final selectedIds = <String>[];
+    final includedDeps = <String>[];
+    final byId = {for (final r in _rules) r.id: r};
+
+    for (final entry in scored) {
+      if (selectedIds.length >= maxRules) break;
+      if (!selectedIds.contains(entry.$1.id)) selectedIds.add(entry.$1.id);
+    }
+    for (final sid in List<String>.from(selectedIds)) {
+      final depInfo = lookupRuleDependencies(sid);
+      for (final dep in depInfo.transitiveDependencies) {
+        if (selectedIds.length >= maxRules) break;
+        if (!selectedIds.contains(dep) && byId.containsKey(dep)) {
+          selectedIds.add(dep);
+          if (!includedDeps.contains(dep)) includedDeps.add(dep);
+        }
+      }
+    }
+
+    final matched = selectedIds.map((id) => byId[id]!).toList();
+    return LokaraRuleRetrievalResult(
+      matchedRules: matched,
+      includedDependencyIds: includedDeps,
+      matchedKeywords: matchedKeywords,
+      indexGeneration: _registryIndexStatus.indexGeneration,
+      totalIndexedRules: _rules.length,
+      uniqueKeywordCount: _registryIndexStatus.keywordCount,
+      uniqueTagCount: _registryIndexStatus.tagCount,
+      disposableIndexNote: 'Index rebuilt on demand from WORLD_LOGIC_ACTIVE.md; disposable and never stored as canonical truth.',
+      loadedFromRustFfi: false,
+    );
   }
 
   String _formatRuleMarkdownBlock(LokaraWorldRuleItem rule) {
@@ -1647,6 +1863,7 @@ explanation: "$safeExpl"
       recoveryExists: true,
       lastOperation: 'commit_validated_markdown',
     );
+    rebuildWorldLogicIndex(reason: 'add_rule_confirmed', notify: false);
     notifyListeners();
   }
 
@@ -1883,6 +2100,7 @@ explanation: "$safeExpl"
       recoveryExists: true,
       lastOperation: 'commit_validated_markdown',
     );
+    rebuildWorldLogicIndex(reason: 'commit_validated_markdown', notify: false);
     notifyListeners();
     return true;
   }
@@ -1923,6 +2141,7 @@ explanation: "$safeExpl"
       customSummary:
           'Restored WORLD_LOGIC_ACTIVE.md to clean master seed (${_rules.length} rules); recovery snapshot kept.',
     );
+    rebuildWorldLogicIndex(reason: 'restore_default_seed', notify: false);
     notifyListeners();
     return true;
   }
@@ -1970,6 +2189,7 @@ explanation: "$safeExpl"
     );
     _hostRecoveryRulesBackup = nextBackup;
     _hostRecoveryCustomized = nextBakCustomized;
+    rebuildWorldLogicIndex(reason: 'rollback_to_recovery_copy', notify: false);
     notifyListeners();
     return true;
   }

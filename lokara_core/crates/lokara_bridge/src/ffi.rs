@@ -897,6 +897,75 @@ pub unsafe extern "C" fn lokara_validate_world_logic_markdown(
     }
 }
 
+/// Executes a bounded indexed query across `RuleRegistry` (categories, tags, keywords, scope, rule_type, dependencies) (Phase 3.4).
+///
+/// # Safety
+/// `query_json` must be a valid, null-terminated UTF-8 JSON string matching `RuleRetrievalQuery`.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_query_world_logic_registry(
+    query_json: *const c_char,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let raw = read_c_str(query_json)?;
+        let query: lokara_domain::logic::RuleRetrievalQuery = serde_json::from_str(&raw)
+            .map_err(|e| format!("invalid RuleRetrievalQuery JSON: {e}"))?;
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.query_world_logic_registry(&query))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_query_world_logic_registry"),
+    }
+}
+
+/// Discards and rebuilds the disposable in-memory `RuleRegistry` index from `WORLD_LOGIC_ACTIVE.md` (Phase 3.4).
+#[no_mangle]
+pub extern "C" fn lokara_rebuild_world_logic_index() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.rebuild_world_logic_index())
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_rebuild_world_logic_index"),
+    }
+}
+
+/// Looks up direct, transitive, and reverse dependent rule IDs for a rule (Phase 3.4).
+///
+/// # Safety
+/// `rule_id` must be a valid, null-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_lookup_rule_dependencies(rule_id: *const c_char) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let rid = read_c_str(rule_id)?;
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.lookup_rule_dependencies(&rid))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_lookup_rule_dependencies"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety

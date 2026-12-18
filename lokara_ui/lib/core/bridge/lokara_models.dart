@@ -1967,3 +1967,139 @@ class LokaraLogicValidationReport {
     );
   }
 }
+
+@immutable
+class LokaraRuleDependencyLookup {
+  const LokaraRuleDependencyLookup({
+    required this.ruleId,
+    required this.directDependencies,
+    required this.transitiveDependencies,
+    required this.reverseDependents,
+    required this.loadedFromRustFfi,
+  });
+
+  final String ruleId;
+  final List<String> directDependencies;
+  final List<String> transitiveDependencies;
+  final List<String> reverseDependents;
+  final bool loadedFromRustFfi;
+
+  factory LokaraRuleDependencyLookup.fromRustJson(Map<String, dynamic> json) {
+    List<String> strList(String k) => ((json[k] as List<dynamic>?) ?? const [])
+        .map((e) => e.toString())
+        .toList();
+    return LokaraRuleDependencyLookup(
+      ruleId: (json['rule_id'] as String?) ?? '',
+      directDependencies: strList('direct_dependencies'),
+      transitiveDependencies: strList('transitive_dependencies'),
+      reverseDependents: strList('reverse_dependents'),
+      loadedFromRustFfi: true,
+    );
+  }
+}
+
+@immutable
+class LokaraRegistryIndexStatus {
+  const LokaraRegistryIndexStatus({
+    required this.indexGeneration,
+    required this.ruleCount,
+    required this.categoryCount,
+    required this.tagCount,
+    required this.keywordCount,
+    required this.disposable,
+    required this.rebuildReason,
+    required this.loadedFromRustFfi,
+  });
+
+  final int indexGeneration;
+  final int ruleCount;
+  final int categoryCount;
+  final int tagCount;
+  final int keywordCount;
+  final bool disposable;
+  final String rebuildReason;
+  final bool loadedFromRustFfi;
+
+  factory LokaraRegistryIndexStatus.fromRustJson(Map<String, dynamic> json) {
+    return LokaraRegistryIndexStatus(
+      indexGeneration: (json['index_generation'] as num?)?.toInt() ?? 1,
+      ruleCount: (json['rule_count'] as num?)?.toInt() ?? 0,
+      categoryCount: (json['category_count'] as num?)?.toInt() ?? 0,
+      tagCount: (json['tag_count'] as num?)?.toInt() ?? 0,
+      keywordCount: (json['keyword_count'] as num?)?.toInt() ?? 0,
+      disposable: (json['disposable'] as bool?) ?? true,
+      rebuildReason: (json['rebuild_reason'] as String?) ?? 'startup',
+      loadedFromRustFfi: true,
+    );
+  }
+
+  factory LokaraRegistryIndexStatus.fallback({
+    required int indexGeneration,
+    required int ruleCount,
+    required int categoryCount,
+    required int tagCount,
+    required int keywordCount,
+    String rebuildReason = 'startup',
+  }) {
+    return LokaraRegistryIndexStatus(
+      indexGeneration: indexGeneration,
+      ruleCount: ruleCount,
+      categoryCount: categoryCount,
+      tagCount: tagCount,
+      keywordCount: keywordCount,
+      disposable: true,
+      rebuildReason: rebuildReason,
+      loadedFromRustFfi: false,
+    );
+  }
+}
+
+@immutable
+class LokaraRuleRetrievalResult {
+  const LokaraRuleRetrievalResult({
+    required this.matchedRules,
+    required this.includedDependencyIds,
+    required this.matchedKeywords,
+    required this.indexGeneration,
+    required this.totalIndexedRules,
+    required this.uniqueKeywordCount,
+    required this.uniqueTagCount,
+    required this.disposableIndexNote,
+    required this.loadedFromRustFfi,
+  });
+
+  final List<LokaraWorldRuleItem> matchedRules;
+  final List<String> includedDependencyIds;
+  final List<String> matchedKeywords;
+  final int indexGeneration;
+  final int totalIndexedRules;
+  final int uniqueKeywordCount;
+  final int uniqueTagCount;
+  final String disposableIndexNote;
+  final bool loadedFromRustFfi;
+
+  factory LokaraRuleRetrievalResult.fromRustJson(Map<String, dynamic> json) {
+    return LokaraRuleRetrievalResult(
+      matchedRules: ((json['matched_rules'] as List<dynamic>?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(LokaraWorldRuleItem.fromRustJson)
+          .toList(),
+      includedDependencyIds:
+          ((json['included_dependency_ids'] as List<dynamic>?) ?? const [])
+              .map((e) => e.toString())
+              .toList(),
+      matchedKeywords:
+          ((json['matched_keywords'] as List<dynamic>?) ?? const [])
+              .map((e) => e.toString())
+              .toList(),
+      indexGeneration: (json['index_generation'] as num?)?.toInt() ?? 1,
+      totalIndexedRules: (json['total_indexed_rules'] as num?)?.toInt() ?? 0,
+      uniqueKeywordCount: (json['unique_keyword_count'] as num?)?.toInt() ?? 0,
+      uniqueTagCount: (json['unique_tag_count'] as num?)?.toInt() ?? 0,
+      disposableIndexNote:
+          (json['disposable_index_note'] as String?) ??
+          'Index rebuilt on demand from active logic file.',
+      loadedFromRustFfi: true,
+    );
+  }
+}

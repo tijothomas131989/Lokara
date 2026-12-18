@@ -20,6 +20,8 @@ class WorldLogicScreen extends StatefulWidget {
 class _WorldLogicScreenState extends State<WorldLogicScreen> {
   String _search = '';
   String _selectedCategory = 'all';
+  String _selectedScope = 'all';
+  String _selectedRuleType = 'all';
 
   Future<void> _openAddRuleDialog() async {
     await showDialog<void>(
@@ -32,6 +34,59 @@ class _WorldLogicScreenState extends State<WorldLogicScreen> {
     await showDialog<void>(
       context: context,
       builder: (_) => _MarkdownValidatorDialog(controller: widget.controller),
+    );
+  }
+
+  Future<void> _openTaskRetrievalDialog() async {
+    await showDialog<void>(
+      context: context,
+      builder: (_) => _TaskRetrievalDialog(controller: widget.controller),
+    );
+  }
+
+  Future<void> _openDependenciesDialog(String ruleId) async {
+    final lookup = widget.controller.lookupRuleDependencies(ruleId);
+    final c = LokaraColors.of(context);
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: c.elevatedSurfaceMiddle,
+        title: Text(
+          'Dependency Graph: ${lookup.ruleId}',
+          textAlign: TextAlign.center,
+          style: Theme.of(ctx).textTheme.titleMedium
+              ?.copyWith(color: c.heading),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Direct dependencies: ${lookup.directDependencies.isEmpty ? "None" : lookup.directDependencies.join(", ")}',
+              style: Theme.of(ctx).textTheme.bodySmall
+                  ?.copyWith(color: c.textPrimary),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Transitive dependencies: ${lookup.transitiveDependencies.isEmpty ? "None" : lookup.transitiveDependencies.join(" -> ")}',
+              style: Theme.of(ctx).textTheme.bodySmall
+                  ?.copyWith(color: c.textSecondary),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              'Reverse dependents (rules relying on ${lookup.ruleId}): ${lookup.reverseDependents.isEmpty ? "None" : lookup.reverseDependents.join(", ")}',
+              style: Theme.of(ctx).textTheme.bodySmall
+                  ?.copyWith(color: c.accentLight),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(ctx).pop(),
+            child: const Text('Close'),
+          ),
+        ],
+      ),
     );
   }
 
@@ -170,8 +225,15 @@ class _WorldLogicScreenState extends State<WorldLogicScreen> {
     final c = LokaraColors.of(context);
     final metrics = LokaraAdaptiveMetrics.fromContext(context);
     final spec = widget.controller.masterLogicSpec;
+    final idxStatus = widget.controller.registryIndexStatus;
     final filtered = widget.controller.rules.where((r) {
       if (_selectedCategory != 'all' && r.category != _selectedCategory) {
+        return false;
+      }
+      if (_selectedScope != 'all' && r.scope != _selectedScope) {
+        return false;
+      }
+      if (_selectedRuleType != 'all' && r.ruleType != _selectedRuleType) {
         return false;
       }
       if (_search.isEmpty) return true;
@@ -179,7 +241,8 @@ class _WorldLogicScreenState extends State<WorldLogicScreen> {
       return r.id.toLowerCase().contains(q) ||
           r.heading.toLowerCase().contains(q) ||
           r.category.toLowerCase().contains(q) ||
-          r.opId.toLowerCase().contains(q);
+          r.opId.toLowerCase().contains(q) ||
+          r.tags.any((t) => t.toLowerCase().contains(q));
     }).toList();
 
     return Center(
@@ -254,6 +317,64 @@ class _WorldLogicScreenState extends State<WorldLogicScreen> {
                       ],
                     ),
                   ),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: _selectedScope,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Scope Filter',
+                            isDense: true,
+                          ),
+                          items: [
+                            const DropdownMenuItem(
+                              value: 'all',
+                              child: Text('all scopes'),
+                            ),
+                            ...spec.scopes.map(
+                              (s) => DropdownMenuItem(
+                                value: s.key,
+                                child: Text(s.key),
+                              ),
+                            ),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) setState(() => _selectedScope = v);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: DropdownButtonFormField<String>(
+                          initialValue: _selectedRuleType,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Rule-Type Filter',
+                            isDense: true,
+                          ),
+                          items: [
+                            const DropdownMenuItem(
+                              value: 'all',
+                              child: Text('all types'),
+                            ),
+                            ...spec.ruleTypes.map(
+                              (t) => DropdownMenuItem(
+                                value: t.key,
+                                child: Text(t.key),
+                              ),
+                            ),
+                          ],
+                          onChanged: (v) {
+                            if (v != null) {
+                              setState(() => _selectedRuleType = v);
+                            }
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
                   const SizedBox(height: 12),
                   Wrap(
                     alignment: WrapAlignment.center,
@@ -274,6 +395,28 @@ class _WorldLogicScreenState extends State<WorldLogicScreen> {
                         onPressed: _openMarkdownValidatorDialog,
                         icon: const Icon(Icons.fact_check_outlined),
                         label: const Text('Validate & Edit Markdown'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: _openTaskRetrievalDialog,
+                        icon: const Icon(Icons.hub_outlined),
+                        label: const Text('Task Retrieval (3.4)'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () {
+                          final nextIdx = widget.controller
+                              .rebuildWorldLogicIndex(reason: 'user_rebuild');
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'Rebuilt disposable index gen ${nextIdx.indexGeneration} (${nextIdx.ruleCount} rules, ${nextIdx.keywordCount} keywords).',
+                              ),
+                            ),
+                          );
+                        },
+                        icon: const Icon(Icons.refresh_rounded),
+                        label: Text(
+                          'Rebuild Index (gen ${idxStatus.indexGeneration})',
+                        ),
                       ),
                     ],
                   ),
@@ -354,6 +497,18 @@ class _WorldLogicScreenState extends State<WorldLogicScreen> {
                               ?.copyWith(color: c.textSecondary),
                         ),
                       ],
+                      const SizedBox(height: 6),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton.icon(
+                          onPressed: () => _openDependenciesDialog(r.id),
+                          icon: const Icon(
+                            Icons.account_tree_outlined,
+                            size: 16,
+                          ),
+                          label: const Text('Deps Graph'),
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -848,6 +1003,121 @@ class _MarkdownValidatorDialogState extends State<_MarkdownValidatorDialog> {
         LokaraPrimaryButton(
           label: 'Commit Validated File',
           onPressed: _commitChanges,
+        ),
+      ],
+    );
+  }
+}
+
+class _TaskRetrievalDialog extends StatefulWidget {
+  const _TaskRetrievalDialog({required this.controller});
+
+  final LokaraStudioController controller;
+
+  @override
+  State<_TaskRetrievalDialog> createState() => _TaskRetrievalDialogState();
+}
+
+class _TaskRetrievalDialogState extends State<_TaskRetrievalDialog> {
+  late final TextEditingController _taskCtrl;
+  late LokaraRuleRetrievalResult _result;
+
+  @override
+  void initState() {
+    super.initState();
+    _taskCtrl = TextEditingController(
+      text: 'waterfall mist spray and downhill river flow',
+    );
+    _result = widget.controller.queryRelevantRulesForTask(
+      _taskCtrl.text,
+      maxRules: 4,
+    );
+  }
+
+  @override
+  void dispose() {
+    _taskCtrl.dispose();
+    super.dispose();
+  }
+
+  void _runQuery() {
+    setState(() {
+      _result = widget.controller.queryRelevantRulesForTask(
+        _taskCtrl.text,
+        maxRules: 4,
+      );
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = LokaraColors.of(context);
+    return AlertDialog(
+      backgroundColor: c.elevatedSurfaceMiddle,
+      title: Text(
+        'Bounded Agent Task Retrieval (Phase 3.4)',
+        textAlign: TextAlign.center,
+        style: Theme.of(context).textTheme.titleLarge
+            ?.copyWith(color: c.heading),
+      ),
+      content: SizedBox(
+        width: 520,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              TextField(
+                controller: _taskCtrl,
+                decoration: const InputDecoration(
+                  labelText: 'Agent Task Brief / Keywords',
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Index Gen ${_result.indexGeneration} • ${_result.totalIndexedRules} rules • ${_result.uniqueKeywordCount} keywords • Matched ${_result.matchedRules.length} (cap 4)',
+                style: Theme.of(context).textTheme.labelSmall
+                    ?.copyWith(color: c.textSecondary),
+              ),
+              if (_result.includedDependencyIds.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  'Auto-included dependencies: ${_result.includedDependencyIds.join(", ")}',
+                  style: Theme.of(context).textTheme.labelSmall
+                      ?.copyWith(color: c.accentLight),
+                ),
+              ],
+              const SizedBox(height: 8),
+              ..._result.matchedRules.map(
+                (r) => Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: LokaraCard(
+                    child: Text(
+                      '${r.id} (${r.category} • ${r.scope}): ${r.heading}',
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: c.textPrimary),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                _result.disposableIndexNote,
+                style: Theme.of(context).textTheme.labelSmall
+                    ?.copyWith(color: c.textMuted),
+              ),
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('Close'),
+        ),
+        LokaraPrimaryButton(
+          label: 'Retrieve Relevant Rules',
+          onPressed: _runQuery,
         ),
       ],
     );

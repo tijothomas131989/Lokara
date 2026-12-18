@@ -288,11 +288,13 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         lokara_get_logic_storage_status, lokara_get_master_logic_spec, lokara_get_probe_mesh,
         lokara_get_product_spec, lokara_get_tech_investigations, lokara_init,
         lokara_inspect_project_structure, lokara_list_projects, lokara_list_world_rules,
-        lokara_load_ui_state, lokara_notify_lifecycle_event, lokara_open_project, lokara_ping,
-        lokara_plan_story, lokara_poll_task_progress, lokara_read_active_world_logic_markdown,
-        lokara_recover_project, lokara_rename_project, lokara_restore_default_world_logic,
-        lokara_rollback_world_logic_recovery, lokara_run_diagnostics, lokara_save_ui_state,
-        lokara_set_project_archived, lokara_validate_world_logic_markdown,
+        lokara_load_ui_state, lokara_lookup_rule_dependencies, lokara_notify_lifecycle_event,
+        lokara_open_project, lokara_ping, lokara_plan_story, lokara_poll_task_progress,
+        lokara_query_world_logic_registry, lokara_read_active_world_logic_markdown,
+        lokara_rebuild_world_logic_index, lokara_recover_project, lokara_rename_project,
+        lokara_restore_default_world_logic, lokara_rollback_world_logic_recovery,
+        lokara_run_diagnostics, lokara_save_ui_state, lokara_set_project_archived,
+        lokara_validate_world_logic_markdown,
     };
     use std::ffi::{CStr, CString};
 
@@ -399,6 +401,28 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
             .into_owned();
         lokara_free_string(active_after_ptr);
         assert!(active_after.contains("Phase 3.2 FFI Edit"));
+
+        // Phase 3.4: Indexed retrieval, dependency lookup, and disposable index rebuild over FFI
+        let q_json =
+            CString::new(r#"{"task_text":"river waterfall spray","max_rules":4}"#).unwrap();
+        let query_ptr = lokara_query_world_logic_registry(q_json.as_ptr());
+        let query_resp = CStr::from_ptr(query_ptr).to_string_lossy().into_owned();
+        lokara_free_string(query_ptr);
+        assert!(query_resp.contains("\"ok\":true"));
+        assert!(query_resp.contains("WATR-001"));
+
+        let c_weat = CString::new("WEAT-001").unwrap();
+        let deps_ptr = lokara_lookup_rule_dependencies(c_weat.as_ptr());
+        let deps_resp = CStr::from_ptr(deps_ptr).to_string_lossy().into_owned();
+        lokara_free_string(deps_ptr);
+        assert!(deps_resp.contains("WATR-001"));
+        assert!(deps_resp.contains("PHYS-001"));
+
+        let rebuild_ptr = lokara_rebuild_world_logic_index();
+        let rebuild_resp = CStr::from_ptr(rebuild_ptr).to_string_lossy().into_owned();
+        lokara_free_string(rebuild_ptr);
+        assert!(rebuild_resp.contains("\"disposable\":true"));
+        assert!(rebuild_resp.contains("\"index_generation\":"));
 
         let plan_ptr = lokara_plan_story(c_pid.as_ptr(), c_brief.as_ptr(), 4242);
         let plan_json = CStr::from_ptr(plan_ptr).to_string_lossy().into_owned();
