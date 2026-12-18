@@ -3,6 +3,8 @@
 //! Exposes coarse-grained typed DTO commands to Flutter (`lokara_ui`).
 //! Never exposes raw pointers or unvalidated filesystem paths.
 
+pub mod ffi;
+
 use lokara_adapters::{
     BasicSubsystemProbe, FileLogicRepository, FileProjectRepository, OfflineSafeModelRuntime,
 };

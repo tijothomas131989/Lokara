@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
 import 'lokara_models.dart';
+import 'lokara_native_bridge.dart';
 import 'report_exporter.dart';
 
 /// Application State Orchestrator for LOKARA UI.
@@ -180,7 +181,9 @@ class LokaraStudioController extends ChangeNotifier {
       (
         'rust_renderer',
         'Native Rust Core & 3D Renderer',
-        'Google Filament PBR viewport adapter ready (Balanced tier).',
+        LokaraNativeBridge.instance.isNativeLoaded
+            ? 'Native FFI library loaded; Google Filament PBR viewport bridge active.'
+            : 'Native FFI library not attached on this host; pure Dart UI shell verified.',
       ),
       (
         'world_logic',

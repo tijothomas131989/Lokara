@@ -234,3 +234,60 @@ fn connected_territories_chunk_lru_physics_camera_and_stl_pipeline() {
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
+    use lokara_bridge::ffi::{
+        lokara_create_project, lokara_free_string, lokara_init, lokara_list_world_rules,
+        lokara_ping, lokara_plan_story, lokara_run_diagnostics,
+    };
+    use std::ffi::{CStr, CString};
+
+    let dir = temp_test_dir("ffi");
+    let c_dir = CString::new(dir.to_string_lossy().as_ref()).unwrap();
+    let c_pid = CString::new("ffi_proj_1").unwrap();
+    let c_title = CString::new("FFI Valley").unwrap();
+    let c_desc = CString::new("Test FFI bridge").unwrap();
+    let c_ts = CString::new("2026-12-18T06:55:00Z").unwrap();
+    let c_brief = CString::new("Traveller crossing mountain forest to waterfall").unwrap();
+
+    unsafe {
+        let init_ptr = lokara_init(c_dir.as_ptr(), 6144);
+        let init_json = CStr::from_ptr(init_ptr).to_string_lossy().into_owned();
+        lokara_free_string(init_ptr);
+        assert!(init_json.contains("\"ok\":true"));
+
+        let ping_ptr = lokara_ping();
+        let ping_json = CStr::from_ptr(ping_ptr).to_string_lossy().into_owned();
+        lokara_free_string(ping_ptr);
+        assert!(ping_json.contains("Filament backend ready"));
+
+        let create_ptr = lokara_create_project(
+            c_pid.as_ptr(),
+            c_title.as_ptr(),
+            c_desc.as_ptr(),
+            4242,
+            c_ts.as_ptr(),
+        );
+        let create_json = CStr::from_ptr(create_ptr).to_string_lossy().into_owned();
+        lokara_free_string(create_ptr);
+        assert!(create_json.contains("\"project_id\":\"ffi_proj_1\""));
+
+        let rules_ptr = lokara_list_world_rules();
+        let rules_json = CStr::from_ptr(rules_ptr).to_string_lossy().into_owned();
+        lokara_free_string(rules_ptr);
+        assert!(rules_json.contains("PHYS-001"));
+
+        let plan_ptr = lokara_plan_story(c_pid.as_ptr(), c_brief.as_ptr(), 4242);
+        let plan_json = CStr::from_ptr(plan_ptr).to_string_lossy().into_owned();
+        lokara_free_string(plan_ptr);
+        assert!(plan_json.contains("waterfall_viewpoint"));
+
+        let diag_ptr = lokara_run_diagnostics(c_ts.as_ptr());
+        let diag_json = CStr::from_ptr(diag_ptr).to_string_lossy().into_owned();
+        lokara_free_string(diag_ptr);
+        assert!(diag_json.contains("\"health_score\":100"));
+    }
+
+    let _ = fs::remove_dir_all(&dir);
+}

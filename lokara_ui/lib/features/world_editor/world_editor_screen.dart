@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../core/bridge/lokara_platform_channels.dart';
 import '../../core/bridge/lokara_studio_controller.dart';
 import '../../core/design_system/layout/window_size_class.dart';
 import '../../core/design_system/theme/lokara_color_tokens.dart';
@@ -19,6 +20,9 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
   String _cameraMode = 'Orbit';
   String _selectedNodeId = 'waterfall_main';
   bool _showGrid = true;
+  double _yawRad = 0.6;
+  double _pitchRad = 0.45;
+  final double _distanceM = 38.0;
 
   @override
   Widget build(BuildContext context) {
@@ -33,33 +37,49 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
         height: metrics.isMultiPane ? 480 : 320,
         child: Stack(
           children: [
-            // Native Filament SurfaceTexture target placeholder
-            Center(
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Icon(
-                      Icons.view_in_ar_rounded,
-                      size: 54,
-                      color: c.accentLight,
-                    ),
-                    const SizedBox(height: 12),
-                    Text(
-                      'Google Filament PBR Surface',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.titleLarge
-                          ?.copyWith(color: c.heading),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      '${project.title} • Seed ${project.seed}\nCamera: $_cameraMode • Grid: ${_showGrid ? "ON" : "OFF"} • Selected: $_selectedNodeId',
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.bodyMedium
-                          ?.copyWith(color: c.textSecondary),
-                    ),
-                  ],
+            // Interactive Orbit Gesture Surface forwarding to Google Filament channel
+            GestureDetector(
+              onPanUpdate: (details) {
+                setState(() {
+                  _yawRad += details.delta.dx * 0.01;
+                  _pitchRad = (_pitchRad + details.delta.dy * 0.01).clamp(
+                    -1.45,
+                    1.45,
+                  );
+                });
+                LokaraPlatformChannels.updateOrbit(
+                  yawRad: _yawRad,
+                  pitchRad: _pitchRad,
+                  distanceMeters: _distanceM,
+                );
+              },
+              child: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(20),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        Icons.view_in_ar_rounded,
+                        size: 54,
+                        color: c.accentLight,
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'Google Filament PBR Surface',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.titleLarge
+                            ?.copyWith(color: c.heading),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        '${project.title} • Seed ${project.seed}\nCamera: $_cameraMode (${_yawRad.toStringAsFixed(2)}, ${_pitchRad.toStringAsFixed(2)}) • Grid: ${_showGrid ? "ON" : "OFF"} • Selected: $_selectedNodeId',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodyMedium
+                            ?.copyWith(color: c.textSecondary),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
