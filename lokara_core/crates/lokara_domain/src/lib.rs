@@ -9,5 +9,6 @@ pub mod director_contract;
 pub mod geometry;
 pub mod logic;
 pub mod math;
+pub mod product_spec;
 pub mod project;
 pub mod references;

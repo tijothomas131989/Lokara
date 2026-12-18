@@ -16,6 +16,7 @@ use lokara_app::{
 use lokara_domain::diagnostics_model::{DiagnosticsSnapshot, SubsystemGroup};
 use lokara_domain::director_contract::ProductionPlan;
 use lokara_domain::logic::{RuleConflict, WorldRule};
+use lokara_domain::product_spec::ProductScopeSpec;
 use lokara_domain::project::ProjectManifest;
 use lokara_engine::SceneGraph;
 use lokara_renderer::{FilamentRendererAdapter, FilamentViewportState};
@@ -80,6 +81,14 @@ impl LokaraRuntimeFacade {
             "lokara_core v{} online (Filament backend ready)",
             env!("CARGO_PKG_VERSION")
         ))
+    }
+
+    pub fn get_product_spec(&self) -> BridgeResponse<ProductScopeSpec> {
+        let spec = ProductScopeSpec::v1();
+        match spec.validate() {
+            Ok(()) => BridgeResponse::success(spec),
+            Err(e) => BridgeResponse::failure(e),
+        }
     }
 
     pub fn create_project(

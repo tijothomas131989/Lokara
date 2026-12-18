@@ -189,6 +189,22 @@ pub extern "C" fn lokara_list_world_rules() -> *mut c_char {
     }
 }
 
+/// Returns the frozen Phase 0.1 Product & Scope specification JSON DTO.
+#[no_mangle]
+pub extern "C" fn lokara_get_product_spec() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let spec = lokara_domain::product_spec::ProductScopeSpec::v1();
+        match spec.validate() {
+            Ok(()) => crate::BridgeResponse::success(spec),
+            Err(e) => crate::BridgeResponse::failure(e),
+        }
+    }));
+    match res {
+        Ok(resp) => into_c_json(&resp),
+        Err(_) => error_c_json("panic inside lokara_get_product_spec"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety

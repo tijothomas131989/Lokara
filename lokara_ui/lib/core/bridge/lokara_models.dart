@@ -158,3 +158,291 @@ class LokaraDiagnosticsReport {
   final List<LokaraSubsystemHealth> subsystems;
   final List<LokaraIncidentHistoryItem> incidentHistory;
 }
+
+@immutable
+class LokaraWorkflowStep {
+  const LokaraWorkflowStep({
+    required this.step,
+    required this.title,
+    required this.summary,
+  });
+
+  final int step;
+  final String title;
+  final String summary;
+
+  factory LokaraWorkflowStep.fromJson(Map<String, dynamic> json) {
+    return LokaraWorkflowStep(
+      step: (json['step'] as num?)?.toInt() ?? 0,
+      title: (json['title'] as String?) ?? '',
+      summary: (json['summary'] as String?) ?? '',
+    );
+  }
+}
+
+@immutable
+class LokaraRamTierSpec {
+  const LokaraRamTierSpec({
+    required this.tierId,
+    required this.label,
+    required this.minRamMb,
+    required this.recommendedQuality,
+    required this.aiGuidance,
+  });
+
+  final String tierId;
+  final String label;
+  final int minRamMb;
+  final String recommendedQuality;
+  final String aiGuidance;
+
+  factory LokaraRamTierSpec.fromJson(Map<String, dynamic> json) {
+    return LokaraRamTierSpec(
+      tierId: (json['tier_id'] as String?) ?? '',
+      label: (json['label'] as String?) ?? '',
+      minRamMb: (json['min_ram_mb'] as num?)?.toInt() ?? 4096,
+      recommendedQuality:
+          (json['recommended_quality'] as String?) ?? 'Balanced',
+      aiGuidance: (json['ai_guidance'] as String?) ?? '',
+    );
+  }
+}
+
+@immutable
+class LokaraExportLimitSpec {
+  const LokaraExportLimitSpec({
+    required this.formatId,
+    required this.extension,
+    required this.maxResolution,
+    required this.hardGateRule,
+    this.maxDurationSeconds,
+  });
+
+  final String formatId;
+  final String extension;
+  final String maxResolution;
+  final int? maxDurationSeconds;
+  final String hardGateRule;
+
+  factory LokaraExportLimitSpec.fromJson(Map<String, dynamic> json) {
+    return LokaraExportLimitSpec(
+      formatId: (json['format_id'] as String?) ?? '',
+      extension: (json['extension'] as String?) ?? '',
+      maxResolution: (json['max_resolution'] as String?) ?? '',
+      maxDurationSeconds: (json['max_duration_seconds'] as num?)?.toInt(),
+      hardGateRule: (json['hard_gate_rule'] as String?) ?? '',
+    );
+  }
+}
+
+@immutable
+class LokaraFeatureRegisterItem {
+  const LokaraFeatureRegisterItem({
+    required this.id,
+    required this.phase,
+    required this.priority,
+    required this.title,
+    required this.status,
+  });
+
+  final String id;
+  final String phase;
+  final String priority;
+  final String title;
+  final String status;
+
+  factory LokaraFeatureRegisterItem.fromJson(Map<String, dynamic> json) {
+    return LokaraFeatureRegisterItem(
+      id: (json['id'] as String?) ?? '',
+      phase: (json['phase'] as String?) ?? '',
+      priority: (json['priority'] as String?) ?? 'P0',
+      title: (json['title'] as String?) ?? '',
+      status: (json['status'] as String?) ?? 'UNKNOWN',
+    );
+  }
+}
+
+@immutable
+class LokaraProductScopeSpec {
+  const LokaraProductScopeSpec({
+    required this.specVersion,
+    required this.productStatement,
+    required this.engineeringRule,
+    required this.minSdk,
+    required this.targetSdk,
+    required this.offlineCoreGuaranteed,
+    required this.maxConcurrentResidentLlms,
+    required this.workflowSteps,
+    required this.nonGoals,
+    required this.ramTiers,
+    required this.exportLimits,
+    required this.featureRegister,
+    required this.loadedFromRustFfi,
+  });
+
+  final String specVersion;
+  final String productStatement;
+  final String engineeringRule;
+  final int minSdk;
+  final int targetSdk;
+  final bool offlineCoreGuaranteed;
+  final int maxConcurrentResidentLlms;
+  final List<LokaraWorkflowStep> workflowSteps;
+  final List<String> nonGoals;
+  final List<LokaraRamTierSpec> ramTiers;
+  final List<LokaraExportLimitSpec> exportLimits;
+  final List<LokaraFeatureRegisterItem> featureRegister;
+  final bool loadedFromRustFfi;
+
+  factory LokaraProductScopeSpec.fromRustJson(Map<String, dynamic> json) {
+    final api =
+        (json['android_api_policy'] as Map<String, dynamic>?) ?? const {};
+    final net = (json['network_boundary'] as Map<String, dynamic>?) ?? const {};
+
+    return LokaraProductScopeSpec(
+      specVersion: (json['spec_version'] as String?) ?? '0.1.0',
+      productStatement: (json['product_statement'] as String?) ?? '',
+      engineeringRule: (json['engineering_rule'] as String?) ?? '',
+      minSdk: (api['min_sdk'] as num?)?.toInt() ?? 26,
+      targetSdk: (api['target_sdk'] as num?)?.toInt() ?? 35,
+      offlineCoreGuaranteed: (net['offline_core_guaranteed'] as bool?) ?? true,
+      maxConcurrentResidentLlms:
+          (net['max_concurrent_resident_llms'] as num?)?.toInt() ?? 1,
+      workflowSteps: ((json['workflow_steps'] as List<dynamic>?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(LokaraWorkflowStep.fromJson)
+          .toList(),
+      nonGoals: ((json['non_goals'] as List<dynamic>?) ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+      ramTiers: ((json['ram_tiers'] as List<dynamic>?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(LokaraRamTierSpec.fromJson)
+          .toList(),
+      exportLimits: ((json['export_limits'] as List<dynamic>?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(LokaraExportLimitSpec.fromJson)
+          .toList(),
+      featureRegister:
+          ((json['feature_register'] as List<dynamic>?) ?? const [])
+              .whereType<Map<String, dynamic>>()
+              .map(LokaraFeatureRegisterItem.fromJson)
+              .toList(),
+      loadedFromRustFfi: true,
+    );
+  }
+
+  factory LokaraProductScopeSpec.fallbackV1() {
+    return const LokaraProductScopeSpec(
+      specVersion: '0.1.0',
+      productStatement: 'Make sophisticated 3D world creation and cinematic production accessible on ordinary mobile devices, including devices with limited memory, without requiring a permanent internet connection, a desktop workstation, or a large preinstalled asset library.',
+      engineeringRule: 'Build the deterministic world engine first, then connect specialist local AI models to it.',
+      minSdk: 26,
+      targetSdk: 35,
+      offlineCoreGuaranteed: true,
+      maxConcurrentResidentLlms: 1,
+      workflowSteps: [
+        LokaraWorkflowStep(
+          step: 1,
+          title: 'Create Project',
+          summary: 'Create a persistent versioned project with seed and quality budget.',
+        ),
+        LokaraWorkflowStep(
+          step: 2,
+          title: 'Enter Story Brief',
+          summary: 'Author a short scene story such as the mountain valley waterfall expedition.',
+        ),
+        LokaraWorkflowStep(
+          step: 3,
+          title: 'Plan Production',
+          summary: 'Build a validated ProductionPlan JSON via offline templates or optional local LLM.',
+        ),
+        LokaraWorkflowStep(
+          step: 4,
+          title: 'Generate 3D World',
+          summary: 'Synthesize terrain chunks, river, waterfall, pine forest, rocks, and characters.',
+        ),
+        LokaraWorkflowStep(
+          step: 5,
+          title: 'Inspect & Edit',
+          summary: 'Orbit/free-fly in Google Filament viewport and edit object transforms safely.',
+        ),
+        LokaraWorkflowStep(
+          step: 6,
+          title: 'Validate World Logic',
+          summary: 'Review or add declarative WORLD_LOGIC_MASTER.md rules with conflict checking.',
+        ),
+        LokaraWorkflowStep(
+          step: 7,
+          title: 'Direct 3-Shot Timeline',
+          summary: 'Preview establishing, tracking, and reveal shots along camera splines.',
+        ),
+        LokaraWorkflowStep(
+          step: 8,
+          title: 'Export Validated Media',
+          summary: 'Export MP4 video, still image with sidecar, glTF 2.0, or watertight STL/3MF.',
+        ),
+      ],
+      nonGoals: [
+        'No mandatory cloud account, login, or server-side 3D rendering.',
+        'No photorealistic digital humans, cloth, or volumetric fluid sims in v1.',
+        'No simultaneous multi-LLM residency on mobile RAM.',
+        'No arbitrary script execution or eval() in user rules or model packages.',
+      ],
+      ramTiers: [
+        LokaraRamTierSpec(
+          tierId: 'min_4gb',
+          label: 'Minimum Entry (4 GB)',
+          minRamMb: 4096,
+          recommendedQuality: 'Simplified',
+          aiGuidance: 'Offline templates default; optional <=1.5B Q4 unloaded before world gen.',
+        ),
+        LokaraRamTierSpec(
+          tierId: 'rec_6_8gb',
+          label: 'Recommended Mainstream (6-8 GB)',
+          minRamMb: 6144,
+          recommendedQuality: 'Balanced',
+          aiGuidance: 'Sequential 1.5B-3B Q4_K_M specialists with KV-cache budget check.',
+        ),
+        LokaraRamTierSpec(
+          tierId: 'pro_12gb',
+          label: 'High-Memory Pro (12 GB+)',
+          minRamMb: 12288,
+          recommendedQuality: 'Advanced',
+          aiGuidance: 'Higher context window and extended terrain chunk cache.',
+        ),
+      ],
+      exportLimits: [
+        LokaraExportLimitSpec(
+          formatId: 'mp4_h264',
+          extension: 'mp4',
+          maxResolution: '1920x1080 (720p default)',
+          maxDurationSeconds: 120,
+          hardGateRule: 'MediaCodec surface encoding with checkpoint recovery',
+        ),
+        LokaraExportLimitSpec(
+          formatId: 'still_image',
+          extension: 'png / ppm + json',
+          maxResolution: '3840x2160 (4K)',
+          hardGateRule: 'Deterministic seed & camera pose sidecar required',
+        ),
+        LokaraExportLimitSpec(
+          formatId: 'print_solid',
+          extension: 'stl / 3mf',
+          maxResolution: '>= 1.2 mm wall',
+          hardGateRule: 'EXPT-001: 0 open edges, manifold, non-zero volume',
+        ),
+      ],
+      featureRegister: [
+        LokaraFeatureRegisterItem(
+          id: 'F-01',
+          phase: '0.1',
+          priority: 'P0',
+          title: 'Product Statement, Scope Matrix & Spec FFI',
+          status: 'UI_FALLBACK',
+        ),
+      ],
+      loadedFromRustFfi: false,
+    );
+  }
+}

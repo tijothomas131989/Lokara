@@ -238,8 +238,8 @@ fn connected_territories_chunk_lru_physics_camera_and_stl_pipeline() {
 #[test]
 fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
     use lokara_bridge::ffi::{
-        lokara_create_project, lokara_free_string, lokara_init, lokara_list_world_rules,
-        lokara_ping, lokara_plan_story, lokara_run_diagnostics,
+        lokara_create_project, lokara_free_string, lokara_get_product_spec, lokara_init,
+        lokara_list_world_rules, lokara_ping, lokara_plan_story, lokara_run_diagnostics,
     };
     use std::ffi::{CStr, CString};
 
@@ -287,6 +287,13 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         let diag_json = CStr::from_ptr(diag_ptr).to_string_lossy().into_owned();
         lokara_free_string(diag_ptr);
         assert!(diag_json.contains("\"health_score\":100"));
+
+        let spec_ptr = lokara_get_product_spec();
+        let spec_json = CStr::from_ptr(spec_ptr).to_string_lossy().into_owned();
+        lokara_free_string(spec_ptr);
+        assert!(spec_json.contains("\"spec_version\":\"0.1.0\""));
+        assert!(spec_json.contains("\"target_sdk\":35"));
+        assert!(spec_json.contains("\"offline_core_guaranteed\":true"));
     }
 
     let _ = fs::remove_dir_all(&dir);

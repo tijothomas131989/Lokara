@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../core/bridge/lokara_models.dart';
+import '../../core/bridge/lokara_studio_controller.dart';
 import '../../core/design_system/layout/window_size_class.dart';
 import '../../core/design_system/theme/lokara_color_tokens.dart';
 import '../../core/design_system/theme/lokara_theme_engine.dart';
@@ -12,16 +14,110 @@ class SettingsScreen extends StatelessWidget {
   const SettingsScreen({
     super.key,
     required this.themeController,
+    required this.studioController,
     required this.onOpenDiagnostics,
   });
 
   final LokaraThemeController themeController;
+  final LokaraStudioController studioController;
   final VoidCallback onOpenDiagnostics;
+
+  void _openProductSpecSheet(BuildContext context) {
+    final spec = studioController.productSpec;
+    final c = LokaraColors.of(context);
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: c.elevatedSurfaceMiddle,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        return DraggableScrollableSheet(
+          expand: false,
+          initialChildSize: 0.85,
+          maxChildSize: 0.95,
+          minChildSize: 0.5,
+          builder: (_, scrollCtrl) {
+            return ListView(
+              controller: scrollCtrl,
+              padding: const EdgeInsets.all(20),
+              children: [
+                Text(
+                  'Phase 0.1 — Product & Scope (v${spec.specVersion})',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(ctx).textTheme.titleLarge
+                      ?.copyWith(color: c.heading),
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  spec.loadedFromRustFfi
+                      ? 'Loaded directly from Rust domain via lokara_get_product_spec FFI'
+                      : 'Loaded from synchronized UI baseline (Rust FFI not attached on this host)',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                    color: spec.loadedFromRustFfi ? c.success : c.warning,
+                  ),
+                ),
+                const SizedBox(height: 16),
+                _SpecSectionCard(
+                  title: '0.1.1 Frozen Product Statement',
+                  body:
+                      '${spec.productStatement}\n\nRule: ${spec.engineeringRule}',
+                ),
+                const SizedBox(height: 12),
+                _SpecSectionCard(
+                  title:
+                      '0.1.2 First Target Workflow (${spec.workflowSteps.length} Steps)',
+                  body: spec.workflowSteps
+                      .map((s) => '${s.step}. ${s.title} — ${s.summary}')
+                      .join('\n'),
+                ),
+                const SizedBox(height: 12),
+                _SpecSectionCard(
+                  title: '0.1.3 First-Release Non-Goals',
+                  body: spec.nonGoals.map((g) => '• $g').join('\n'),
+                ),
+                const SizedBox(height: 12),
+                _SpecSectionCard(
+                  title: '0.1.4 – 0.1.6 Android API & RAM Classes',
+                  body:
+                      'Android API: minSdk ${spec.minSdk} • targetSdk ${spec.targetSdk} • Offline Core: ${spec.offlineCoreGuaranteed ? "100% Guaranteed (0 models needed)" : "No"}\nMax concurrent LLMs: ${spec.maxConcurrentResidentLlms}\n\n'
+                      '${spec.ramTiers.map((r) => '• ${r.label} -> ${r.recommendedQuality}: ${r.aiGuidance}').join('\n')}',
+                ),
+                const SizedBox(height: 12),
+                _SpecSectionCard(
+                  title: '0.1.7 Initial Export Formats & Limits',
+                  body: spec.exportLimits
+                      .map(
+                        (e) =>
+                            '• ${e.extension.toUpperCase()} (${e.maxResolution}${e.maxDurationSeconds != null ? ", max ${e.maxDurationSeconds}s" : ""}): ${e.hardGateRule}',
+                      )
+                      .join('\n'),
+                ),
+                const SizedBox(height: 12),
+                _SpecSectionCard(
+                  title: '0.1.9 Honest Feature Priority Register',
+                  body: spec.featureRegister
+                      .map(
+                        (f) =>
+                            '• [${f.priority} | Phase ${f.phase}] ${f.title} — ${f.status}',
+                      )
+                      .join('\n'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final c = LokaraColors.of(context);
     final metrics = LokaraAdaptiveMetrics.fromContext(context);
+    final spec = studioController.productSpec;
 
     return Center(
       child: ConstrainedBox(
@@ -29,6 +125,59 @@ class SettingsScreen extends StatelessWidget {
         child: ListView(
           padding: EdgeInsets.all(metrics.horizontalPadding),
           children: [
+            LokaraCard(
+              type: LokaraCardType.blueprint,
+              child: Column(
+                children: [
+                  const LokaraSectionHeader(
+                    title: 'Phase 0.1 — Product Scope & Native Bridge',
+                    subtitle: 'Verifies live Rust FFI startup initialization, Android RAM/storage bounds, and frozen v1 limits',
+                  ),
+                  const SizedBox(height: 10),
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      Chip(
+                        label: Text(
+                          studioController.nativeConnected
+                              ? 'Rust FFI: LIVE'
+                              : 'Rust FFI: HOST STUB',
+                        ),
+                        backgroundColor: studioController.nativeConnected
+                            ? c.chipSelected
+                            : c.chipBackground,
+                      ),
+                      Chip(
+                        label: Text(
+                          'RAM: ${studioController.deviceAvailRamMb}/${studioController.deviceTotalRamMb} MB',
+                        ),
+                        backgroundColor: c.chipBackground,
+                      ),
+                      Chip(
+                        label: Text('API ${spec.minSdk}–${spec.targetSdk}'),
+                        backgroundColor: c.chipBackground,
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    studioController.nativePingBanner,
+                    textAlign: TextAlign.center,
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: c.textSecondary),
+                  ),
+                  const SizedBox(height: 12),
+                  LokaraPrimaryButton(
+                    label: 'Inspect Phase 0.1 Spec',
+                    icon: Icons.fact_check_rounded,
+                    onPressed: () => _openProductSpecSheet(context),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
             LokaraCard(
               type: LokaraCardType.highlight,
               child: Column(
@@ -145,6 +294,37 @@ class SettingsScreen extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _SpecSectionCard extends StatelessWidget {
+  const _SpecSectionCard({required this.title, required this.body});
+
+  final String title;
+  final String body;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = LokaraColors.of(context);
+    return LokaraCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: Theme.of(context).textTheme.titleSmall
+                ?.copyWith(color: c.heading, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            body,
+            textAlign: TextAlign.start,
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: c.textSecondary, height: 1.45),
+          ),
+        ],
       ),
     );
   }

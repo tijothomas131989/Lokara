@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:ffi' as ffi;
 import 'dart:io' show Platform;
 import 'dart:typed_data';
@@ -11,13 +12,41 @@ typedef _LokaraInitDart = ffi.Pointer<ffi.Char> Function(
   int,
 );
 
-typedef _LokaraPingNative = ffi.Pointer<ffi.Char> Function();
-typedef _LokaraPingDart = ffi.Pointer<ffi.Char> Function();
+typedef _LokaraNoArgNative = ffi.Pointer<ffi.Char> Function();
+typedef _LokaraNoArgDart = ffi.Pointer<ffi.Char> Function();
 
-typedef _LokaraDiagNative = ffi.Pointer<ffi.Char> Function(
+typedef _LokaraOneStrNative = ffi.Pointer<ffi.Char> Function(
   ffi.Pointer<ffi.Char>,
 );
-typedef _LokaraDiagDart = ffi.Pointer<ffi.Char> Function(ffi.Pointer<ffi.Char>);
+typedef _LokaraOneStrDart = ffi.Pointer<ffi.Char> Function(
+  ffi.Pointer<ffi.Char>,
+);
+
+typedef _LokaraCreateProjNative = ffi.Pointer<ffi.Char> Function(
+  ffi.Pointer<ffi.Char>,
+  ffi.Pointer<ffi.Char>,
+  ffi.Pointer<ffi.Char>,
+  ffi.Uint64,
+  ffi.Pointer<ffi.Char>,
+);
+typedef _LokaraCreateProjDart = ffi.Pointer<ffi.Char> Function(
+  ffi.Pointer<ffi.Char>,
+  ffi.Pointer<ffi.Char>,
+  ffi.Pointer<ffi.Char>,
+  int,
+  ffi.Pointer<ffi.Char>,
+);
+
+typedef _LokaraPlanStoryNative = ffi.Pointer<ffi.Char> Function(
+  ffi.Pointer<ffi.Char>,
+  ffi.Pointer<ffi.Char>,
+  ffi.Uint64,
+);
+typedef _LokaraPlanStoryDart = ffi.Pointer<ffi.Char> Function(
+  ffi.Pointer<ffi.Char>,
+  ffi.Pointer<ffi.Char>,
+  int,
+);
 
 typedef _LokaraFreeNative = ffi.Void Function(ffi.Pointer<ffi.Char>);
 typedef _LokaraFreeDart = void Function(ffi.Pointer<ffi.Char>);
@@ -32,10 +61,24 @@ class LokaraNativeBridge {
       _init = _lib!.lookupFunction<_LokaraInitNative, _LokaraInitDart>(
         'lokara_init',
       );
-      _ping = _lib!.lookupFunction<_LokaraPingNative, _LokaraPingDart>(
+      _ping = _lib!.lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
         'lokara_ping',
       );
-      _diag = _lib!.lookupFunction<_LokaraDiagNative, _LokaraDiagDart>(
+      _productSpec = _lib!.lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+        'lokara_get_product_spec',
+      );
+      _createProject = _lib!
+          .lookupFunction<_LokaraCreateProjNative, _LokaraCreateProjDart>(
+            'lokara_create_project',
+          );
+      _planStory = _lib!
+          .lookupFunction<_LokaraPlanStoryNative, _LokaraPlanStoryDart>(
+            'lokara_plan_story',
+          );
+      _listRules = _lib!.lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+        'lokara_list_world_rules',
+      );
+      _diag = _lib!.lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
         'lokara_run_diagnostics',
       );
       _free = _lib!.lookupFunction<_LokaraFreeNative, _LokaraFreeDart>(
@@ -48,8 +91,12 @@ class LokaraNativeBridge {
 
   ffi.DynamicLibrary? _lib;
   _LokaraInitDart? _init;
-  _LokaraPingDart? _ping;
-  _LokaraDiagDart? _diag;
+  _LokaraNoArgDart? _ping;
+  _LokaraNoArgDart? _productSpec;
+  _LokaraCreateProjDart? _createProject;
+  _LokaraPlanStoryDart? _planStory;
+  _LokaraNoArgDart? _listRules;
+  _LokaraOneStrDart? _diag;
   _LokaraFreeDart? _free;
 
   bool get isNativeLoaded => _lib != null;
@@ -79,8 +126,7 @@ class LokaraNativeBridge {
     if (initFn == null) return null;
     final ptr = _allocUtf8(appDataRoot);
     try {
-      final outPtr = initFn(ptr, freeRamMb);
-      return _consumeUtf8(outPtr);
+      return _consumeUtf8(initFn(ptr, freeRamMb));
     } finally {
       _freeAlloc(ptr);
     }
@@ -92,13 +138,64 @@ class LokaraNativeBridge {
     return _consumeUtf8(pingFn());
   }
 
+  String? tryGetProductSpec() {
+    final fn = _productSpec;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryCreateProject({
+    required String projectId,
+    required String title,
+    required String description,
+    required int seed,
+    required String timestampUtc,
+  }) {
+    final fn = _createProject;
+    if (fn == null) return null;
+    final pId = _allocUtf8(projectId);
+    final pTitle = _allocUtf8(title);
+    final pDesc = _allocUtf8(description);
+    final pTs = _allocUtf8(timestampUtc);
+    try {
+      return _consumeUtf8(fn(pId, pTitle, pDesc, seed, pTs));
+    } finally {
+      _freeAlloc(pId);
+      _freeAlloc(pTitle);
+      _freeAlloc(pDesc);
+      _freeAlloc(pTs);
+    }
+  }
+
+  String? tryPlanStory({
+    required String projectId,
+    required String storyBrief,
+    required int seed,
+  }) {
+    final fn = _planStory;
+    if (fn == null) return null;
+    final pId = _allocUtf8(projectId);
+    final pBrief = _allocUtf8(storyBrief);
+    try {
+      return _consumeUtf8(fn(pId, pBrief, seed));
+    } finally {
+      _freeAlloc(pId);
+      _freeAlloc(pBrief);
+    }
+  }
+
+  String? tryListWorldRules() {
+    final fn = _listRules;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
   String? tryRunDiagnostics(String auditedAtUtc) {
     final diagFn = _diag;
     if (diagFn == null) return null;
     final ptr = _allocUtf8(auditedAtUtc);
     try {
-      final outPtr = diagFn(ptr);
-      return _consumeUtf8(outPtr);
+      return _consumeUtf8(diagFn(ptr));
     } finally {
       _freeAlloc(ptr);
     }
@@ -112,14 +209,12 @@ class LokaraNativeBridge {
       while (u8[len] != 0) {
         len++;
       }
-      return String.fromCharCodes(u8.asTypedList(len));
+      return utf8.decode(u8.asTypedList(len), allowMalformed: true);
     } finally {
       _free?.call(ptr);
     }
   }
 
-  // Lightweight self-contained UTF-8 allocator using dart:ffi NativeCallable/calloc-free approach
-  // via libc malloc/free resolved dynamically from process symbols.
   static final ffi.Pointer<ffi.Void> Function(int) _malloc =
       ffi.DynamicLibrary.process().lookupFunction<
         ffi.Pointer<ffi.Void> Function(ffi.Size),
@@ -132,7 +227,7 @@ class LokaraNativeBridge {
       >('free');
 
   static ffi.Pointer<ffi.Char> _allocUtf8(String s) {
-    final bytes = Uint8List.fromList(s.codeUnits);
+    final bytes = Uint8List.fromList(utf8.encode(s));
     final mem = _malloc(bytes.length + 1).cast<ffi.Uint8>();
     for (int i = 0; i < bytes.length; i++) {
       mem[i] = bytes[i];

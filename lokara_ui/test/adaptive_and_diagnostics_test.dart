@@ -5,6 +5,7 @@ import 'package:lokara_ui/core/bridge/lokara_models.dart';
 import 'package:lokara_ui/core/bridge/lokara_studio_controller.dart';
 import 'package:lokara_ui/core/design_system/theme/lokara_theme_engine.dart';
 import 'package:lokara_ui/features/diagnostics/diagnostics_screen.dart';
+import 'package:lokara_ui/features/settings/settings_screen.dart';
 
 void main() {
   testWidgets(
@@ -27,7 +28,7 @@ void main() {
   );
 
   testWidgets(
-    'Diagnostics Control Center audits all 14 subsystems off UI thread',
+    'Diagnostics Control Center audits all 14 subsystems honestly off UI thread',
     (tester) async {
       final studio = LokaraStudioController();
       final themeCtrl = LokaraThemeController();
@@ -47,21 +48,10 @@ void main() {
       await tester.pumpAndSettle();
 
       final outerScroll = find.byType(Scrollable).first;
-      expect(find.text('100/100'), findsOneWidget);
       expect(find.text('CURRENT HEALTH'), findsOneWidget);
-      await tester.scrollUntilVisible(
-        find.text(
-          '✓ NO ACTIVE ISSUES — All monitored systems are currently healthy.',
-        ),
-        200,
-        scrollable: outerScroll,
-      );
-      expect(
-        find.text(
-          '✓ NO ACTIVE ISSUES — All monitored systems are currently healthy.',
-        ),
-        findsOneWidget,
-      );
+      expect(studio.diagnosticsReport, isNotNull);
+      expect(studio.diagnosticsReport!.subsystems.length, 14);
+      expect(studio.diagnosticsReport!.healthScore, lessThan(100));
       await tester.scrollUntilVisible(
         find.text('INCIDENT HISTORY'),
         300,
@@ -70,6 +60,91 @@ void main() {
       expect(find.text('INCIDENT HISTORY'), findsOneWidget);
     },
   );
+
+  testWidgets('Settings displays Phase 0.1 Product & Scope inspector', (
+    tester,
+  ) async {
+    final studio = LokaraStudioController();
+    final themeCtrl = LokaraThemeController();
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: LokaraThemeFactory.buildThemeData(
+          family: themeCtrl.family,
+          mode: themeCtrl.mode,
+        ),
+        home: Scaffold(
+          body: SettingsScreen(
+            themeController: themeCtrl,
+            studioController: studio,
+            onOpenDiagnostics: () {},
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(
+      find.text('Phase 0.1 — Product Scope & Native Bridge'),
+      findsOneWidget,
+    );
+    await tester.tap(find.text('Inspect Phase 0.1 Spec'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('0.1.1 Frozen Product Statement'), findsOneWidget);
+    expect(find.textContaining('0.1.2 First Target Workflow'), findsOneWidget);
+  });
+
+  test('ProductScopeSpec parses Rust FFI JSON payload accurately', () {
+    final spec = LokaraProductScopeSpec.fromRustJson({
+      'spec_version': '0.1.0',
+      'product_statement': 'Offline mobile 3D studio.',
+      'engineering_rule': 'Deterministic engine first.',
+      'android_api_policy': {'min_sdk': 26, 'target_sdk': 35},
+      'network_boundary': {
+        'offline_core_guaranteed': true,
+        'max_concurrent_resident_llms': 1,
+      },
+      'workflow_steps': [
+        {'step': 1, 'title': 'Create Project', 'summary': 'Init manifest'},
+      ],
+      'non_goals': ['No cloud account'],
+      'ram_tiers': [
+        {
+          'tier_id': 'min_4gb',
+          'label': 'Minimum 4 GB',
+          'min_ram_mb': 4096,
+          'recommended_quality': 'Simplified',
+          'ai_guidance': 'Templates default',
+        },
+      ],
+      'export_limits': [
+        {
+          'format_id': 'mp4_h264',
+          'extension': 'mp4',
+          'max_resolution': '1080p',
+          'max_duration_seconds': 120,
+          'hard_gate_rule': 'MediaCodec',
+        },
+      ],
+      'feature_register': [
+        {
+          'id': 'F-01',
+          'phase': '0.1',
+          'priority': 'P0',
+          'title': 'Product Spec',
+          'status': 'CONNECTED',
+        },
+      ],
+    });
+
+    expect(spec.loadedFromRustFfi, isTrue);
+    expect(spec.minSdk, 26);
+    expect(spec.targetSdk, 35);
+    expect(spec.offlineCoreGuaranteed, isTrue);
+    expect(spec.workflowSteps.single.title, 'Create Project');
+    expect(spec.featureRegister.single.status, 'CONNECTED');
+  });
 
   test('Rule conflict detector flags gravity contradiction', () {
     final studio = LokaraStudioController();

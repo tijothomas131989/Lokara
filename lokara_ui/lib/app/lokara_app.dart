@@ -25,6 +25,15 @@ class _LokaraAppState extends State<LokaraApp> {
   final GlobalKey<NavigatorState> _navKey = GlobalKey<NavigatorState>();
   int _selectedIndex = 0;
 
+  @override
+  void initState() {
+    super.initState();
+    // Constitution Part VI.1: initialize Rust FFI & storage strictly after Frame 1 renders.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _studioController.initializeRuntime();
+    });
+  }
+
   static const _destinations = [
     LokaraNavDestination(
       id: 'projects',
@@ -121,6 +130,7 @@ class _LokaraAppState extends State<LokaraApp> {
               ),
               _ => SettingsScreen(
                 themeController: _themeController,
+                studioController: _studioController,
                 onOpenDiagnostics: _openDiagnostics,
               ),
             },

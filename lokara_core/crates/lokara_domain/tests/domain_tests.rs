@@ -229,3 +229,19 @@ fn reference_images_enforce_format_consent_and_honest_multiview_coverage() {
     assert_eq!(coverage.confidence_label, "low_single_or_partial_view");
     assert!(!coverage.warnings.is_empty());
 }
+
+#[test]
+fn product_scope_spec_v1_validates_all_phase_0_1_invariants() {
+    use lokara_domain::product_spec::ProductScopeSpec;
+
+    let spec = ProductScopeSpec::v1();
+    assert!(spec.validate().is_ok());
+    assert_eq!(spec.workflow_steps.len(), 8);
+    assert_eq!(spec.android_api_policy.min_sdk, 26);
+    assert_eq!(spec.android_api_policy.target_sdk, 35);
+    assert!(spec.network_boundary.offline_core_guaranteed);
+    assert_eq!(spec.network_boundary.required_llm_models_for_core, 0);
+    assert_eq!(spec.network_boundary.max_concurrent_resident_llms, 1);
+    assert!(spec.ram_tiers.iter().any(|t| t.min_ram_mb == 4096));
+    assert!(spec.export_limits.iter().any(|e| e.format_id == "print_solid"));
+}

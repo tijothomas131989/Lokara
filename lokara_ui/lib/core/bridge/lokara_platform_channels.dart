@@ -1,7 +1,19 @@
 import 'package:flutter/services.dart';
 
-/// Platform channel wrappers for native Google Filament SurfaceTexture
-/// and Android MediaCodec hardware video export.
+class LokaraAndroidRuntimeEnv {
+  const LokaraAndroidRuntimeEnv({
+    required this.appDataDir,
+    required this.totalRamMb,
+    required this.availRamMb,
+  });
+
+  final String appDataDir;
+  final int totalRamMb;
+  final int availRamMb;
+}
+
+/// Platform channel wrappers for native Google Filament SurfaceTexture,
+/// runtime storage/RAM telemetry, and Android MediaCodec hardware video export.
 class LokaraPlatformChannels {
   LokaraPlatformChannels._();
 
@@ -11,6 +23,25 @@ class LokaraPlatformChannels {
   static const MethodChannel _videoExportChannel = MethodChannel(
     'com.lokara.studio/video_export',
   );
+  static const MethodChannel _runtimeEnvChannel = MethodChannel(
+    'com.lokara.studio/runtime_env',
+  );
+
+  static Future<LokaraAndroidRuntimeEnv?> getRuntimeEnv() async {
+    try {
+      final raw = await _runtimeEnvChannel.invokeMapMethod<String, dynamic>(
+        'getRuntimeEnv',
+      );
+      if (raw == null) return null;
+      return LokaraAndroidRuntimeEnv(
+        appDataDir: (raw['appDataDir'] as String?) ?? '',
+        totalRamMb: (raw['totalRamMb'] as num?)?.toInt() ?? 4096,
+        availRamMb: (raw['availRamMb'] as num?)?.toInt() ?? 2048,
+      );
+    } on MissingPluginException {
+      return null;
+    }
+  }
 
   static Future<int?> attachFilamentSurface({
     required int width,
