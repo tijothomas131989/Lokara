@@ -46,6 +46,7 @@ void main() {
       );
       await tester.pumpAndSettle();
 
+      final outerScroll = find.byType(Scrollable).first;
       expect(find.text('100/100'), findsOneWidget);
       expect(find.text('CURRENT HEALTH'), findsOneWidget);
       await tester.scrollUntilVisible(
@@ -53,6 +54,7 @@ void main() {
           '✓ NO ACTIVE ISSUES — All monitored systems are currently healthy.',
         ),
         200,
+        scrollable: outerScroll,
       );
       expect(
         find.text(
@@ -60,7 +62,11 @@ void main() {
         ),
         findsOneWidget,
       );
-      await tester.scrollUntilVisible(find.text('INCIDENT HISTORY'), 300);
+      await tester.scrollUntilVisible(
+        find.text('INCIDENT HISTORY'),
+        300,
+        scrollable: outerScroll,
+      );
       expect(find.text('INCIDENT HISTORY'), findsOneWidget);
     },
   );
