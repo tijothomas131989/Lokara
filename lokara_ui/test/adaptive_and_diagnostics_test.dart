@@ -17,6 +17,7 @@ import 'package:lokara_ui/features/settings/settings_screen.dart';
 import 'package:lokara_ui/features/studio_hub/ai_director_screen.dart';
 import 'package:lokara_ui/features/studio_hub/camera_studio_screen.dart';
 import 'package:lokara_ui/features/studio_hub/character_studio_screen.dart';
+import 'package:lokara_ui/features/studio_hub/export_center_screen.dart';
 import 'package:lokara_ui/features/studio_hub/lighting_studio_screen.dart';
 import 'package:lokara_ui/features/studio_hub/render_studio_screen.dart';
 import 'package:lokara_ui/features/studio_hub/studio_hub_screens.dart';
@@ -4235,6 +4236,94 @@ void main() {
       await tester.tap(pauseBtn);
       await tester.pump();
       expect(find.text('Resume All'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Concept ExportCenter page renders ExportCenter.dc.html sections, format switching, and all 20 themes',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final ctrl = LokaraStudioController();
+      final themeCtrl = LokaraThemeController();
+      addTearDown(ctrl.dispose);
+      addTearDown(themeCtrl.dispose);
+
+      var backCalls = 0;
+
+      for (final family in LokaraThemeFamily.values) {
+        for (final mode in LokaraThemeMode.values) {
+          themeCtrl.setFamily(family);
+          themeCtrl.setMode(mode);
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: LokaraThemeFactory.buildThemeData(
+                family: themeCtrl.family,
+                mode: themeCtrl.mode,
+              ),
+              home: Scaffold(
+                body: ListenableBuilder(
+                  listenable: Listenable.merge([ctrl, themeCtrl]),
+                  builder: (context, _) => ExportCenterScreen(
+                    controller: ctrl,
+                    onBack: () => backCalls++,
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(find.text('Export Center'), findsOneWidget);
+        }
+      }
+
+      // Header Back works at top of list
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pump();
+      expect(backCalls, 1);
+
+      for (final label in const [
+        'Video, image and 3D model exports',
+        'Export Type',
+        'Video',
+        'Images',
+        '3D Model',
+        '3D Print',
+        'Scene Plan',
+        'Backup',
+        'Video Settings',
+        'Format',
+        'MP4',
+        'MOV',
+        'WebM',
+        'Include audio',
+        'Embed project info',
+        'Save to',
+        'Gallery',
+        'Files',
+        'Share',
+        'Estimate',
+        'Recent Exports',
+        'Great Flood · Final',
+        'Lost World · Teaser',
+        'Ark Model',
+        'Scene Plan v4',
+        'Export Now',
+      ]) {
+        expect(find.text(label), findsWidgets);
+      }
+
+      // Switch Export Type to 3D Print -> updates settings header and formats to STL / 3MF
+      final printCard = find.text('3D Print');
+      await tester.ensureVisible(printCard);
+      await tester.pumpAndSettle();
+      await tester.tap(printCard);
+      await tester.pump();
+      expect(find.text('3D Print Settings'), findsOneWidget);
+      expect(find.text('STL'), findsOneWidget);
+      expect(find.text('3MF'), findsOneWidget);
     },
   );
 }
