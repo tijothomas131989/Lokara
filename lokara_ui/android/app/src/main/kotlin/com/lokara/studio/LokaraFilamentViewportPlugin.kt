@@ -634,9 +634,9 @@ class LokaraFilamentViewportPlugin(
 
                 // Phase 7.1 glowing chunk seam boundary (east +X & south +Z shared edges)
                 if (showChunkSeam) {
-                    val vCount = vertexCount
-                    val side = kotlin.math.sqrt(vCount.toDouble()).toInt()
                     val posSnap = stateLock.withLock { lastPositions }
+                    val vCount = (posSnap?.size ?: 0) / 3
+                    val side = kotlin.math.sqrt(vCount.toDouble()).toInt()
                     if (side >= 4 && side * side == vCount && posSnap != null && posSnap.size >= vCount * 3) {
                         val segs = (side - 1) * 2
                         val sPos = FloatArray(segs * 6)
