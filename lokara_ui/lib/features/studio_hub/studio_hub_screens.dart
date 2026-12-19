@@ -23,6 +23,7 @@ class StudioProductionScreen extends StatefulWidget {
     this.onOpenCharacterStudio,
     this.onOpenCameraStudio,
     this.onOpenTimelineEditor,
+    this.onOpenLightingStudio,
   });
 
   final LokaraStudioController controller;
@@ -34,6 +35,7 @@ class StudioProductionScreen extends StatefulWidget {
   final VoidCallback? onOpenCharacterStudio;
   final VoidCallback? onOpenCameraStudio;
   final VoidCallback? onOpenTimelineEditor;
+  final VoidCallback? onOpenLightingStudio;
 
   @override
   State<StudioProductionScreen> createState() => _StudioProductionScreenState();
@@ -568,7 +570,7 @@ class _StudioProductionScreenState extends State<StudioProductionScreen> {
                           child: _StudioToolCard(
                             title: 'Lighting Studio',
                             desc: 'Sun, weather, atmosphere',
-                            onTap: openWorld,
+                            onTap: widget.onOpenLightingStudio ?? openWorld,
                             media: Image.asset(
                               'assets/concept/create/create_environment.jpg',
                               fit: BoxFit.cover,
