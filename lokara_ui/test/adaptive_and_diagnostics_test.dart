@@ -2972,7 +2972,7 @@ void main() {
         'A story becomes a world.',
       ]) {
         final f = find.text(label);
-        await tester.scrollUntilVisible(f, 220, scrollable: scroll);
+        await tester.scrollUntilVisible(f.first, 220, scrollable: scroll);
         expect(f, findsWidgets);
       }
 
@@ -3098,7 +3098,7 @@ void main() {
         'Export Center',
       ]) {
         final f = find.text(label);
-        await tester.scrollUntilVisible(f, 220, scrollable: scroll);
+        await tester.scrollUntilVisible(f.first, 220, scrollable: scroll);
         expect(f, findsWidgets);
       }
 
@@ -3228,7 +3228,7 @@ void main() {
         'Open Render Studio',
       ]) {
         final f = find.text(label);
-        await tester.scrollUntilVisible(f, 220, scrollable: scroll);
+        await tester.scrollUntilVisible(f.first, 220, scrollable: scroll);
         expect(f, findsWidgets);
       }
 
@@ -3311,7 +3311,7 @@ void main() {
         'Restore',
       ]) {
         final f = find.text(label);
-        await tester.scrollUntilVisible(f, 220, scrollable: scroll);
+        await tester.scrollUntilVisible(f.first, 220, scrollable: scroll);
         expect(f, findsWidgets);
       }
 
