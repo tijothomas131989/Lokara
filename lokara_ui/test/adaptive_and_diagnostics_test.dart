@@ -10,6 +10,7 @@ import 'package:lokara_ui/core/design_system/widgets/lokara_feedback.dart';
 import 'package:lokara_ui/features/create_studio/create_studio_screen.dart';
 import 'package:lokara_ui/features/diagnostics/diagnostics_screen.dart';
 import 'package:lokara_ui/features/home/home_screen.dart';
+import 'package:lokara_ui/features/library/library_screen.dart';
 import 'package:lokara_ui/features/projects/projects_screen.dart';
 import 'package:lokara_ui/features/settings/settings_screen.dart';
 import 'package:lokara_ui/features/studio_hub/studio_hub_screens.dart';
@@ -3240,6 +3241,99 @@ void main() {
       await tester.tap(find.text('Approve & Build Plan'));
       await tester.pumpAndSettle();
       expect(find.text('Plan Approved & Built'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Concept Library page renders Library.dc.html sections, preview/trash/restore, and all 20 themes',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+
+      for (final family in LokaraThemeFamily.values) {
+        for (final mode in LokaraThemeMode.values) {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: LokaraThemeFactory.buildThemeData(
+                family: family,
+                mode: mode,
+              ),
+              home: Scaffold(
+                body: LokaraLibraryHubScreen(
+                  controller: ctrl,
+                  onOpenWorldEditor: () {},
+                  onOpenProjects: () {},
+                  onOpenStudio: () {},
+                  onOpenSettings: () {},
+                  onOpenDiagnostics: () {},
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(find.text('Library'), findsOneWidget);
+        }
+      }
+
+      final scroll = find.byType(Scrollable).first;
+      for (final label in const [
+        'Assets, models, materials and more',
+        'All',
+        'Reusable',
+        'Project',
+        'Deleted',
+        'Categories',
+        'My Assets',
+        '3D Models',
+        'Materials',
+        'Textures',
+        'Characters',
+        'Environments',
+        'Vegetation',
+        'Audio',
+        'Images',
+        'Videos',
+        'Imported',
+        'Downloaded',
+        'Favourites',
+        'Sky Citadel',
+        'Oak Village',
+        'Hooded Hero',
+        'Asset Preview',
+        'Sky Citadel Island',
+        'Add to Project',
+        'Storage and Trash',
+        'Recently Deleted',
+        'Restore',
+      ]) {
+        final f = find.text(label);
+        await tester.scrollUntilVisible(f, 220, scrollable: scroll);
+        expect(f, findsWidgets);
+      }
+
+      // Select Oak Village -> updates Asset Preview card
+      await tester.ensureVisible(find.text('Oak Village'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Oak Village'));
+      await tester.pumpAndSettle();
+      expect(find.text('Oak Village Settlement'), findsOneWidget);
+
+      // Trash and restore
+      await tester.ensureVisible(find.byTooltip('Move to trash'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Move to trash'));
+      await tester.pumpAndSettle();
+      expect(find.text('6 items · kept for 30 days'), findsOneWidget);
+
+      await tester.ensureVisible(find.text('Restore'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Restore'));
+      await tester.pumpAndSettle();
+      expect(find.text('5 items · kept for 30 days'), findsOneWidget);
     },
   );
 }
