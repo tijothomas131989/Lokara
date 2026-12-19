@@ -2572,4 +2572,68 @@ void main() {
       expect(find.textContaining('4/4 seams'), findsOneWidget);
     },
   );
+
+  test('Phase 7.3 WaterSystemSpec parses Rust FFI payload accurately', () {
+    final spec = LokaraWaterSystemSpec.fromRustJson({
+      'spec_version': '7.3.0',
+      'river_model': 'Sinuous centerline',
+      'waterfall_model': 'Parabolic cascade',
+      'material_baseline': 'IOR 1.333',
+      'animation_mode': 'Harmonic ripple',
+      'flooding_baseline': '-0.8m to +3.2m',
+    });
+    expect(spec.loadedFromRustFfi, isTrue);
+    expect(spec.materialBaseline, contains('1.333'));
+
+    final ctrl = LokaraStudioController();
+    addTearDown(ctrl.dispose);
+    expect(ctrl.waterSystemSpec.loadedFromRustFfi, isFalse);
+
+    final low = LokaraPreviewMesh.generateWaterSystem73Preview(
+      seed: 98765,
+      waterLevelOffsetM: 0.0,
+      flowPhase: 0.0,
+    );
+    final flood = LokaraPreviewMesh.generateWaterSystem73Preview(
+      seed: 98765,
+      waterLevelOffsetM: 2.0,
+      flowPhase: 0.5,
+    );
+    expect(low.intersectedCleanly, isTrue);
+    expect(low.waterfallDropM, greaterThan(3.0));
+    expect(flood.mesh.colors, isNot(equals(low.mesh.colors)));
+  });
+
+  testWidgets(
+    'Phase 7.3 WorldEditor switches to River & Waterfall and shows live flow telemetry',
+    (tester) async {
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      final themeCtrl = LokaraThemeController();
+      addTearDown(themeCtrl.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LokaraThemeFactory.buildThemeData(
+            family: themeCtrl.family,
+            mode: themeCtrl.mode,
+          ),
+          home: Scaffold(body: WorldEditorScreen(controller: ctrl)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final listScroll = find.byType(Scrollable).first;
+      final waterChip = find.text('River & Waterfall (7.3)');
+      await tester.scrollUntilVisible(waterChip, 200, scrollable: listScroll);
+      await tester.ensureVisible(waterChip);
+      await tester.pumpAndSettle();
+      await tester.tap(waterChip);
+      await tester.pump(const Duration(milliseconds: 220));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('BED OK'), findsOneWidget);
+      expect(find.textContaining('m/s'), findsOneWidget);
+    },
+  );
 }

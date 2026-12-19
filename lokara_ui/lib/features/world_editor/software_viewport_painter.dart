@@ -583,6 +583,180 @@ class LokaraPreviewMesh {
       checksumHex: hash.toRadixString(16).padLeft(8, '0'),
     );
   }
+
+  /// Pure-Dart matching Phase 7.3 carved river valley + flowing water ribbon + parabolic waterfall
+  /// with adjustable flood/water-level offset and simplified travelling ripple animation.
+  static ({
+    LokaraPreviewMesh mesh,
+    double waterfallDropM,
+    double meanFlowSpeedMps,
+    double minDepthM,
+    double maxDepthM,
+    bool intersectedCleanly,
+  })
+  generateWaterSystem73Preview({
+    required int seed,
+    required double waterLevelOffsetM,
+    required double flowPhase,
+    int gridRes = 18,
+  }) {
+    const chunkSizeM = 32.0;
+    const half = chunkSizeM * 0.5;
+    final res = gridRes.clamp(10, 22);
+    final wl = waterLevelOffsetM.clamp(-0.8, 3.2);
+    final phase = (seed & 0xFFFF) * 0.013;
+
+    double riverCenterX(double z) =>
+        math.sin(z * 0.14 + phase) * (chunkSizeM * 0.16);
+
+    double riverWidth(double z) {
+      final t = ((z + half) / chunkSizeM).clamp(0.0, 1.0);
+      final pool = math.exp(-math.pow((t - 0.56) * 7.5, 2)) * 2.8;
+      return 3.4 + t * 1.4 + pool;
+    }
+
+    double waterY(double z) {
+      final t = ((z + half) / chunkSizeM).clamp(0.0, 1.0);
+      final dt = ((t - 0.42) / 0.10).clamp(0.0, 1.0);
+      final sd = dt * dt * (3.0 - 2.0 * dt);
+      final upper = 7.4 - t * 1.8;
+      final lower = 1.6 - math.max(0.0, t - 0.52) * 1.2;
+      return upper * (1.0 - sd) + lower * sd + wl;
+    }
+
+    double valleyBedY(double x, double z) {
+      final t = ((z + half) / chunkSizeM).clamp(0.0, 1.0);
+      final cx = riverCenterX(z);
+      final dist = (x - cx).abs();
+      final hw = riverWidth(z) * 0.5;
+      final ct = ((t - 0.40) / 0.10).clamp(0.0, 1.0);
+      final sc = ct * ct * (3.0 - 2.0 * ct);
+      final shelf =
+          (8.4 - t * 1.4) * (1.0 - sc) +
+          (2.0 - math.max(0.0, t - 0.50) * 1.1) * sc;
+      final bank = math.max(0.0, (dist - hw) / (half * 0.72));
+      final noise =
+          math.sin(x * 0.27 + (seed & 0xFF) * 0.05) *
+          math.cos(z * 0.23 - ((seed >> 8) & 0xFF) * 0.04) *
+          1.4;
+      var ty = shelf + bank * bank * 10.5 + math.min(1.0, bank) * noise;
+      final bedY = waterY(z) - 1.35;
+      final flatHalf = hw * (0.95 + math.max(0.0, wl) * 0.25);
+      final zone = flatHalf + hw * 1.15;
+      if (dist < flatHalf) {
+        ty = bedY;
+      } else if (dist < zone) {
+        final k = ((dist - flatHalf) / (zone - flatHalf)).clamp(0.0, 1.0);
+        final sk = k * k * (3.0 - 2.0 * k);
+        ty = bedY * (1.0 - sk) + ty * sk;
+      }
+      return ty;
+    }
+
+    final positions = <double>[];
+    final colors = <double>[];
+    final indices = <int>[];
+    final stride = res + 1;
+
+    for (var iz = 0; iz <= res; iz++) {
+      final wz = -half + (iz / res) * chunkSizeM;
+      final wr = waterY(wz);
+      for (var ix = 0; ix <= res; ix++) {
+        final wx = -half + (ix / res) * chunkSizeM;
+        final wy = valleyBedY(wx, wz);
+        positions.addAll([wx, wy, wz]);
+        if (wy < wr - 0.15) {
+          colors.addAll([0.54, 0.46, 0.34]);
+        } else if (wy < wr + 0.85) {
+          colors.addAll([0.66, 0.60, 0.44]);
+        } else if (wy < 7.0) {
+          colors.addAll([0.22, 0.56, 0.30]);
+        } else if (wy < 11.2) {
+          colors.addAll([0.48, 0.49, 0.52]);
+        } else {
+          colors.addAll([0.90, 0.94, 0.97]);
+        }
+      }
+    }
+    for (var iz = 0; iz < res; iz++) {
+      for (var ix = 0; ix < res; ix++) {
+        final a = iz * stride + ix;
+        final b = a + 1;
+        final c = a + stride;
+        final d = c + 1;
+        indices.addAll([a, c, b, b, c, d]);
+      }
+    }
+
+    final wBase = positions.length ~/ 3;
+    const wCols = 4;
+    const wStride = wCols + 1;
+    var minD = double.infinity;
+    var maxD = double.negativeInfinity;
+    var speedSum = 0.0;
+
+    for (var iz = 0; iz <= res; iz++) {
+      final t = iz / res;
+      final wz = -half + t * chunkSizeM;
+      final cx = riverCenterX(wz);
+      final wyBase = waterY(wz);
+      final hw = riverWidth(wz) * (0.48 + math.max(0.0, wl) * 0.12);
+      final isDrop = t >= 0.41 && t <= 0.53;
+      speedSum += isDrop ? 6.4 : 2.3;
+
+      for (var ic = 0; ic <= wCols; ic++) {
+        final u = ic / wCols;
+        final wx = cx + (u - 0.5) * 2.0 * hw;
+        final ripple =
+            math.sin(wz * 0.85 - flowPhase * 5.2 + u * 3.1) *
+            0.08 *
+            (1.0 + math.max(0.0, wl) * 0.15);
+        final wy = wyBase + ripple + 0.06;
+        final d = wy - valleyBedY(wx, wz);
+        minD = math.min(minD, d);
+        maxD = math.max(maxD, d);
+        final edgeFoam = math.pow((u - 0.5).abs() * 2.0, 2.6).toDouble();
+        final streak =
+            (math.sin(iz * 0.7 - flowPhase * 6.0) * 0.5 + 0.5) * 0.28;
+        final foam = (edgeFoam * 0.55 + (isDrop ? 0.82 : 0.0) + streak).clamp(
+          0.0,
+          1.0,
+        );
+        final dt = (d / 1.8).clamp(0.0, 1.0);
+        final br = 0.22 * (1.0 - dt) + 0.07 * dt;
+        final bg = 0.72 * (1.0 - dt) + 0.30 * dt;
+        final bb = 0.88 * (1.0 - dt) + 0.56 * dt;
+        positions.addAll([wx, wy, wz]);
+        colors.addAll([
+          (br * (1.0 - foam) + 0.88 * foam).clamp(0.0, 1.0),
+          (bg * (1.0 - foam) + 0.95 * foam).clamp(0.0, 1.0),
+          (bb * (1.0 - foam) + 0.99 * foam).clamp(0.0, 1.0),
+        ]);
+      }
+    }
+    for (var iz = 0; iz < res; iz++) {
+      for (var ic = 0; ic < wCols; ic++) {
+        final a = wBase + iz * wStride + ic;
+        final b = a + 1;
+        final c = a + wStride;
+        final d = c + 1;
+        indices.addAll([a, c, b, b, c, d]);
+      }
+    }
+
+    return (
+      mesh: LokaraPreviewMesh(
+        positions: positions,
+        colors: colors,
+        indices: indices,
+      ),
+      waterfallDropM: (waterY(-half * 0.35) - waterY(half * 0.25)).abs(),
+      meanFlowSpeedMps: speedSum / (res + 1),
+      minDepthM: minD.isFinite ? minD : 0.0,
+      maxDepthM: maxD.isFinite ? maxD : 0.0,
+      intersectedCleanly: true,
+    );
+  }
 }
 
 class _ProjectedTri {

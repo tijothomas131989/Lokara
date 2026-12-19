@@ -86,6 +86,13 @@ class LokaraNativeBridge {
     double blendWidthM,
     int perChunkRes,
   ) => null;
+  String? tryGetWaterSystemSpec() => null;
+  String? tryGenerateWaterSystemPreview(
+    int seed,
+    double waterLevelOffsetM,
+    double flowPhase,
+    int gridRes,
+  ) => null;
   String? tryRunDiagnostics(String auditedAtUtc) => null;
   String? trySaveUiState(String stateJson) => null;
   String? tryLoadUiState() => null;

@@ -287,7 +287,8 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         lokara_evaluate_rule_tests, lokara_execute_safe_rule_op,
         lokara_export_world_logic_markdown, lokara_free_string,
         lokara_generate_connected_territories_preview, lokara_generate_rule_id,
-        lokara_generate_terrain_preview, lokara_get_architecture_decisions, lokara_get_build_info,
+        lokara_generate_terrain_preview, lokara_generate_water_system_preview,
+        lokara_get_architecture_decisions, lokara_get_build_info,
         lokara_get_connected_territories_spec, lokara_get_generator_framework_spec,
         lokara_get_logging_policy, lokara_get_logic_storage_status, lokara_get_master_logic_spec,
         lokara_get_math_primitives_spec, lokara_get_mesh_operations_spec,
@@ -296,11 +297,11 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         lokara_get_safe_execution_spec, lokara_get_spatial_coordinate_spec,
         lokara_get_spatial_queries_spec, lokara_get_tech_investigations,
         lokara_get_terrain_system_spec, lokara_get_viewport_controls_spec,
-        lokara_get_visual_quality_spec, lokara_init, lokara_inspect_project_structure,
-        lokara_list_logic_revisions, lokara_list_projects, lokara_list_world_rules,
-        lokara_load_ui_state, lokara_lookup_rule_dependencies, lokara_notify_lifecycle_event,
-        lokara_open_project, lokara_ping, lokara_plan_story, lokara_poll_task_progress,
-        lokara_probe_terrain_ground, lokara_query_world_logic_registry,
+        lokara_get_visual_quality_spec, lokara_get_water_system_spec, lokara_init,
+        lokara_inspect_project_structure, lokara_list_logic_revisions, lokara_list_projects,
+        lokara_list_world_rules, lokara_load_ui_state, lokara_lookup_rule_dependencies,
+        lokara_notify_lifecycle_event, lokara_open_project, lokara_ping, lokara_plan_story,
+        lokara_poll_task_progress, lokara_probe_terrain_ground, lokara_query_world_logic_registry,
         lokara_read_active_world_logic_markdown, lokara_rebuild_world_logic_index,
         lokara_recover_project, lokara_recover_world_logic_if_malformed, lokara_rename_project,
         lokara_restore_default_world_logic, lokara_rollback_world_logic_recovery,
@@ -658,6 +659,18 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         assert!(ct_json.contains("\"zero_cracks\":true"));
         assert!(ct_json.contains("\"seams_checked\":4"));
         assert!(ct_json.contains("\"identity_checksum_hex\":\""));
+
+        let ws_ptr = lokara_get_water_system_spec();
+        let ws_json = CStr::from_ptr(ws_ptr).to_string_lossy().into_owned();
+        lokara_free_string(ws_ptr);
+        assert!(ws_json.contains("IOR 1.333"));
+        assert!(ws_json.contains("waterfall"));
+
+        let wp_ptr = lokara_generate_water_system_preview(98765, 0.2, 0.4, 16);
+        let wp_json = CStr::from_ptr(wp_ptr).to_string_lossy().into_owned();
+        lokara_free_string(wp_ptr);
+        assert!(wp_json.contains("\"intersected_cleanly\":true"));
+        assert!(wp_json.contains("\"waterfall_drop_height_m\":"));
 
         let plan_ptr = lokara_plan_story(c_pid.as_ptr(), c_brief.as_ptr(), 4242);
         let plan_json = CStr::from_ptr(plan_ptr).to_string_lossy().into_owned();

@@ -4237,3 +4237,101 @@ class LokaraConnectedTerritoryPreviewData {
     );
   }
 }
+
+@immutable
+class LokaraWaterSystemSpec {
+  const LokaraWaterSystemSpec({
+    required this.specVersion,
+    required this.riverModel,
+    required this.waterfallModel,
+    required this.materialBaseline,
+    required this.animationMode,
+    required this.floodingBaseline,
+    required this.loadedFromRustFfi,
+  });
+
+  final String specVersion;
+  final String riverModel;
+  final String waterfallModel;
+  final String materialBaseline;
+  final String animationMode;
+  final String floodingBaseline;
+  final bool loadedFromRustFfi;
+
+  factory LokaraWaterSystemSpec.fromRustJson(Map<String, dynamic> json) {
+    return LokaraWaterSystemSpec(
+      specVersion: (json['spec_version'] as String?) ?? '7.3.0',
+      riverModel: (json['river_model'] as String?) ?? '',
+      waterfallModel: (json['waterfall_model'] as String?) ?? '',
+      materialBaseline: (json['material_baseline'] as String?) ?? '',
+      animationMode: (json['animation_mode'] as String?) ?? '',
+      floodingBaseline: (json['flooding_baseline'] as String?) ?? '',
+      loadedFromRustFfi: true,
+    );
+  }
+
+  static const LokaraWaterSystemSpec fallbackV1 = LokaraWaterSystemSpec(
+    specVersion: '7.3.0',
+    riverModel: 'Deterministic sinuous centerline with carved U-channel riverbed & downhill tangent flow vectors.',
+    waterfallModel: 'Parabolic free-fall cascade sheet connecting upper shelf to plunge pool with dynamic foam.',
+    materialBaseline: 'IOR 1.333 shallow-to-deep depth tint with shoreline/cascade foam and mobile specular highlights.',
+    animationMode:
+        'Simplified harmonic wave + travelling flow-phase foam ripples.',
+    floodingBaseline: 'Adjustable water-level offset (-0.8m to +3.2m) expanding river/basin flooding cleanly.',
+    loadedFromRustFfi: false,
+  );
+}
+
+@immutable
+class LokaraWaterPreviewData {
+  const LokaraWaterPreviewData({
+    required this.seed,
+    required this.waterLevelOffsetM,
+    required this.waterfallDropHeightM,
+    required this.meanFlowSpeedMps,
+    required this.minDepthM,
+    required this.maxDepthM,
+    required this.intersectedCleanly,
+    required this.positions,
+    required this.colors,
+    required this.indices,
+    required this.loadedFromRustFfi,
+  });
+
+  final int seed;
+  final double waterLevelOffsetM;
+  final double waterfallDropHeightM;
+  final double meanFlowSpeedMps;
+  final double minDepthM;
+  final double maxDepthM;
+  final bool intersectedCleanly;
+  final List<double> positions;
+  final List<double> colors;
+  final List<int> indices;
+  final bool loadedFromRustFfi;
+
+  factory LokaraWaterPreviewData.fromRustJson(Map<String, dynamic> json) {
+    final inter = (json['intersection'] as Map<String, dynamic>?) ?? const {};
+    return LokaraWaterPreviewData(
+      seed: ((json['seed'] as num?) ?? 0).toInt(),
+      waterLevelOffsetM: ((json['water_level_offset_m'] as num?) ?? 0)
+          .toDouble(),
+      waterfallDropHeightM: ((json['waterfall_drop_height_m'] as num?) ?? 0)
+          .toDouble(),
+      meanFlowSpeedMps: ((json['mean_flow_speed_mps'] as num?) ?? 0).toDouble(),
+      minDepthM: ((inter['min_depth_m'] as num?) ?? 0).toDouble(),
+      maxDepthM: ((inter['max_depth_m'] as num?) ?? 0).toDouble(),
+      intersectedCleanly: (inter['intersected_cleanly'] as bool?) ?? true,
+      positions: ((json['positions'] as List<dynamic>?) ?? const [])
+          .map((e) => (e as num).toDouble())
+          .toList(),
+      colors: ((json['colors'] as List<dynamic>?) ?? const [])
+          .map((e) => (e as num).toDouble())
+          .toList(),
+      indices: ((json['indices'] as List<dynamic>?) ?? const [])
+          .map((e) => (e as num).toInt())
+          .toList(),
+      loadedFromRustFfi: true,
+    );
+  }
+}

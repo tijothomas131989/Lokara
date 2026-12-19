@@ -58,6 +58,19 @@ typedef _LokaraConnectedTerritoriesDart = ffi.Pointer<ffi.Char> Function(
   int,
 );
 
+typedef _LokaraWaterPreviewNative = ffi.Pointer<ffi.Char> Function(
+  ffi.Uint64,
+  ffi.Float,
+  ffi.Float,
+  ffi.Uint32,
+);
+typedef _LokaraWaterPreviewDart = ffi.Pointer<ffi.Char> Function(
+  int,
+  double,
+  double,
+  int,
+);
+
 typedef _LokaraOneStrNative = ffi.Pointer<ffi.Char> Function(
   ffi.Pointer<ffi.Char>,
 );
@@ -392,6 +405,14 @@ class LokaraNativeBridge {
             _LokaraConnectedTerritoriesNative,
             _LokaraConnectedTerritoriesDart
           >('lokara_generate_connected_territories_preview');
+      _getWaterSpec = _lib!
+          .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+            'lokara_get_water_system_spec',
+          );
+      _genWaterPreview = _lib!
+          .lookupFunction<_LokaraWaterPreviewNative, _LokaraWaterPreviewDart>(
+            'lokara_generate_water_system_preview',
+          );
       _diag = _lib!.lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
         'lokara_run_diagnostics',
       );
@@ -518,6 +539,8 @@ class LokaraNativeBridge {
   _LokaraTerrainProbeDart? _probeTerrainGround;
   _LokaraNoArgDart? _getConnectedTerritoriesSpec;
   _LokaraConnectedTerritoriesDart? _genConnectedTerritories;
+  _LokaraNoArgDart? _getWaterSpec;
+  _LokaraWaterPreviewDart? _genWaterPreview;
   _LokaraOneStrDart? _diag;
   _LokaraOneStrDart? _saveUiState;
   _LokaraNoArgDart? _loadUiState;
@@ -1006,6 +1029,23 @@ class LokaraNativeBridge {
     final fn = _genConnectedTerritories;
     if (fn == null) return null;
     return _consumeUtf8(fn(seed, blendWidthM, perChunkRes));
+  }
+
+  String? tryGetWaterSystemSpec() {
+    final fn = _getWaterSpec;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryGenerateWaterSystemPreview(
+    int seed,
+    double waterLevelOffsetM,
+    double flowPhase,
+    int gridRes,
+  ) {
+    final fn = _genWaterPreview;
+    if (fn == null) return null;
+    return _consumeUtf8(fn(seed, waterLevelOffsetM, flowPhase, gridRes));
   }
 
   String? tryRunDiagnostics(String auditedAtUtc) {

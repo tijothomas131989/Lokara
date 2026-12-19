@@ -150,6 +150,17 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
   String _territoryChecksumHex = 'pending';
   String _territoryPatchId = '';
 
+  // Phase 7.3 Water, River & Waterfall state
+  bool _waterMode = false;
+  double _waterLevelOffsetM = 0.0;
+  double _waterFlowPhase = 0.0;
+  bool _waterAnimateFlow = false;
+  double _waterfallDropM = 5.4;
+  double _meanFlowSpeedMps = 2.6;
+  double _waterMaxDepthM = 1.4;
+  bool _waterIntersectOk = true;
+  Timer? _waterAnimTimer;
+
   int? _textureId;
   int? _uploadedSeed;
   int _seedOffset = 0;
@@ -211,6 +222,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
   @override
   void dispose() {
     _telemetryTimer?.cancel();
+    _waterAnimTimer?.cancel();
     _swFrameMs.dispose();
     if (_textureId != null) {
       LokaraPlatformChannels.disposeFilamentSurface();
@@ -272,7 +284,36 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       await Future<void>.delayed(const Duration(milliseconds: 120));
     }
     late final LokaraPreviewMesh mesh;
-    if (_multiTerritoryMode) {
+    if (_waterMode) {
+      final rustWater = widget.controller.tryGenerateWaterSystemPreview(
+        seed: seed,
+        waterLevelOffsetM: _waterLevelOffsetM,
+        flowPhase: _waterFlowPhase,
+      );
+      if (rustWater != null) {
+        mesh = LokaraPreviewMesh(
+          positions: rustWater.positions,
+          colors: rustWater.colors,
+          indices: rustWater.indices,
+        );
+        _waterfallDropM = rustWater.waterfallDropHeightM;
+        _meanFlowSpeedMps = rustWater.meanFlowSpeedMps;
+        _waterMaxDepthM = rustWater.maxDepthM;
+        _waterIntersectOk = rustWater.intersectedCleanly;
+      } else {
+        final fb = LokaraPreviewMesh.generateWaterSystem73Preview(
+          seed: seed,
+          waterLevelOffsetM: _waterLevelOffsetM,
+          flowPhase: _waterFlowPhase,
+        );
+        mesh = fb.mesh;
+        _waterfallDropM = fb.waterfallDropM;
+        _meanFlowSpeedMps = fb.meanFlowSpeedMps;
+        _waterMaxDepthM = fb.maxDepthM;
+        _waterIntersectOk = fb.intersectedCleanly;
+      }
+      _terrainDominantLayer = 'River & Waterfall';
+    } else if (_multiTerritoryMode) {
       final rustPatch = widget.controller
           .tryGenerateConnectedTerritoriesPreview(
             seed: seed,
@@ -437,6 +478,25 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       _groundProbeSummary =
           '(0.0, 0.0) -> Y=${fallback.centerHeightY.toStringAsFixed(1)}m • Slope ${fallback.centerSlopeDeg.toStringAsFixed(1)}° • ${fallback.dominantLayer} • $w';
     });
+  }
+
+  void _toggleWaterFlowAnimation(bool enabled) {
+    _waterAnimTimer?.cancel();
+    setState(() {
+      _waterAnimateFlow = enabled;
+      if (enabled) {
+        _waterMode = true;
+        _multiTerritoryMode = false;
+      }
+    });
+    if (enabled) {
+      _waterAnimTimer = Timer.periodic(const Duration(milliseconds: 140), (_) {
+        if (!mounted || !_waterMode || !_waterAnimateFlow) return;
+        _waterFlowPhase = (_waterFlowPhase + 0.14) % 100.0;
+        _syncMeshForSeed(_effectiveSeed, forceUpload: true);
+      });
+    }
+    _syncMeshForSeed(_effectiveSeed, forceUpload: true);
   }
 
   void _pushQualityToNative() {
@@ -1278,7 +1338,10 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                   selectedColor: c.chipSelected,
                   backgroundColor: c.chipBackground,
                   onSelected: (_) {
+                    _waterAnimTimer?.cancel();
                     setState(() {
+                      _waterMode = false;
+                      _waterAnimateFlow = false;
                       _terrainProfile = slug;
                       if (slug == 'terraced_canyons') {
                         _cliffSteps = 5;
@@ -1375,7 +1438,12 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                 selectedColor: c.chipSelected,
                 backgroundColor: c.chipBackground,
                 onSelected: (_) {
-                  setState(() => _multiTerritoryMode = false);
+                  _waterAnimTimer?.cancel();
+                  setState(() {
+                    _waterMode = false;
+                    _waterAnimateFlow = false;
+                    _multiTerritoryMode = false;
+                  });
                   _syncMeshForSeed(_effectiveSeed, forceUpload: true);
                 },
               ),
@@ -1385,7 +1453,10 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                 selectedColor: c.chipSelected,
                 backgroundColor: c.chipBackground,
                 onSelected: (_) {
+                  _waterAnimTimer?.cancel();
                   setState(() {
+                    _waterMode = false;
+                    _waterAnimateFlow = false;
                     _multiTerritoryMode = true;
                     _showChunkSeam = true;
                   });
@@ -1446,6 +1517,83 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
             _multiTerritoryMode
                 ? '$_territorySeamsChecked/4 seams • max Δ ${_territoryCrackErrM.toStringAsFixed(3)}m • ${_territoryCrackErrM < 1e-4 ? "CRACK-FREE" : "CHECK"} • ID $_territoryPatchId (#$_territoryChecksumHex)'
                 : 'Switch to 2×2 Territories (7.2) to inspect multi-biome blending & zero-crack stitching',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.labelSmall
+                ?.copyWith(color: c.accentLight),
+          ),
+        ],
+      ),
+    );
+
+    final waterSystemPane = LokaraCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const LokaraSectionHeader(
+            title: 'River, Waterfall & Flow Animation (7.3)',
+            subtitle: 'Carved riverbed, IOR 1.333 river ribbon, parabolic waterfall cascade, flow ripples & flood-level offset',
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              ChoiceChip(
+                label: const Text('River & Waterfall (7.3)'),
+                selected: _waterMode,
+                selectedColor: c.chipSelected,
+                backgroundColor: c.chipBackground,
+                onSelected: (_) {
+                  setState(() {
+                    _waterMode = true;
+                    _multiTerritoryMode = false;
+                  });
+                  _syncMeshForSeed(_effectiveSeed, forceUpload: true);
+                },
+              ),
+              FilterChip(
+                label: const Text('Animate Flow'),
+                selected: _waterAnimateFlow,
+                selectedColor: c.chipSelected,
+                onSelected: _toggleWaterFlowAnimation,
+              ),
+              ActionChip(
+                label: const Text('Back to Terrain'),
+                onPressed: () {
+                  _waterAnimTimer?.cancel();
+                  setState(() {
+                    _waterMode = false;
+                    _waterAnimateFlow = false;
+                  });
+                  _syncMeshForSeed(_effectiveSeed, forceUpload: true);
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Water Level / Flood Offset: ${_waterLevelOffsetM >= 0 ? "+" : ""}${_waterLevelOffsetM.toStringAsFixed(1)}m',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: c.textSecondary),
+          ),
+          Slider(
+            value: _waterLevelOffsetM,
+            min: -0.8,
+            max: 3.2,
+            divisions: 20,
+            onChanged: (v) => setState(() => _waterLevelOffsetM = v),
+            onChangeEnd: (_) {
+              setState(() {
+                _waterMode = true;
+                _multiTerritoryMode = false;
+              });
+              _syncMeshForSeed(_effectiveSeed, forceUpload: true);
+            },
+          ),
+          Text(
+            'Drop ${_waterfallDropM.toStringAsFixed(1)}m • Flow ${_meanFlowSpeedMps.toStringAsFixed(1)} m/s • Max Depth ${_waterMaxDepthM.toStringAsFixed(1)}m • ${_waterIntersectOk ? "BED OK" : "CHECK"}',
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.labelSmall
                 ?.copyWith(color: c.accentLight),
@@ -1606,6 +1754,8 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                   const SizedBox(height: 16),
                   connectedTerritoriesPane,
                   const SizedBox(height: 16),
+                  waterSystemPane,
+                  const SizedBox(height: 16),
                   visualQualityPane,
                   const SizedBox(height: 16),
                   lightingAndLifecyclePane,
@@ -1618,6 +1768,8 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                   terrainSystemPane,
                   const SizedBox(height: 16),
                   connectedTerritoriesPane,
+                  const SizedBox(height: 16),
+                  waterSystemPane,
                   const SizedBox(height: 16),
                   visualQualityPane,
                   const SizedBox(height: 16),

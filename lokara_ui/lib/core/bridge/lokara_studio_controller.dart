@@ -703,6 +703,49 @@ class LokaraStudioController extends ChangeNotifier {
     return null;
   }
 
+  /// Phase 7.3 returns the procedural water, river & waterfall contract.
+  LokaraWaterSystemSpec get waterSystemSpec {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryGetWaterSystemSpec(),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        return LokaraWaterSystemSpec.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+      }
+    }
+    return LokaraWaterSystemSpec.fallbackV1;
+  }
+
+  /// Phase 7.3 generates the carved river valley + flowing water ribbon + waterfall via Rust FFI.
+  LokaraWaterPreviewData? tryGenerateWaterSystemPreview({
+    required int seed,
+    required double waterLevelOffsetM,
+    required double flowPhase,
+    int gridRes = 18,
+  }) {
+    if (!_nativeConnected) return null;
+    final resp = _decodeBridgeResponse(
+      LokaraNativeBridge.instance.tryGenerateWaterSystemPreview(
+        seed,
+        waterLevelOffsetM,
+        flowPhase,
+        gridRes,
+      ),
+    );
+    if (resp != null &&
+        resp['ok'] == true &&
+        resp['data'] is Map<String, dynamic>) {
+      return LokaraWaterPreviewData.fromRustJson(
+        resp['data'] as Map<String, dynamic>,
+      );
+    }
+    return null;
+  }
+
   LokaraBuildInfo get buildInfo => _buildInfo;
   LokaraLogicMasterSpec get masterLogicSpec => _masterLogicSpec;
   LokaraLogicStorageStatus get logicStorageStatus => _logicStorageStatus;
