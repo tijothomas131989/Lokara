@@ -210,15 +210,18 @@ class _TimelineEditorScreenState extends State<TimelineEditorScreen> {
                                   ),
                                 ),
                                 const SizedBox(width: 8),
-                                LokaraBevelButton(
-                                  label: _playing ? 'Pause' : 'Play',
-                                  icon: _playing
-                                      ? Icons.pause_rounded
-                                      : Icons.play_arrow_rounded,
-                                  minHeight: 40,
-                                  borderRadius: 14,
-                                  onPressed: () =>
-                                      setState(() => _playing = !_playing),
+                                SizedBox(
+                                  width: 136,
+                                  child: LokaraBevelButton(
+                                    label: _playing ? 'Pause' : 'Play',
+                                    icon: _playing
+                                        ? Icons.pause_rounded
+                                        : Icons.play_arrow_rounded,
+                                    minHeight: 40,
+                                    borderRadius: 14,
+                                    onPressed: () =>
+                                        setState(() => _playing = !_playing),
+                                  ),
                                 ),
                                 const SizedBox(width: 8),
                                 IconButton(
