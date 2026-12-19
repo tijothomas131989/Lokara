@@ -17,6 +17,7 @@ class ProjectDetailScreen extends StatefulWidget {
     required this.onBack,
     required this.onOpenEditor,
     this.onOpenStudio,
+    this.onOpenAiDirector,
     this.onOpenWorldLogic,
     this.onOpenLibrary,
     this.coverAsset = 'assets/concept/project_detail/cover_great_flood.jpg',
@@ -27,6 +28,7 @@ class ProjectDetailScreen extends StatefulWidget {
   final VoidCallback onBack;
   final VoidCallback onOpenEditor;
   final VoidCallback? onOpenStudio;
+  final VoidCallback? onOpenAiDirector;
   final VoidCallback? onOpenWorldLogic;
   final VoidCallback? onOpenLibrary;
   final String coverAsset;
@@ -324,6 +326,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
     final assetCount = project.nodeCount > 0 ? project.nodeCount : 142;
 
     final openStudio = widget.onOpenStudio ?? widget.onOpenEditor;
+    final openAiDirector = widget.onOpenAiDirector ?? openStudio;
     final openLogic = widget.onOpenWorldLogic ?? widget.onOpenEditor;
     final openLibrary =
         widget.onOpenLibrary ?? () => _openStorageSheet(context, project);
@@ -496,7 +499,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
                                       borderRadius: BorderRadius.circular(15),
                                     ),
                                   ),
-                                  onPressed: openStudio,
+                                  onPressed: openAiDirector,
                                   icon: Icon(
                                     Icons.auto_awesome_rounded,
                                     size: 16,
@@ -532,7 +535,7 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
                           c.accentLight,
                           'AI Director',
                           'Plan v${project.revision}',
-                          openStudio,
+                          openAiDirector,
                         ),
                         (
                           Icons.public_rounded,

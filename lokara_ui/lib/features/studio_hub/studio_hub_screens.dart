@@ -19,6 +19,7 @@ class StudioProductionScreen extends StatefulWidget {
     this.onOpenWorldEditor,
     this.onOpenProjects,
     this.onOpenSettings,
+    this.onOpenAiDirector,
   });
 
   final LokaraStudioController controller;
@@ -26,6 +27,7 @@ class StudioProductionScreen extends StatefulWidget {
   final VoidCallback? onOpenWorldEditor;
   final VoidCallback? onOpenProjects;
   final VoidCallback? onOpenSettings;
+  final VoidCallback? onOpenAiDirector;
 
   @override
   State<StudioProductionScreen> createState() => _StudioProductionScreenState();
@@ -470,7 +472,9 @@ class _StudioProductionScreenState extends State<StudioProductionScreen> {
                           child: _StudioToolCard(
                             title: 'AI Director',
                             desc: 'Plan scenes from a story',
-                            onTap: () => _openAiDirectorSheet(context),
+                            onTap:
+                                widget.onOpenAiDirector ??
+                                () => _openAiDirectorSheet(context),
                             media: Stack(
                               fit: StackFit.expand,
                               children: [

@@ -14,6 +14,7 @@ import 'package:lokara_ui/features/library/library_screen.dart';
 import 'package:lokara_ui/features/projects/project_detail_screen.dart';
 import 'package:lokara_ui/features/projects/projects_screen.dart';
 import 'package:lokara_ui/features/settings/settings_screen.dart';
+import 'package:lokara_ui/features/studio_hub/ai_director_screen.dart';
 import 'package:lokara_ui/features/studio_hub/studio_hub_screens.dart';
 import 'package:lokara_ui/features/world_editor/software_viewport_painter.dart';
 import 'package:lokara_ui/features/world_editor/world_editor_screen.dart';
@@ -3646,6 +3647,106 @@ void main() {
       await tester.tap(rotateBtn);
       await tester.pump();
       expect(find.text('Scene Node · ROTATE'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Concept AIDirector page renders AIDirector.dc.html sections, plan actions, and all 20 themes',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final ctrl = LokaraStudioController();
+      final themeCtrl = LokaraThemeController();
+      addTearDown(ctrl.dispose);
+      addTearDown(themeCtrl.dispose);
+
+      var backCalls = 0;
+      var editorCalls = 0;
+
+      for (final family in LokaraThemeFamily.values) {
+        for (final mode in LokaraThemeMode.values) {
+          themeCtrl.setFamily(family);
+          themeCtrl.setMode(mode);
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: LokaraThemeFactory.buildThemeData(
+                family: themeCtrl.family,
+                mode: themeCtrl.mode,
+              ),
+              home: Scaffold(
+                body: ListenableBuilder(
+                  listenable: Listenable.merge([ctrl, themeCtrl]),
+                  builder: (context, _) => AIDirectorScreen(
+                    controller: ctrl,
+                    onBack: () => backCalls++,
+                    onOpenWorldEditor: () => editorCalls++,
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(find.text('AI Director'), findsOneWidget);
+        }
+      }
+
+      // Header back works at top of list
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pump();
+      expect(backCalls, 1);
+
+      for (final label in const [
+        'Turn your story into a production plan',
+        'Story and Brief',
+        'Add Reference',
+        'Generate Plan',
+        'Planning Stages',
+        'Characters',
+        'JSON Plan',
+        'Validation',
+        'Plan Review',
+        'Production Plan v4',
+        'Awaiting approval',
+        'Story Beats',
+        'Scenes',
+        'Locations',
+        'Camera Shots',
+        'Props',
+        'Review Details',
+        'Approve Plan',
+        'JSON Production Plan',
+        'Schema valid',
+        'Copy',
+        'Open Full Plan',
+        'Revise with Director',
+        'Darker storm',
+        'Drone shot',
+        'Shorter scene 9',
+      ]) {
+        expect(find.text(label), findsWidgets);
+      }
+
+      // Generate Plan -> bumps revision to v5 and marks JSON Plan Done
+      final genBtn = find.text('Generate Plan');
+      await tester.ensureVisible(genBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(genBtn);
+      await tester.pumpAndSettle();
+      expect(find.text('Production Plan v5'), findsOneWidget);
+
+      // Approve Plan -> toggles button to Open World and navigates cleanly
+      final approveBtn = find.text('Approve Plan');
+      await tester.ensureVisible(approveBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(approveBtn);
+      await tester.pumpAndSettle();
+      expect(find.text('Open World'), findsOneWidget);
+
+      await tester.tap(find.text('Open World'));
+      await tester.pump();
+      expect(editorCalls, 1);
     },
   );
 }
