@@ -214,7 +214,7 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
               selectedIndex: _selectedIndex,
               onSelectIndex: _selectTab,
               themeController: _themeController,
-              showCompactAppBar: _selectedIndex != 0,
+              showCompactAppBar: _selectedIndex != 0 && _selectedIndex != 1,
               topBarActions: [
                 if (_selectedIndex != 7)
                   IconButton(
@@ -250,6 +250,9 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
                   controller: _studioController,
                   onOpenEditor: () => _selectTab(5),
                   onOpenCreate: () => _selectTab(2),
+                  onOpenStudio: () => _selectTab(3),
+                  onOpenSettings: () => _selectTab(7),
+                  onOpenDiagnostics: _openDiagnostics,
                 ),
                 2 => CreateStudioScreen(
                   controller: _studioController,

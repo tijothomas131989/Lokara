@@ -3036,4 +3036,75 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    'Concept Projects page renders Projects.dc.html sections, filters, search, and all 20 themes',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+
+      for (final family in LokaraThemeFamily.values) {
+        for (final mode in LokaraThemeMode.values) {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: LokaraThemeFactory.buildThemeData(
+                family: family,
+                mode: mode,
+              ),
+              home: Scaffold(
+                body: ListenableBuilder(
+                  listenable: ctrl,
+                  builder: (context, _) => ProjectsHomeScreen(
+                    controller: ctrl,
+                    onOpenEditor: () {},
+                    onOpenCreate: () {},
+                    onOpenStudio: () {},
+                    onOpenSettings: () {},
+                    onOpenDiagnostics: () {},
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(find.text('Projects'), findsOneWidget);
+        }
+      }
+
+      // Check all concept sections exist on Projects page
+      final scroll = find.byType(Scrollable).first;
+      for (final label in const [
+        'Create, manage and continue your worlds',
+        'All',
+        'Recent',
+        'Favourites',
+        'Archived',
+        'Project Actions',
+        'New Project',
+        'Clone Project',
+        'Import Project',
+        'Backup & Sync',
+        'Project Tools',
+        'AI Director',
+        'World Editor',
+        'Timeline',
+        'Export Center',
+      ]) {
+        final f = find.text(label);
+        await tester.scrollUntilVisible(f, 220, scrollable: scroll);
+        expect(f, findsWidgets);
+      }
+
+      // Search toggle works
+      await tester.drag(scroll, const Offset(0, 2000));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Search projects'));
+      await tester.pumpAndSettle();
+      expect(find.text('Search projects...'), findsOneWidget);
+    },
+  );
 }
