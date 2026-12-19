@@ -2176,13 +2176,17 @@ void main() {
       expect(find.textContaining('3D Preview Rasterizer'), findsOneWidget);
 
       // Toggle wireframe & reseed cleanly
+      final listScroll = find.byType(Scrollable).first;
       final wireChip = find.text('Wireframe');
+      await tester.scrollUntilVisible(wireChip, 180, scrollable: listScroll);
       await tester.ensureVisible(wireChip);
       await tester.tap(wireChip);
       await tester.pumpAndSettle();
       final reseedChip = find.text('Reseed');
+      await tester.scrollUntilVisible(reseedChip, -180, scrollable: listScroll);
       await tester.ensureVisible(reseedChip);
       await tester.tap(reseedChip);
+      await tester.pump(const Duration(milliseconds: 200));
       await tester.pumpAndSettle();
       expect(find.textContaining('Seed 98766'), findsOneWidget);
 
@@ -2329,7 +2333,12 @@ void main() {
       await tester.tap(devHudChip);
       await tester.pumpAndSettle();
 
-      expect(find.textContaining('DEV PERF HUD'), findsOneWidget);
+      // Scroll viewport back to top to inspect the DEV PERF HUD overlay
+      final hudText = find.textContaining('DEV PERF HUD');
+      await tester.scrollUntilVisible(hudText, -180, scrollable: listScroll);
+      await tester.pumpAndSettle();
+
+      expect(hudText, findsOneWidget);
       expect(find.textContaining('View: normals'), findsOneWidget);
     },
   );
