@@ -1067,7 +1067,7 @@ class _RecentProjectsGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = LokaraColors.of(context);
-    final slots = 3;
+    const slots = 3;
     return Row(
       children: [
         for (var i = 0; i < slots; i++) ...[

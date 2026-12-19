@@ -688,7 +688,7 @@ class LokaraConceptHeroTopButtons extends StatelessWidget {
                         child: Container(
                           constraints: const BoxConstraints(
                             minWidth: 19,
-                            height: 19,
+                            minHeight: 19,
                           ),
                           padding: const EdgeInsets.symmetric(horizontal: 5),
                           decoration: BoxDecoration(
