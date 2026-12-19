@@ -6,9 +6,12 @@ import '../core/bridge/lokara_studio_controller.dart';
 import '../core/design_system/layout/adaptive_scaffold.dart';
 import '../core/design_system/theme/lokara_theme_engine.dart';
 import '../core/design_system/theme/lokara_theme_family.dart';
+import '../core/design_system/widgets/lokara_concept_primitives.dart';
 import '../core/l10n/lokara_strings.dart';
 import '../features/create_studio/create_studio_screen.dart';
 import '../features/diagnostics/diagnostics_screen.dart';
+import '../features/home/home_screen.dart';
+import '../features/library/library_screen.dart';
 import '../features/projects/projects_screen.dart';
 import '../features/settings/settings_screen.dart';
 import '../features/studio_hub/studio_hub_screens.dart';
@@ -83,7 +86,7 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
     final restoredTab = _studioController.restoredTabIndex;
     if (restoredTab != null && restoredTab != _selectedIndex && mounted) {
       setState(() {
-        _selectedIndex = restoredTab.clamp(0, 5);
+        _selectedIndex = restoredTab.clamp(0, 7);
       });
     }
   }
@@ -105,7 +108,7 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
   }
 
   void _selectTab(int nextIndex) {
-    final safeIndex = nextIndex.clamp(0, 5);
+    final safeIndex = nextIndex.clamp(0, 7);
     setState(() => _selectedIndex = safeIndex);
     _studioController.persistUiSession(
       selectedTabIndex: safeIndex,
@@ -115,6 +118,12 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
   }
 
   List<LokaraNavDestination> _buildDestinations(LokaraStrings s) => [
+    LokaraNavDestination(
+      id: 'home',
+      label: s.homeTab,
+      icon: Icons.home_outlined,
+      selectedIcon: Icons.home_rounded,
+    ),
     LokaraNavDestination(
       id: 'projects',
       label: s.projectsTab,
@@ -128,6 +137,18 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
       selectedIcon: Icons.auto_awesome_rounded,
     ),
     LokaraNavDestination(
+      id: 'studio',
+      label: s.studioTab,
+      icon: Icons.view_in_ar_outlined,
+      selectedIcon: Icons.view_in_ar_rounded,
+    ),
+    LokaraNavDestination(
+      id: 'library',
+      label: s.libraryTab,
+      icon: Icons.grid_view_outlined,
+      selectedIcon: Icons.grid_view_rounded,
+    ),
+    LokaraNavDestination(
       id: 'world',
       label: s.worldTab,
       icon: Icons.public_outlined,
@@ -138,12 +159,6 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
       label: s.logicTab,
       icon: Icons.rule_folder_outlined,
       selectedIcon: Icons.rule_folder_rounded,
-    ),
-    LokaraNavDestination(
-      id: 'studio',
-      label: s.produceTab,
-      icon: Icons.movie_outlined,
-      selectedIcon: Icons.movie_rounded,
     ),
     LokaraNavDestination(
       id: 'settings',
@@ -199,22 +214,59 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
               selectedIndex: _selectedIndex,
               onSelectIndex: _selectTab,
               themeController: _themeController,
+              showCompactAppBar: _selectedIndex != 0,
+              topBarActions: [
+                if (_selectedIndex != 7)
+                  IconButton(
+                    tooltip: s.settingsTab,
+                    icon: const Icon(Icons.tune_rounded),
+                    onPressed: () => _selectTab(7),
+                  ),
+              ],
+              compactBottomNav: LokaraFloatingPillNav(
+                activeTab: _selectedIndex <= 4 ? _selectedIndex : -1,
+                onSelectTab: _selectTab,
+                labels: [
+                  s.homeTab,
+                  s.projectsTab,
+                  s.createTab,
+                  s.studioTab,
+                  s.libraryTab,
+                ],
+              ),
               body: switch (_selectedIndex) {
-                0 => ProjectsHomeScreen(
+                0 => LokaraConceptHomeScreen(
                   controller: _studioController,
-                  onOpenEditor: () => _selectTab(2),
-                  onOpenCreate: () => _selectTab(1),
+                  onOpenProjects: () => _selectTab(1),
+                  onOpenCreate: () => _selectTab(2),
+                  onOpenWorldEditor: () => _selectTab(5),
+                  onOpenWorldLogic: () => _selectTab(6),
+                  onOpenStudio: () => _selectTab(3),
+                  onOpenLibrary: () => _selectTab(4),
+                  onOpenSettings: () => _selectTab(7),
+                  onOpenDiagnostics: _openDiagnostics,
                 ),
-                1 => CreateStudioScreen(
+                1 => ProjectsHomeScreen(
                   controller: _studioController,
-                  onCreated: () => _selectTab(2),
+                  onOpenEditor: () => _selectTab(5),
+                  onOpenCreate: () => _selectTab(2),
                 ),
-                2 => WorldEditorScreen(controller: _studioController),
-                3 => WorldLogicScreen(controller: _studioController),
-                4 => StudioProductionScreen(
+                2 => CreateStudioScreen(
+                  controller: _studioController,
+                  onCreated: () => _selectTab(5),
+                ),
+                3 => StudioProductionScreen(
                   controller: _studioController,
                   onOpenDiagnostics: _openDiagnostics,
                 ),
+                4 => LokaraLibraryHubScreen(
+                  controller: _studioController,
+                  onOpenWorldEditor: () => _selectTab(5),
+                  onOpenProjects: () => _selectTab(1),
+                  onOpenStudio: () => _selectTab(3),
+                ),
+                5 => WorldEditorScreen(controller: _studioController),
+                6 => WorldLogicScreen(controller: _studioController),
                 _ => SettingsScreen(
                   themeController: _themeController,
                   studioController: _studioController,

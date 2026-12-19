@@ -37,6 +37,8 @@ class LokaraAdaptiveScaffold extends StatelessWidget {
     this.primaryAction,
     this.topBarLeading,
     this.topBarActions = const [],
+    this.compactBottomNav,
+    this.showCompactAppBar = true,
   });
 
   final String title;
@@ -48,6 +50,8 @@ class LokaraAdaptiveScaffold extends StatelessWidget {
   final Widget? primaryAction;
   final Widget? topBarLeading;
   final List<Widget> topBarActions;
+  final Widget? compactBottomNav;
+  final bool showCompactAppBar;
 
   @override
   Widget build(BuildContext context) {
@@ -63,19 +67,24 @@ class LokaraAdaptiveScaffold extends StatelessWidget {
       return FocusTraversalGroup(
         policy: OrderedTraversalPolicy(),
         child: Scaffold(
-          appBar: LokaraTopBar(
-            title: title,
-            themeController: themeController,
-            leading: topBarLeading,
-            extraActions: topBarActions,
-          ),
+          extendBody: compactBottomNav != null,
+          appBar: showCompactAppBar
+              ? LokaraTopBar(
+                  title: title,
+                  themeController: themeController,
+                  leading: topBarLeading,
+                  extraActions: topBarActions,
+                )
+              : null,
           body: background,
           floatingActionButton: primaryAction,
-          bottomNavigationBar: _LokaraBottomNav(
-            destinations: destinations,
-            selectedIndex: selectedIndex,
-            onSelectIndex: onSelectIndex,
-          ),
+          bottomNavigationBar:
+              compactBottomNav ??
+              _LokaraBottomNav(
+                destinations: destinations,
+                selectedIndex: selectedIndex,
+                onSelectIndex: onSelectIndex,
+              ),
         ),
       );
     }

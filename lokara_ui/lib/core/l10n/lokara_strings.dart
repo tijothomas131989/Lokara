@@ -13,8 +13,11 @@ class LokaraStrings {
 
   bool get _isEs => localeCode == 'es';
 
+  String get homeTab => _isEs ? 'Inicio' : 'Home';
   String get projectsTab => _isEs ? 'Proyectos' : 'Projects';
   String get createTab => _isEs ? 'Crear' : 'Create';
+  String get studioTab => _isEs ? 'Estudio' : 'Studio';
+  String get libraryTab => _isEs ? 'Biblioteca' : 'Library';
   String get worldTab => _isEs ? 'Mundo 3D' : 'World 3D';
   String get logicTab => _isEs ? 'Lógica' : 'Logic';
   String get produceTab => _isEs ? 'Producir' : 'Produce';

@@ -5,8 +5,10 @@ import 'package:lokara_ui/app/lokara_app.dart';
 import 'package:lokara_ui/core/bridge/lokara_models.dart';
 import 'package:lokara_ui/core/bridge/lokara_studio_controller.dart';
 import 'package:lokara_ui/core/design_system/theme/lokara_theme_engine.dart';
+import 'package:lokara_ui/core/design_system/theme/lokara_theme_family.dart';
 import 'package:lokara_ui/core/design_system/widgets/lokara_feedback.dart';
 import 'package:lokara_ui/features/diagnostics/diagnostics_screen.dart';
+import 'package:lokara_ui/features/home/home_screen.dart';
 import 'package:lokara_ui/features/projects/projects_screen.dart';
 import 'package:lokara_ui/features/settings/settings_screen.dart';
 import 'package:lokara_ui/features/world_editor/software_viewport_painter.dart';
@@ -24,7 +26,9 @@ void main() {
 
       await tester.pumpWidget(const LokaraApp());
       await tester.pumpAndSettle();
-      expect(find.text('Mountain Valley Waterfall'), findsOneWidget);
+      expect(find.text('Mountain Valley Waterfall'), findsWidgets);
+      expect(find.text('LOKARA'), findsOneWidget);
+      expect(find.text('Quick Actions'), findsOneWidget);
 
       // Expanded tablet / desktop
       tester.view.physicalSize = const Size(1280, 800);
@@ -2922,6 +2926,107 @@ void main() {
       );
       expect(statusFinder, findsOneWidget);
       expect(find.textContaining('4 territories'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Concept Home page renders all Main.dc.html sections and wires actions',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      await tester.pumpWidget(const LokaraApp());
+      await tester.pumpAndSettle();
+
+      // Header & floating pill bottom bar
+      expect(find.text('LOKARA'), findsOneWidget);
+      expect(find.text('Create • Explore • Experience'), findsOneWidget);
+      expect(
+        find.text('Turn your ideas into stunning 3D worlds'),
+        findsOneWidget,
+      );
+      expect(find.text('Home'), findsOneWidget);
+      expect(find.text('Projects'), findsOneWidget);
+      expect(find.text('Create'), findsOneWidget);
+      expect(find.text('Studio'), findsOneWidget);
+      expect(find.text('Library'), findsOneWidget);
+
+      // Scroll through every concept section
+      final scroll = find.byType(Scrollable).first;
+      for (final label in const [
+        'Quick Actions',
+        'Continue Working',
+        'Recent Projects',
+        'Recently Generated Worlds',
+        'Recent Exports',
+        'System Status',
+        'LOKARA Health',
+        'Storage Usage',
+        'AI Model Status',
+        'Device Performance',
+        'Notifications and Alerts',
+        'A story becomes a world.',
+      ]) {
+        final f = find.text(label);
+        await tester.scrollUntilVisible(f, 220, scrollable: scroll);
+        expect(f, findsWidgets);
+      }
+
+      // Scroll back to top and tap Notifications bell
+      await tester.drag(scroll, const Offset(0, 2000));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Notifications'));
+      await tester.pumpAndSettle();
+      expect(find.text('Notifications & Alerts'), findsOneWidget);
+      await tester.tapAt(const Offset(20, 20));
+      await tester.pumpAndSettle();
+
+      // Tap gold-ringed Profile & Settings button -> opens SettingsScreen
+      await tester.tap(find.byTooltip('Profile and settings'));
+      await tester.pumpAndSettle();
+      expect(find.text('Language'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Concept Home page renders cleanly across all 20 app themes (10 families x Light/Dark)',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+
+      for (final family in LokaraThemeFamily.values) {
+        for (final mode in LokaraThemeMode.values) {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: LokaraThemeFactory.buildThemeData(
+                family: family,
+                mode: mode,
+              ),
+              home: Scaffold(
+                body: LokaraConceptHomeScreen(
+                  controller: ctrl,
+                  onOpenProjects: () {},
+                  onOpenCreate: () {},
+                  onOpenWorldEditor: () {},
+                  onOpenWorldLogic: () {},
+                  onOpenStudio: () {},
+                  onOpenLibrary: () {},
+                  onOpenSettings: () {},
+                  onOpenDiagnostics: () {},
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(find.text('LOKARA'), findsOneWidget);
+          expect(find.text('Quick Actions'), findsOneWidget);
+        }
+      }
     },
   );
 }
