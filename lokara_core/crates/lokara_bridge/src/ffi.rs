@@ -1338,6 +1338,21 @@ pub extern "C" fn lokara_get_generator_framework_spec() -> *mut c_char {
     }
 }
 
+/// Phase 5.4 runs batching, GPU instancing, LOD generation, cache budget & seed-reproducibility benchmark.
+#[no_mangle]
+pub extern "C" fn lokara_run_geometry_perf_benchmark(seed: u64) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        Ok::<_, String>(crate::BridgeResponse::success(
+            lokara_domain::geometry::run_geometry_performance_benchmark(seed, 4096),
+        ))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_run_geometry_perf_benchmark"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety

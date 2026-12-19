@@ -308,6 +308,9 @@ class LokaraNativeBridge {
           .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
             'lokara_get_generator_framework_spec',
           );
+      _runGeoPerfBench = _lib!.lookupFunction<_LokaraU64Native, _LokaraU64Dart>(
+        'lokara_run_geometry_perf_benchmark',
+      );
       _diag = _lib!.lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
         'lokara_run_diagnostics',
       );
@@ -424,6 +427,7 @@ class LokaraNativeBridge {
   _LokaraNoArgDart? _getMeshRepSpec;
   _LokaraNoArgDart? _getMeshOpsSpec;
   _LokaraNoArgDart? _getGenFrameworkSpec;
+  _LokaraU64Dart? _runGeoPerfBench;
   _LokaraOneStrDart? _diag;
   _LokaraOneStrDart? _saveUiState;
   _LokaraNoArgDart? _loadUiState;
@@ -821,6 +825,12 @@ class LokaraNativeBridge {
     final fn = _getGenFrameworkSpec;
     if (fn == null) return null;
     return _consumeUtf8(fn());
+  }
+
+  String? tryRunGeometryPerfBenchmark(int seed) {
+    final fn = _runGeoPerfBench;
+    if (fn == null) return null;
+    return _consumeUtf8(fn(seed));
   }
 
   String? tryRunDiagnostics(String auditedAtUtc) {

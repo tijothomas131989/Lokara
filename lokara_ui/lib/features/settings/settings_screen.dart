@@ -384,6 +384,8 @@ class SettingsScreen extends StatelessWidget {
                 );
               },
             ),
+            const SizedBox(height: 10),
+            _GeometryPerfCard(studioController: studioController),
           ],
         ),
       ),
@@ -895,6 +897,71 @@ class SettingsScreen extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _GeometryPerfCard extends StatefulWidget {
+  const _GeometryPerfCard({required this.studioController});
+
+  final LokaraStudioController studioController;
+
+  @override
+  State<_GeometryPerfCard> createState() => _GeometryPerfCardState();
+}
+
+class _GeometryPerfCardState extends State<_GeometryPerfCard> {
+  LokaraGeometryPerfReport? _report;
+
+  void _run() {
+    setState(() {
+      _report = widget.studioController.runGeometryPerfBenchmark();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = LokaraColors.of(context);
+    final report = _report;
+    return LokaraCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text(
+            'Phase 5.4 — Geometry Performance & Seed Check',
+            style: Theme.of(context).textTheme.titleSmall
+                ?.copyWith(color: c.heading, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Runs static batching, GPU instancing memory comparison, 3-level LOD generation, cache budget check, and deterministic seed reproduction.',
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: c.textSecondary),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: _run,
+            icon: const Icon(Icons.speed_outlined),
+            label: const Text('Run Phase 5.4 Geometry Benchmark'),
+          ),
+          if (report != null) ...[
+            const SizedBox(height: 10),
+            Text(
+              report.summary,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: report.reproducibleFromSeed ? c.success : c.error,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'Cache tier: ${report.cacheTierLabel} (${report.cacheMaxEntries} entries / ${report.cacheMaxBytes ~/ (1024 * 1024)} MiB) • LOD tris: ${report.lodTriangleCounts.join(" → ")}',
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: c.textSecondary),
+            ),
+          ],
+        ],
       ),
     );
   }

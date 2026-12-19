@@ -502,6 +502,23 @@ class LokaraStudioController extends ChangeNotifier {
     return LokaraGeneratorFrameworkSpec.fallbackV1;
   }
 
+  /// Phase 5.4 runs batching, GPU instancing, LOD chain, cache limit & seed-reproducibility benchmark.
+  LokaraGeometryPerfReport runGeometryPerfBenchmark({int seed = 98765}) {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryRunGeometryPerfBenchmark(seed),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        return LokaraGeometryPerfReport.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+      }
+    }
+    return LokaraGeometryPerfReport.fallback(seed);
+  }
+
   LokaraBuildInfo get buildInfo => _buildInfo;
   LokaraLogicMasterSpec get masterLogicSpec => _masterLogicSpec;
   LokaraLogicStorageStatus get logicStorageStatus => _logicStorageStatus;

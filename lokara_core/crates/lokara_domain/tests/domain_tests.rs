@@ -1732,3 +1732,59 @@ fn phase_5_3_generator_framework_validates_seeds_progress_cancel_budget_and_cach
     let spec = GeneratorFrameworkSpec::v1();
     assert_eq!(spec.builtin_generators.len(), 6);
 }
+
+#[test]
+fn phase_5_4_geometry_performance_batching_instancing_lods_and_seed_reproducibility() {
+    use lokara_domain::geometry::{
+        batch_repeated_geometry, build_gpu_instance_batch, generate_mesh_lod_chain,
+        generate_terrain_grid, generate_uv_sphere, run_geometry_performance_benchmark,
+        MeshCacheLimits, MeshInstanceItem, INSTANCE_STRIDE_BYTES,
+    };
+    use lokara_domain::math::Transform;
+
+    let proto = generate_uv_sphere(1.0, 10, 14);
+    let instances: Vec<MeshInstanceItem> = (0..10)
+        .map(|i| MeshInstanceItem {
+            object_id: format!("rock_{i}"),
+            transform: Transform {
+                position: [i as f32 * 3.0, 0.0, 0.0],
+                ..Default::default()
+            },
+            tint_rgba: [1.0, 0.9, 0.8, 1.0],
+        })
+        .collect();
+
+    // 1. Static batch combines 10 instances into 1 mesh
+    let batch = batch_repeated_geometry("batch.test", &proto, &instances);
+    assert_eq!(batch.instance_count, 10);
+    assert_eq!(batch.mesh.vertices.len(), proto.vertices.len() * 10);
+    assert_eq!(batch.mesh.indices.len(), proto.indices.len() * 10);
+
+    // 2. GPU instancing saves significant VRAM versus duplicated meshes
+    let inst = build_gpu_instance_batch("sphere", &proto, &instances);
+    assert_eq!(inst.instance_count, 10);
+    assert_eq!(inst.instance_buffer_bytes, 10 * INSTANCE_STRIDE_BYTES);
+    assert!(inst.memory_savings_ratio > 0.7);
+
+    // 3. LOD chain reduces triangle count monotonically
+    let terrain = generate_terrain_grid(32.0, 32.0, 20, 20, 4.0, 42).unwrap();
+    let lods = generate_mesh_lod_chain(&terrain, 3, 2.0);
+    assert_eq!(lods.levels.len(), 3);
+    assert!(lods.levels[1].triangle_count < lods.levels[0].triangle_count);
+    assert!(lods.levels[2].triangle_count < lods.levels[1].triangle_count);
+
+    // 4. RAM-tier cache limits scale cleanly
+    assert!(
+        MeshCacheLimits::for_available_ram_mb(2048).max_bytes
+            < MeshCacheLimits::for_available_ram_mb(8192).max_bytes
+    );
+
+    // 5. Full benchmark & strict seed reproducibility check (Phase 5 Acceptance)
+    let report = run_geometry_performance_benchmark(98765, 4096);
+    assert!(report.reproducible_from_seed);
+    assert_eq!(report.batch_instance_count, 16);
+    assert_eq!(report.draw_calls_saved, 15);
+    assert!(report.terrain_triangles > 1000);
+    assert_eq!(report.lod_triangle_counts.len(), 3);
+    assert!(report.summary.contains("seed_reproducible=true"));
+}

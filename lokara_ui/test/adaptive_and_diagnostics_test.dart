@@ -2033,4 +2033,84 @@ void main() {
       expect(ctrl.generatorFrameworkSpec.loadedFromRustFfi, isFalse);
     },
   );
+
+  test('Phase 5.4 GeometryPerfReport parses Rust FFI payload and controller fallback works', () {
+    final rep = LokaraGeometryPerfReport.fromRustJson({
+      'seed': 98765,
+      'primitives_tested': 2,
+      'terrain_triangles': 1152,
+      'batch_instance_count': 16,
+      'draw_calls_saved': 15,
+      'instanced_buffer_bytes': 1280,
+      'instanced_memory_savings_ratio': 0.88,
+      'lod_triangle_counts': <int>[1152, 420, 120],
+      'cache_limits': <String, dynamic>{
+        'ram_tier_label': 'balanced',
+        'max_entries': 96,
+        'max_bytes': 50331648,
+      },
+      'generation_time_us': 840,
+      'estimated_peak_bytes': 262144,
+      'reproducible_from_seed': true,
+      'summary': '5.4 perf ok: seed_reproducible=true',
+    });
+    expect(rep.loadedFromRustFfi, isTrue);
+    expect(rep.reproducibleFromSeed, isTrue);
+    expect(rep.drawCallsSaved, 15);
+    expect(rep.lodTriangleCounts.length, 3);
+
+    final ctrl = LokaraStudioController();
+    addTearDown(ctrl.dispose);
+    final stub = ctrl.runGeometryPerfBenchmark();
+    expect(stub.reproducibleFromSeed, isTrue);
+    expect(stub.loadedFromRustFfi, isFalse);
+  });
+
+  testWidgets(
+    'Phase 5.4 Settings Geometry sheet runs live benchmark card cleanly',
+    (tester) async {
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      final themeCtrl = LokaraThemeController();
+      addTearDown(themeCtrl.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LokaraThemeFactory.buildThemeData(
+            family: themeCtrl.family,
+            mode: themeCtrl.mode,
+          ),
+          home: Scaffold(
+            body: SettingsScreen(
+              themeController: themeCtrl,
+              studioController: ctrl,
+              onOpenDiagnostics: () {},
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final openBtn = find.text('Inspect Mesh Representation (5.1)');
+      await tester.scrollUntilVisible(
+        openBtn,
+        250,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(openBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(openBtn);
+      await tester.pumpAndSettle();
+
+      final runBtn = find.text('Run Phase 5.4 Geometry Benchmark');
+      final sheetScrollable = find.byType(Scrollable).last;
+      await tester.scrollUntilVisible(runBtn, 200, scrollable: sheetScrollable);
+      await tester.ensureVisible(runBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(runBtn);
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('seed_reproducible=true'), findsOneWidget);
+    },
+  );
 }

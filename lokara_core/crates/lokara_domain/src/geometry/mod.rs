@@ -2,9 +2,11 @@
 
 pub mod generator;
 pub mod operations;
+pub mod performance;
 pub mod representation;
 pub use generator::*;
 pub use operations::*;
+pub use performance::*;
 pub use representation::*;
 
 use crate::math::{Aabb, CoordinateSpace, Transform};

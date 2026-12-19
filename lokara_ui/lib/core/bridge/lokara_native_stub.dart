@@ -59,6 +59,7 @@ class LokaraNativeBridge {
   String? tryGetMeshRepresentationSpec() => null;
   String? tryGetMeshOperationsSpec() => null;
   String? tryGetGeneratorFrameworkSpec() => null;
+  String? tryRunGeometryPerfBenchmark(int seed) => null;
   String? tryRunDiagnostics(String auditedAtUtc) => null;
   String? trySaveUiState(String stateJson) => null;
   String? tryLoadUiState() => null;

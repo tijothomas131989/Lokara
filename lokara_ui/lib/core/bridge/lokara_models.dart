@@ -3513,3 +3513,89 @@ class LokaraGeneratorFrameworkSpec {
     loadedFromRustFfi: false,
   );
 }
+
+@immutable
+class LokaraGeometryPerfReport {
+  const LokaraGeometryPerfReport({
+    required this.seed,
+    required this.primitivesTested,
+    required this.terrainTriangles,
+    required this.batchInstanceCount,
+    required this.drawCallsSaved,
+    required this.instancedBufferBytes,
+    required this.instancedMemorySavingsRatio,
+    required this.lodTriangleCounts,
+    required this.cacheTierLabel,
+    required this.cacheMaxEntries,
+    required this.cacheMaxBytes,
+    required this.generationTimeUs,
+    required this.estimatedPeakBytes,
+    required this.reproducibleFromSeed,
+    required this.summary,
+    required this.loadedFromRustFfi,
+  });
+
+  final int seed;
+  final int primitivesTested;
+  final int terrainTriangles;
+  final int batchInstanceCount;
+  final int drawCallsSaved;
+  final int instancedBufferBytes;
+  final double instancedMemorySavingsRatio;
+  final List<int> lodTriangleCounts;
+  final String cacheTierLabel;
+  final int cacheMaxEntries;
+  final int cacheMaxBytes;
+  final int generationTimeUs;
+  final int estimatedPeakBytes;
+  final bool reproducibleFromSeed;
+  final String summary;
+  final bool loadedFromRustFfi;
+
+  factory LokaraGeometryPerfReport.fromRustJson(Map<String, dynamic> json) {
+    final limits = (json['cache_limits'] as Map<String, dynamic>?) ?? const {};
+    return LokaraGeometryPerfReport(
+      seed: (json['seed'] as num?)?.toInt() ?? 0,
+      primitivesTested: (json['primitives_tested'] as num?)?.toInt() ?? 0,
+      terrainTriangles: (json['terrain_triangles'] as num?)?.toInt() ?? 0,
+      batchInstanceCount: (json['batch_instance_count'] as num?)?.toInt() ?? 0,
+      drawCallsSaved: (json['draw_calls_saved'] as num?)?.toInt() ?? 0,
+      instancedBufferBytes:
+          (json['instanced_buffer_bytes'] as num?)?.toInt() ?? 0,
+      instancedMemorySavingsRatio:
+          (json['instanced_memory_savings_ratio'] as num?)?.toDouble() ?? 0.0,
+      lodTriangleCounts:
+          ((json['lod_triangle_counts'] as List<dynamic>?) ?? const [])
+              .map((e) => (e as num).toInt())
+              .toList(),
+      cacheTierLabel: (limits['ram_tier_label'] as String?) ?? 'balanced',
+      cacheMaxEntries: (limits['max_entries'] as num?)?.toInt() ?? 96,
+      cacheMaxBytes: (limits['max_bytes'] as num?)?.toInt() ?? 48 * 1024 * 1024,
+      generationTimeUs: (json['generation_time_us'] as num?)?.toInt() ?? 0,
+      estimatedPeakBytes: (json['estimated_peak_bytes'] as num?)?.toInt() ?? 0,
+      reproducibleFromSeed: (json['reproducible_from_seed'] as bool?) ?? false,
+      summary: (json['summary'] as String?) ?? '',
+      loadedFromRustFfi: true,
+    );
+  }
+
+  static LokaraGeometryPerfReport fallback(int seed) =>
+      LokaraGeometryPerfReport(
+        seed: seed,
+        primitivesTested: 2,
+        terrainTriangles: 1152,
+        batchInstanceCount: 16,
+        drawCallsSaved: 15,
+        instancedBufferBytes: 1280,
+        instancedMemorySavingsRatio: 0.92,
+        lodTriangleCounts: const <int>[1152, 450, 128],
+        cacheTierLabel: 'balanced',
+        cacheMaxEntries: 96,
+        cacheMaxBytes: 48 * 1024 * 1024,
+        generationTimeUs: 0,
+        estimatedPeakBytes: 0,
+        reproducibleFromSeed: true,
+        summary: '5.4 perf stub (attach native Rust bridge to measure live): batch=16x (15 calls saved), seed_reproducible=true.',
+        loadedFromRustFfi: false,
+      );
+}

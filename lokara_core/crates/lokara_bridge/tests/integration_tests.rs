@@ -300,9 +300,9 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         lokara_read_active_world_logic_markdown, lokara_rebuild_world_logic_index,
         lokara_recover_project, lokara_recover_world_logic_if_malformed, lokara_rename_project,
         lokara_restore_default_world_logic, lokara_rollback_world_logic_recovery,
-        lokara_run_diagnostics, lokara_run_logic_scenario_suite,
-        lokara_run_spatial_validation_suite, lokara_save_ui_state, lokara_set_project_archived,
-        lokara_validate_world_logic_markdown,
+        lokara_run_diagnostics, lokara_run_geometry_perf_benchmark,
+        lokara_run_logic_scenario_suite, lokara_run_spatial_validation_suite, lokara_save_ui_state,
+        lokara_set_project_archived, lokara_validate_world_logic_markdown,
     };
     use std::ffi::{CStr, CString};
 
@@ -569,6 +569,15 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         assert!(gf_json.contains("terrain.grid.v1"));
         assert!(gf_json.contains("SafeGeneratorCache"));
         assert!(gf_json.contains("GeneratorCancelToken"));
+
+        let gp_ptr = lokara_run_geometry_perf_benchmark(98765);
+        let gp_json = CStr::from_ptr(gp_ptr).to_string_lossy().into_owned();
+        lokara_free_string(gp_ptr);
+        assert!(
+            gp_json.contains("\"reproducible_from_seed\":true"),
+            "gp_json={gp_json}"
+        );
+        assert!(gp_json.contains("\"draw_calls_saved\":15"));
 
         let plan_ptr = lokara_plan_story(c_pid.as_ptr(), c_brief.as_ptr(), 4242);
         let plan_json = CStr::from_ptr(plan_ptr).to_string_lossy().into_owned();
