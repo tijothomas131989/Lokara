@@ -3545,4 +3545,106 @@ void main() {
       expect(find.text('Clear Cache'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'Concept WorldEditor page renders WorldEditor.dc.html sections across all 20 themes',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final ctrl = LokaraStudioController();
+      final themeCtrl = LokaraThemeController();
+      addTearDown(ctrl.dispose);
+      addTearDown(themeCtrl.dispose);
+
+      var backCalls = 0;
+      var settingsCalls = 0;
+
+      for (final family in LokaraThemeFamily.values) {
+        for (final mode in LokaraThemeMode.values) {
+          themeCtrl.setFamily(family);
+          themeCtrl.setMode(mode);
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: LokaraThemeFactory.buildThemeData(
+                family: themeCtrl.family,
+                mode: themeCtrl.mode,
+              ),
+              home: Scaffold(
+                body: ListenableBuilder(
+                  listenable: Listenable.merge([ctrl, themeCtrl]),
+                  builder: (context, _) => WorldEditorScreen(
+                    controller: ctrl,
+                    onBack: () => backCalls++,
+                    onOpenSettings: () => settingsCalls++,
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(find.text('World Editor'), findsOneWidget);
+        }
+      }
+
+      // Header Back & Settings wiring at top of list
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pump();
+      expect(backCalls, 1);
+
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pump();
+      expect(settingsCalls, 1);
+
+      // Verify all concept sections exist and render cleanly
+      for (final label in const [
+        'Sculpt, place and shape your world',
+        'Perspective',
+        'Move',
+        'Rotate',
+        'Scale',
+        'World Tools',
+        'Select',
+        'Terrain',
+        'Paint',
+        'Objects',
+        'Water',
+        'Foliage',
+        'Paths',
+        'Anchors',
+        'Terrain Brush',
+        'Raise',
+        'Lower',
+        'Smooth',
+        'Flatten',
+        'Brush Size',
+        'Strength',
+        'World Layers',
+        'Selected Object',
+        'Duplicate',
+        'Snap',
+        'Delete',
+        'Semantic Anchors',
+        'waterfall_viewpoint',
+        'Add anchor',
+        'Scene Budget',
+        'Triangles',
+        'Memory',
+        'Preview World',
+        'Save World',
+        'Engine Pipeline (Phase 6–7)',
+      ]) {
+        expect(find.text(label), findsWidgets);
+      }
+
+      // Toggle gizmo mode & brush mode live
+      final rotateBtn = find.text('Rotate');
+      await tester.ensureVisible(rotateBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(rotateBtn);
+      await tester.pump();
+      expect(find.text('Scene Node · ROTATE'), findsOneWidget);
+    },
+  );
 }

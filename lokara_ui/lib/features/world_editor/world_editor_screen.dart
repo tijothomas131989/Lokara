@@ -11,7 +11,9 @@ import '../../core/design_system/layout/window_size_class.dart';
 import '../../core/design_system/theme/lokara_color_tokens.dart';
 import '../../core/design_system/widgets/center_aligned_sections.dart';
 import '../../core/design_system/widgets/lokara_cards.dart';
+import '../../core/design_system/widgets/lokara_concept_primitives.dart';
 import 'software_viewport_painter.dart';
+import 'world_editor_concept_widgets.dart';
 
 class _SceneNodeAnchor {
   const _SceneNodeAnchor(
@@ -34,9 +36,16 @@ class _SceneNodeAnchor {
 }
 
 class WorldEditorScreen extends StatefulWidget {
-  const WorldEditorScreen({super.key, required this.controller});
+  const WorldEditorScreen({
+    super.key,
+    required this.controller,
+    this.onBack,
+    this.onOpenSettings,
+  });
 
   final LokaraStudioController controller;
+  final VoidCallback? onBack;
+  final VoidCallback? onOpenSettings;
 
   @override
   State<WorldEditorScreen> createState() => _WorldEditorScreenState();
@@ -96,6 +105,26 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
   String _selectedNodeId = 'waterfall_main';
   String _debugView = 'shaded'; // shaded, wireframe, normals
   String _gizmoMode = 'move'; // move, rotate, scale
+  // Page 8 (WorldEditor.dc.html) concept UI state
+  String _activeWorldTool = 'Select';
+  String _brushMode = 'Raise';
+  double _brushSizeM = 42.0;
+  double _brushStrengthPct = 65.0;
+  final Map<String, bool> _layerVisibility = {
+    'Terrain': true,
+    'Water': true,
+    'Vegetation': true,
+    'Props': true,
+    'Characters': true,
+    'Lights': false,
+  };
+  final List<String> _semanticAnchors = [
+    'waterfall_viewpoint',
+    'forest_path_start',
+    'ark_deck',
+    'village_gate',
+    'ridge_lookout',
+  ];
   bool _showGrid = true;
   bool _showAxes = true;
   bool _showGizmo = true;
@@ -1930,7 +1959,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                 onPressed: _saveCurrentTerritoryIdentities,
               ),
               ActionChip(
-                label: const Text('Save World'),
+                label: const Text('Save Snapshot'),
                 onPressed: _saveCurrentWorldState,
               ),
               ActionChip(
@@ -2518,63 +2547,262 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       ),
     );
 
-    return Center(
-      child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: metrics.maxContentWidth),
-        child: ListView(
-          padding: EdgeInsets.all(metrics.horizontalPadding),
-          children: metrics.isMultiPane
-              ? [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(flex: 3, child: viewportPane),
-                      const SizedBox(width: 16),
-                      Expanded(flex: 2, child: hierarchyPane),
-                    ],
+    final conceptControls = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        WorldEditorTransformBar(
+          selectedName: selectedNode.label,
+          gizmoMode: _gizmoMode,
+          onSelectGizmo: (mode) {
+            setState(() => _gizmoMode = mode);
+            _pushGizmoToNative();
+          },
+        ),
+        const SizedBox(height: 14),
+        const LokaraSectionTitleBar(title: 'World Tools'),
+        const SizedBox(height: 8),
+        WorldEditorToolsGrid(
+          activeTool: _activeWorldTool,
+          onSelectTool: (tool) {
+            setState(() => _activeWorldTool = tool);
+            if (tool == 'Water') {
+              _focusSelectedObject();
+            }
+          },
+        ),
+        const SizedBox(height: 14),
+        const LokaraSectionTitleBar(title: 'Terrain Brush'),
+        const SizedBox(height: 8),
+        WorldEditorBrushCard(
+          brushMode: _brushMode,
+          brushSizeM: _brushSizeM,
+          strengthPct: _brushStrengthPct,
+          onBrushModeChanged: (v) => setState(() => _brushMode = v),
+          onBrushSizeChanged: (v) => setState(() => _brushSizeM = v),
+          onStrengthChanged: (v) => setState(() => _brushStrengthPct = v),
+        ),
+        const SizedBox(height: 14),
+        const LokaraSectionTitleBar(title: 'World Layers'),
+        const SizedBox(height: 8),
+        WorldEditorLayersCard(
+          visibility: _layerVisibility,
+          onToggle: (layer) => setState(
+            () => _layerVisibility[layer] = !(_layerVisibility[layer] ?? true),
+          ),
+        ),
+        const SizedBox(height: 14),
+        const LokaraSectionTitleBar(title: 'Selected Object'),
+        const SizedBox(height: 8),
+        WorldEditorSelectedObjectCard(
+          name: selectedNode.label,
+          typeLabel: 'Scene Node · ${_gizmoMode.toUpperCase()}',
+          x: selectedNode.x,
+          y: selectedNode.y,
+          z: selectedNode.z,
+          onDuplicate: () {
+            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+              SnackBar(
+                content: Text('Duplicated "${selectedNode.label}" anchor.'),
+              ),
+            );
+          },
+          onSnap: _focusSelectedObject,
+          onDelete: () {
+            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+              const SnackBar(
+                content: Text('Protected core world node kept intact.'),
+              ),
+            );
+          },
+        ),
+        const SizedBox(height: 14),
+        const LokaraSectionTitleBar(title: 'Semantic Anchors'),
+        const SizedBox(height: 8),
+        WorldEditorAnchorsCard(
+          anchors: _semanticAnchors,
+          onSelectAnchor: (anchor) {
+            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+              SnackBar(content: Text('Focused anchor "$anchor".')),
+            );
+            _focusSelectedObject();
+          },
+          onAddAnchor: () async {
+            final textCtrl = TextEditingController();
+            final next = await showDialog<String>(
+              context: context,
+              builder: (ctx) {
+                final dc = LokaraColors.of(ctx);
+                return AlertDialog(
+                  backgroundColor: dc.elevatedSurfaceMiddle,
+                  title: Text(
+                    'Add Semantic Anchor',
+                    style: TextStyle(color: dc.heading),
                   ),
-                  const SizedBox(height: 16),
-                  viewportOverlaysPane,
-                  const SizedBox(height: 16),
-                  terrainSystemPane,
-                  const SizedBox(height: 16),
-                  connectedTerritoriesPane,
-                  const SizedBox(height: 16),
-                  waterSystemPane,
-                  const SizedBox(height: 16),
-                  vegetationSystemPane,
-                  const SizedBox(height: 16),
-                  architectureSystemPane,
-                  const SizedBox(height: 16),
-                  streamingSystemPane,
-                  const SizedBox(height: 16),
-                  visualQualityPane,
-                  const SizedBox(height: 16),
-                  lightingAndLifecyclePane,
-                ]
-              : [
-                  viewportPane,
-                  const SizedBox(height: 16),
-                  viewportOverlaysPane,
-                  const SizedBox(height: 16),
-                  terrainSystemPane,
-                  const SizedBox(height: 16),
-                  connectedTerritoriesPane,
-                  const SizedBox(height: 16),
-                  waterSystemPane,
-                  const SizedBox(height: 16),
-                  vegetationSystemPane,
-                  const SizedBox(height: 16),
-                  architectureSystemPane,
-                  const SizedBox(height: 16),
-                  streamingSystemPane,
-                  const SizedBox(height: 16),
-                  visualQualityPane,
-                  const SizedBox(height: 16),
-                  lightingAndLifecyclePane,
-                  const SizedBox(height: 16),
-                  hierarchyPane,
-                ],
+                  content: TextField(
+                    controller: textCtrl,
+                    autofocus: true,
+                    style: TextStyle(color: dc.textPrimary),
+                    decoration: const InputDecoration(
+                      labelText: 'Anchor name',
+                      hintText: 'e.g. temple_courtyard',
+                    ),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.of(ctx).pop(),
+                      child: const Text('Cancel'),
+                    ),
+                    FilledButton(
+                      onPressed: () =>
+                          Navigator.of(ctx).pop(textCtrl.text.trim()),
+                      child: const Text('Add'),
+                    ),
+                  ],
+                );
+              },
+            );
+            textCtrl.dispose();
+            if (!mounted || next == null || next.isEmpty) return;
+            setState(() => _semanticAnchors.add(next));
+          },
+        ),
+        const SizedBox(height: 14),
+        const LokaraSectionTitleBar(title: 'Scene Budget'),
+        const SizedBox(height: 8),
+        WorldEditorSceneBudgetCard(
+          triangleCount: _meshTriangles,
+          maxTriangles: _qualityPreset == 'final' ? 2000000 : 1200000,
+          usedRamMb:
+              (widget.controller.deviceTotalRamMb -
+                      widget.controller.deviceAvailRamMb)
+                  .clamp(256, widget.controller.deviceTotalRamMb),
+          totalRamMb: widget.controller.deviceTotalRamMb,
+          objectCount: 209 + _semanticAnchors.length,
+          qualityLabel: project.qualityTier.label,
+        ),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 46),
+                  foregroundColor: c.heading,
+                  side: BorderSide(
+                    color: LokaraConceptPalette.goldMid(context),
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(15),
+                  ),
+                ),
+                onPressed: _focusSelectedObject,
+                icon: Icon(
+                  Icons.visibility_rounded,
+                  size: 16,
+                  color: LokaraConceptPalette.goldMid(context),
+                ),
+                label: const FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text('Preview World'),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: LokaraBevelButton(
+                label: 'Save World',
+                icon: Icons.save_rounded,
+                minHeight: 46,
+                borderRadius: 15,
+                onPressed: _saveCurrentWorldState,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        const LokaraSectionTitleBar(title: 'Engine Pipeline (Phase 6–7)'),
+      ],
+    );
+
+    final isCompact = metrics.sizeClass == LokaraWindowSizeClass.compact;
+
+    return LokaraAmbientGlowBackdrop(
+      child: Center(
+        child: ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: metrics.maxContentWidth),
+          child: ListView(
+            padding: EdgeInsets.fromLTRB(0, 0, 0, isCompact ? 118 : 28),
+            children: [
+              WorldEditorHeroHeader(
+                onBack: widget.onBack,
+                onOpenSettings: widget.onOpenSettings,
+              ),
+              Padding(
+                padding: EdgeInsets.symmetric(
+                  horizontal: metrics.horizontalPadding,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: metrics.isMultiPane
+                      ? [
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(flex: 3, child: viewportPane),
+                              const SizedBox(width: 16),
+                              Expanded(flex: 2, child: hierarchyPane),
+                            ],
+                          ),
+                          const SizedBox(height: 16),
+                          conceptControls,
+                          const SizedBox(height: 16),
+                          viewportOverlaysPane,
+                          const SizedBox(height: 16),
+                          terrainSystemPane,
+                          const SizedBox(height: 16),
+                          connectedTerritoriesPane,
+                          const SizedBox(height: 16),
+                          waterSystemPane,
+                          const SizedBox(height: 16),
+                          vegetationSystemPane,
+                          const SizedBox(height: 16),
+                          architectureSystemPane,
+                          const SizedBox(height: 16),
+                          streamingSystemPane,
+                          const SizedBox(height: 16),
+                          visualQualityPane,
+                          const SizedBox(height: 16),
+                          lightingAndLifecyclePane,
+                        ]
+                      : [
+                          viewportPane,
+                          const SizedBox(height: 14),
+                          conceptControls,
+                          const SizedBox(height: 16),
+                          viewportOverlaysPane,
+                          const SizedBox(height: 16),
+                          terrainSystemPane,
+                          const SizedBox(height: 16),
+                          connectedTerritoriesPane,
+                          const SizedBox(height: 16),
+                          waterSystemPane,
+                          const SizedBox(height: 16),
+                          vegetationSystemPane,
+                          const SizedBox(height: 16),
+                          architectureSystemPane,
+                          const SizedBox(height: 16),
+                          streamingSystemPane,
+                          const SizedBox(height: 16),
+                          visualQualityPane,
+                          const SizedBox(height: 16),
+                          lightingAndLifecyclePane,
+                          const SizedBox(height: 16),
+                          hierarchyPane,
+                        ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
