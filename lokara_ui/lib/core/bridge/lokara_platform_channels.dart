@@ -155,6 +155,56 @@ class LokaraPlatformChannels {
     }
   }
 
+  static Future<void> resizeFilamentSurface({
+    required int width,
+    required int height,
+  }) async {
+    try {
+      await _viewportChannel.invokeMethod<void>('resizeSurface', {
+        'width': width,
+        'height': height,
+      });
+    } on MissingPluginException {
+      // Safe no-op
+    }
+  }
+
+  static Future<int?> recreateFilamentSurface({
+    required int width,
+    required int height,
+  }) async {
+    try {
+      return await _viewportChannel.invokeMethod<int>('recreateSurface', {
+        'width': width,
+        'height': height,
+      });
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  static Future<void> setSceneLighting({
+    required double sunElevationDeg,
+    required double sunAzimuthDeg,
+    required bool pointLightEnabled,
+    required bool spotLightEnabled,
+    required String environmentMood,
+    required String materialPreset,
+  }) async {
+    try {
+      await _viewportChannel.invokeMethod<void>('setSceneLighting', {
+        'sunElevationDeg': sunElevationDeg,
+        'sunAzimuthDeg': sunAzimuthDeg,
+        'pointLightEnabled': pointLightEnabled,
+        'spotLightEnabled': spotLightEnabled,
+        'environmentMood': environmentMood,
+        'materialPreset': materialPreset,
+      });
+    } on MissingPluginException {
+      // Safe no-op
+    }
+  }
+
   static Future<void> updateOrbit({
     required double yawRad,
     required double pitchRad,

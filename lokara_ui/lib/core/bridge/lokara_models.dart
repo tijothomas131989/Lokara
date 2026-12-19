@@ -3761,3 +3761,67 @@ class LokaraRendererSelectionReport {
     loadedFromRustFfi: false,
   );
 }
+
+@immutable
+class LokaraRendererIntegrationSpec {
+  const LokaraRendererIntegrationSpec({
+    required this.specVersion,
+    required this.lightTypes,
+    required this.environmentMoods,
+    required this.materialPresets,
+    required this.lifecycleEvents,
+    required this.cpuCopyPolicy,
+    required this.loadedFromRustFfi,
+  });
+
+  final String specVersion;
+  final List<String> lightTypes;
+  final List<String> environmentMoods;
+  final List<String> materialPresets;
+  final List<String> lifecycleEvents;
+  final String cpuCopyPolicy;
+  final bool loadedFromRustFfi;
+
+  factory LokaraRendererIntegrationSpec.fromRustJson(
+    Map<String, dynamic> json,
+  ) {
+    List<String> list(Object? raw) =>
+        ((raw as List<dynamic>?) ?? const []).map((e) => e.toString()).toList();
+    return LokaraRendererIntegrationSpec(
+      specVersion: (json['spec_version'] as String?) ?? '6.2.0',
+      lightTypes: list(json['light_types']),
+      environmentMoods: list(json['environment_moods']),
+      materialPresets: list(json['material_presets']),
+      lifecycleEvents: list(json['lifecycle_events']),
+      cpuCopyPolicy: (json['cpu_copy_policy'] as String?) ?? '',
+      loadedFromRustFfi: true,
+    );
+  }
+
+  static const LokaraRendererIntegrationSpec fallbackV1 =
+      LokaraRendererIntegrationSpec(
+        specVersion: '6.2.0',
+        lightTypes: <String>[
+          'directional_key (sun elevation >= 8 deg per LIGHT-001, azimuth 0-360 deg)',
+          'point_light (warm local lantern with distance attenuation)',
+          'spot_light (focused cone highlight with smooth penumbra)',
+        ],
+        environmentMoods: <String>[
+          'golden_hour',
+          'daylight',
+          'dusk',
+          'alpine_mist',
+        ],
+        materialPresets: <String>['terrain_pbr', 'clay_matte', 'metallic'],
+        lifecycleEvents: <String>[
+          'create_surface',
+          'resize_surface',
+          'pause_surface',
+          'resume_surface',
+          'recreate_surface',
+          'dispose_surface',
+        ],
+        cpuCopyPolicy: 'Dirty-version upload guard ensures buffers are transferred only when the scene seed changes — zero per-frame CPU copies.',
+        loadedFromRustFfi: false,
+      );
+}

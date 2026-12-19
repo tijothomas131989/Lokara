@@ -2198,4 +2198,72 @@ void main() {
       expect(find.textContaining('Google Filament'), findsWidgets);
     },
   );
+
+  test(
+    'Phase 6.2 RendererIntegrationSpec parses Rust FFI payload accurately',
+    () {
+      final spec = LokaraRendererIntegrationSpec.fromRustJson({
+        'spec_version': '6.2.0',
+        'light_types': <String>['directional_key', 'point_light', 'spot_light'],
+        'environment_moods': <String>['golden_hour', 'dusk'],
+        'material_presets': <String>['terrain_pbr', 'metallic'],
+        'lifecycle_events': <String>['resize_surface', 'recreate_surface'],
+        'cpu_copy_policy': 'Dirty-version guard.',
+      });
+      expect(spec.loadedFromRustFfi, isTrue);
+      expect(spec.lightTypes.length, 3);
+      expect(spec.environmentMoods, contains('dusk'));
+
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      expect(ctrl.rendererIntegrationSpec.materialPresets.length, 3);
+      expect(ctrl.rendererIntegrationSpec.loadedFromRustFfi, isFalse);
+    },
+  );
+
+  testWidgets(
+    'Phase 6.2 WorldEditor lighting moods, materials & surface lifecycle controls work live',
+    (tester) async {
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      final themeCtrl = LokaraThemeController();
+      addTearDown(themeCtrl.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LokaraThemeFactory.buildThemeData(
+            family: themeCtrl.family,
+            mode: themeCtrl.mode,
+          ),
+          home: Scaffold(body: WorldEditorScreen(controller: ctrl)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final listScroll = find.byType(Scrollable).first;
+      final duskChip = find.text('Dusk');
+      await tester.scrollUntilVisible(duskChip, 200, scrollable: listScroll);
+      await tester.ensureVisible(duskChip);
+      await tester.tap(duskChip);
+      await tester.pumpAndSettle();
+
+      final spotChip = find.text('Spot Light');
+      await tester.ensureVisible(spotChip);
+      await tester.tap(spotChip);
+      await tester.pumpAndSettle();
+
+      final pauseBtn = find.text('Pause Surface');
+      await tester.scrollUntilVisible(pauseBtn, 150, scrollable: listScroll);
+      await tester.ensureVisible(pauseBtn);
+      await tester.tap(pauseBtn);
+      await tester.pumpAndSettle();
+      expect(find.text('Resume Surface'), findsOneWidget);
+
+      final recreateBtn = find.text('Recreate Surface');
+      await tester.ensureVisible(recreateBtn);
+      await tester.tap(recreateBtn);
+      await tester.pumpAndSettle();
+      expect(find.text('Recreate Surface (1)'), findsOneWidget);
+    },
+  );
 }

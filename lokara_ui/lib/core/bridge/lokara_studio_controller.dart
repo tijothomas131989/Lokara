@@ -536,6 +536,23 @@ class LokaraStudioController extends ChangeNotifier {
     return LokaraRendererSelectionReport.fallbackV1;
   }
 
+  /// Phase 6.2 returns the renderer integration contract (lights, moods, materials, lifecycle, copy policy).
+  LokaraRendererIntegrationSpec get rendererIntegrationSpec {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryGetRendererIntegrationSpec(),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        return LokaraRendererIntegrationSpec.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+      }
+    }
+    return LokaraRendererIntegrationSpec.fallbackV1;
+  }
+
   LokaraBuildInfo get buildInfo => _buildInfo;
   LokaraLogicMasterSpec get masterLogicSpec => _masterLogicSpec;
   LokaraLogicStorageStatus get logicStorageStatus => _logicStorageStatus;

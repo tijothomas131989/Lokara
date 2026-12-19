@@ -3,7 +3,9 @@
 //! Coordinates surface attach/detach/resize, zero-copy SurfaceTexture bindings,
 //! orbit camera transforms, and quality tier switching without coupling `lokara_domain`.
 
+pub mod integration;
 pub mod selection;
+pub use integration::*;
 pub use selection::*;
 
 use lokara_app::{AppError, RendererPort};

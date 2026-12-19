@@ -168,7 +168,8 @@ class _ProjectedTri {
 }
 
 /// Real interactive 3D perspective software rasterizer for laptops, desktops,
-/// web browsers, and fallback Android hosts. Uses strictly theme-token colors.
+/// web browsers, and fallback Android hosts. Mirrors Phase 6.2 directional, point,
+/// and spot lights, environment moods, and basic materials using theme tokens only.
 class LokaraSoftware3dPainter extends CustomPainter {
   LokaraSoftware3dPainter({
     required this.mesh,
@@ -178,6 +179,12 @@ class LokaraSoftware3dPainter extends CustomPainter {
     required this.showGrid,
     required this.wireframe,
     required this.tokens,
+    this.sunElevationDeg = 32.0,
+    this.sunAzimuthDeg = 42.0,
+    this.pointLightEnabled = true,
+    this.spotLightEnabled = false,
+    this.environmentMood = 'golden_hour',
+    this.materialPreset = 'terrain_pbr',
     this.onFrameStats,
   });
 
@@ -188,19 +195,52 @@ class LokaraSoftware3dPainter extends CustomPainter {
   final bool showGrid;
   final bool wireframe;
   final LokaraColorTokens tokens;
+  final double sunElevationDeg;
+  final double sunAzimuthDeg;
+  final bool pointLightEnabled;
+  final bool spotLightEnabled;
+  final String environmentMood;
+  final String materialPreset;
   final void Function(double frameMs)? onFrameStats;
 
   @override
   void paint(Canvas canvas, Size size) {
     final sw = Stopwatch()..start();
 
-    // Theme-driven atmospheric backdrop
+    // Environment mood sky backdrop strictly blended from theme tokens
+    final (topSky, bottomSky, ambientFill, sunTint) = switch (environmentMood) {
+      'daylight' => (
+        Color.lerp(tokens.backgroundStart, tokens.info, 0.36)!,
+        Color.lerp(tokens.backgroundEnd, tokens.accentLight, 0.16)!,
+        0.42,
+        Color.lerp(tokens.heading, tokens.warning, 0.15)!,
+      ),
+      'dusk' => (
+        Color.lerp(tokens.backgroundStart, tokens.accent, 0.25)!,
+        Color.lerp(tokens.backgroundEnd, tokens.error, 0.18)!,
+        0.26,
+        Color.lerp(tokens.warning, tokens.error, 0.40)!,
+      ),
+      'alpine_mist' => (
+        Color.lerp(tokens.backgroundStart, tokens.textMuted, 0.38)!,
+        Color.lerp(tokens.backgroundEnd, tokens.textSecondary, 0.24)!,
+        0.48,
+        Color.lerp(tokens.heading, tokens.info, 0.22)!,
+      ),
+      _ => (
+        tokens.backgroundStart,
+        Color.lerp(tokens.backgroundEnd, tokens.warning, 0.10)!,
+        0.32,
+        tokens.warning,
+      ),
+    };
+
     final bgRect = Offset.zero & size;
     final bgPaint = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
-        colors: [tokens.backgroundStart, tokens.backgroundEnd],
+        colors: [topSky, bottomSky],
       ).createShader(bgRect);
     canvas.drawRect(bgRect, bgPaint);
 
@@ -224,7 +264,6 @@ class LokaraSoftware3dPainter extends CustomPainter {
     fy /= fLen;
     fz /= fLen;
 
-    // right = normalize(forward x up(0,1,0)) = (-fz, 0, fx)
     var rx = -fz;
     var rz = fx;
     final rLen = math.sqrt(rx * rx + rz * rz);
@@ -236,7 +275,6 @@ class LokaraSoftware3dPainter extends CustomPainter {
       rz /= rLen;
     }
 
-    // up = right x forward
     final ux = -rz * fy;
     final uy = rz * fx - rx * fz;
     final uz = rx * fy;
@@ -260,7 +298,6 @@ class LokaraSoftware3dPainter extends CustomPainter {
 
     final dBuf = [0.0];
 
-    // Optional reference ground grid
     if (showGrid) {
       final gridPaint = Paint()
         ..color = tokens.divider.withValues(alpha: 0.45)
@@ -281,10 +318,24 @@ class LokaraSoftware3dPainter extends CustomPainter {
       }
     }
 
-    // Sun light direction (normalized golden-hour angled key light)
-    const lx = 0.48;
-    const ly = 0.76;
-    const lz = 0.44;
+    // Directional key sun vector driven by user sliders (LIGHT-001 >= 8 deg)
+    final elRad = sunElevationDeg.clamp(8.0, 85.0) * math.pi / 180.0;
+    final azRad = sunAzimuthDeg * math.pi / 180.0;
+    final lx = math.cos(elRad) * math.sin(azRad);
+    final ly = math.sin(elRad);
+    final lz = math.cos(elRad) * math.cos(azRad);
+
+    // Precompute spot light cone direction toward valley center
+    const spX = 6.0;
+    const spY = 12.0;
+    const spZ = 8.0;
+    var sdX = 0.0 - spX;
+    var sdY = 2.5 - spY;
+    var sdZ = 0.0 - spZ;
+    final sdLen = math.sqrt(sdX * sdX + sdY * sdY + sdZ * sdZ);
+    sdX /= sdLen;
+    sdY /= sdLen;
+    sdZ /= sdLen;
 
     final positions = mesh.positions;
     final colors = mesh.colors;
@@ -320,7 +371,10 @@ class LokaraSoftware3dPainter extends CustomPainter {
       final p2 = project(x2, y2, z2, d2);
       if (p0 == null || p1 == null || p2 == null) continue;
 
-      // Face normal & Lambertian diffuse lighting
+      // Face centroid & normal
+      final midX = (x0 + x1 + x2) / 3.0;
+      final midY = (y0 + y1 + y2) / 3.0;
+      final midZ = (z0 + z1 + z2) / 3.0;
       final ex1 = x1 - x0;
       final ey1 = y1 - y0;
       final ez1 = z1 - z0;
@@ -331,44 +385,119 @@ class LokaraSoftware3dPainter extends CustomPainter {
       var ny = ez1 * ex2 - ex1 * ez2;
       var nz = ex1 * ey2 - ey1 * ex2;
       final nLen = math.sqrt(nx * nx + ny * ny + nz * nz);
-      var shade = 0.72;
+      var shade = ambientFill;
+      var pointBoost = 0.0;
+      var spotBoost = 0.0;
+      var specBoost = 0.0;
       if (nLen > 1e-6) {
         nx /= nLen;
         ny /= nLen;
         nz /= nLen;
         final ndl = (nx * lx + ny * ly + nz * lz).abs();
-        shade = 0.38 + 0.62 * ndl;
+        shade = ambientFill + (1.0 - ambientFill) * ndl;
+
+        // Warm local point light at (0, 8.5, 0)
+        if (pointLightEnabled) {
+          final px = 0.0 - midX;
+          final py = 8.5 - midY;
+          final pz = 0.0 - midZ;
+          final pDist = math.sqrt(px * px + py * py + pz * pz);
+          if (pDist > 0.05) {
+            final att = 1.0 / (1.0 + 0.04 * pDist + 0.008 * pDist * pDist);
+            final pNdl = ((nx * px + ny * py + nz * pz) / pDist).abs();
+            pointBoost = pNdl * att * 0.55;
+          }
+        }
+
+        // Focused cool spot light toward valley center
+        if (spotLightEnabled) {
+          final tx = midX - spX;
+          final ty = midY - spY;
+          final tz = midZ - spZ;
+          final tDist = math.sqrt(tx * tx + ty * ty + tz * tz);
+          if (tDist > 0.05) {
+            final cosAng = (tx * sdX + ty * sdY + tz * sdZ) / tDist;
+            if (cosAng > 0.80) {
+              final cone = ((cosAng - 0.80) / 0.14).clamp(0.0, 1.0);
+              spotBoost = cone * 0.65;
+            }
+          }
+        }
+
+        // Metallic specular glint
+        if (materialPreset == 'metallic') {
+          var vx = camX - midX;
+          var vy = camY - midY;
+          var vz = camZ - midZ;
+          final vLen = math.sqrt(vx * vx + vy * vy + vz * vz);
+          if (vLen > 0.05) {
+            vx /= vLen;
+            vy /= vLen;
+            vz /= vLen;
+            var hx = lx + vx;
+            var hy = ly + vy;
+            var hz = lz + vz;
+            final hLen = math.sqrt(hx * hx + hy * hy + hz * hz);
+            if (hLen > 0.05) {
+              hx /= hLen;
+              hy /= hLen;
+              hz /= hLen;
+              final ndh = (nx * hx + ny * hy + nz * hz).abs();
+              specBoost = math.pow(ndh, 16).toDouble() * 0.45;
+            }
+          }
+        }
       }
 
-      // Map linear mesh RGB to semantic theme tokens so zero literal colors exist
-      final r = i0 + 2 < colors.length
-          ? (colors[i0] + colors[i1] + colors[i2]) / 3.0
-          : 0.5;
-      final g = i0 + 2 < colors.length
-          ? (colors[i0 + 1] + colors[i1 + 1] + colors[i2 + 1]) / 3.0
-          : 0.6;
-      final b = i0 + 2 < colors.length
-          ? (colors[i0 + 2] + colors[i1 + 2] + colors[i2 + 2]) / 3.0
-          : 0.5;
-
+      // Base albedo driven by material preset + semantic theme tokens
       Color baseColor;
-      if (r > 0.8 && g > 0.6 && b < 0.35) {
-        baseColor = tokens.warning; // golden marker cube
-      } else if (b > g && b > r) {
-        baseColor = tokens.info; // river / pool water
-      } else if (g > r && g >= b) {
-        baseColor = tokens.success; // mountain forest slope
-      } else if (r > 0.8 && g > 0.8 && b > 0.8) {
-        baseColor = tokens.heading; // snow ridge highlight
+      if (materialPreset == 'clay_matte') {
+        baseColor = tokens.textSecondary;
       } else {
-        baseColor = tokens.textMuted; // granite cliff rock
+        final r = i0 + 2 < colors.length
+            ? (colors[i0] + colors[i1] + colors[i2]) / 3.0
+            : 0.5;
+        final g = i0 + 2 < colors.length
+            ? (colors[i0 + 1] + colors[i1 + 1] + colors[i2 + 1]) / 3.0
+            : 0.6;
+        final b = i0 + 2 < colors.length
+            ? (colors[i0 + 2] + colors[i1 + 2] + colors[i2 + 2]) / 3.0
+            : 0.5;
+
+        if (r > 0.8 && g > 0.6 && b < 0.35) {
+          baseColor = tokens.warning;
+        } else if (b > g && b > r) {
+          baseColor = tokens.info;
+        } else if (g > r && g >= b) {
+          baseColor = tokens.success;
+        } else if (r > 0.8 && g > 0.8 && b > 0.8) {
+          baseColor = tokens.heading;
+        } else {
+          baseColor = tokens.textMuted;
+        }
+        if (materialPreset == 'metallic') {
+          baseColor = Color.lerp(baseColor, tokens.accentLight, 0.42)!;
+        }
       }
 
-      final litColor = Color.lerp(
-        tokens.backgroundEnd,
-        baseColor,
-        shade.clamp(0.28, 1.0),
-      )!;
+      var litColor = Color.lerp(bottomSky, baseColor, shade.clamp(0.22, 1.0))!;
+      if (pointBoost > 0.01) {
+        litColor = Color.lerp(
+          litColor,
+          tokens.warning,
+          pointBoost.clamp(0.0, 0.55),
+        )!;
+      }
+      if (spotBoost > 0.01) {
+        litColor = Color.lerp(
+          litColor,
+          tokens.info,
+          spotBoost.clamp(0.0, 0.60),
+        )!;
+      }
+      if (specBoost > 0.01) {
+        litColor = Color.lerp(litColor, sunTint, specBoost.clamp(0.0, 0.65))!;
+      }
 
       projected.add(
         _ProjectedTri(
@@ -381,7 +510,6 @@ class LokaraSoftware3dPainter extends CustomPainter {
       );
     }
 
-    // Painter's algorithm: farthest triangles first
     projected.sort((a, b) => b.depth.compareTo(a.depth));
 
     final fillPaint = Paint()..style = PaintingStyle.fill;
@@ -420,6 +548,12 @@ class LokaraSoftware3dPainter extends CustomPainter {
         oldDelegate.distanceM != distanceM ||
         oldDelegate.showGrid != showGrid ||
         oldDelegate.wireframe != wireframe ||
+        oldDelegate.sunElevationDeg != sunElevationDeg ||
+        oldDelegate.sunAzimuthDeg != sunAzimuthDeg ||
+        oldDelegate.pointLightEnabled != pointLightEnabled ||
+        oldDelegate.spotLightEnabled != spotLightEnabled ||
+        oldDelegate.environmentMood != environmentMood ||
+        oldDelegate.materialPreset != materialPreset ||
         oldDelegate.tokens != tokens;
   }
 }

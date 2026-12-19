@@ -24,11 +24,16 @@ import java.util.concurrent.locks.ReentrantLock
 import kotlin.concurrent.withLock
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Manages the zero-copy Flutter Texture / SurfaceTexture native 3D viewport
- * using EGL14 + OpenGL ES 3.0 on a dedicated background thread (Phase 0.2.3 & 0.2.5)
- * behind LOKARA's RendererPort abstraction ahead of full Filament PBR shaders.
+ * using EGL14 + OpenGL ES 3.0 on a dedicated background thread (Phases 0.2, 6.1 & 6.2).
+ *
+ * Supports real vertex normals, directional key sun light, warm point light,
+ * focused spot light, environment background moods, basic material presets,
+ * live resize, pause/resume, surface recreation, and dirty-version uploads
+ * (zero per-frame CPU mesh copies).
  */
 class LokaraFilamentViewportPlugin(
     private val textureRegistry: TextureRegistry,
@@ -45,9 +50,18 @@ class LokaraFilamentViewportPlugin(
     @Volatile private var yawRad: Double = 0.6
     @Volatile private var pitchRad: Double = 0.45
     @Volatile private var distanceM: Double = 36.0
+    @Volatile private var fovDeg: Float = 48f
     @Volatile private var showGrid: Boolean = true
     @Volatile private var showWireframe: Boolean = false
     @Volatile private var paused: Boolean = false
+
+    // Phase 6.2 Lighting, Environment & Material state
+    @Volatile private var sunElevationDeg: Float = 32f
+    @Volatile private var sunAzimuthDeg: Float = 42f
+    @Volatile private var pointLightEnabled: Boolean = true
+    @Volatile private var spotLightEnabled: Boolean = false
+    @Volatile private var environmentMood: String = "golden_hour"
+    @Volatile private var materialPreset: String = "terrain_pbr"
 
     @Volatile private var gpuVendor: String = "Probing GPU..."
     @Volatile private var gpuRenderer: String = "Pending GL context"
@@ -57,10 +71,13 @@ class LokaraFilamentViewportPlugin(
     @Volatile private var lastFrameTimeMs: Double = 0.0
     @Volatile private var lastFps: Double = 0.0
     @Volatile private var uploadedMeshBytes: Int = 0
+    @Volatile private var meshUploadCount: Int = 0
 
-    private var pendingPositions: FloatArray? = null
-    private var pendingColors: FloatArray? = null
-    private var pendingIndices: IntArray? = null
+    // Cached arrays kept for seamless EGL surface recreation without re-sending from Dart
+    private var lastPositions: FloatArray? = null
+    private var lastNormals: FloatArray? = null
+    private var lastColors: FloatArray? = null
+    private var lastIndices: IntArray? = null
     private var hasPendingMesh: Boolean = false
 
     fun register(flutterEngine: FlutterEngine) {
@@ -75,17 +92,14 @@ class LokaraFilamentViewportPlugin(
             "createSurface" -> {
                 val width = (call.argument<Int>("width") ?: 1280).coerceIn(64, 4096)
                 val height = (call.argument<Int>("height") ?: 720).coerceIn(64, 4096)
-                disposeSurfaceInternal()
-                viewportWidth = width
-                viewportHeight = height
-                val entry = textureRegistry.createSurfaceTexture()
-                entry.surfaceTexture().setDefaultBufferSize(width, height)
-                val surface = Surface(entry.surfaceTexture())
-                surfaceEntry = entry
-                renderSurface = surface
-                paused = false
-                renderThread = GlViewportThread(surface).apply { start() }
-                result.success(entry.id())
+                val texId = createSurfaceInternal(width, height)
+                result.success(texId)
+            }
+            "recreateSurface" -> {
+                val width = (call.argument<Int>("width") ?: viewportWidth).coerceIn(64, 4096)
+                val height = (call.argument<Int>("height") ?: viewportHeight).coerceIn(64, 4096)
+                val texId = createSurfaceInternal(width, height)
+                result.success(texId)
             }
             "resizeSurface" -> {
                 val width = (call.argument<Int>("width") ?: 1280).coerceIn(64, 4096)
@@ -106,21 +120,25 @@ class LokaraFilamentViewportPlugin(
                 val posArr = FloatArray(posList.size) { i -> (posList[i] as Number).toFloat() }
                 val colArr = FloatArray(colList.size) { i -> (colList[i] as Number).toFloat() }
                 val idxArr = IntArray(idxList.size) { i -> (idxList[i] as Number).toInt() }
+                val nrmArr = computeSmoothNormals(posArr, idxArr)
                 stateLock.withLock {
-                    pendingPositions = posArr
-                    pendingColors = colArr
-                    pendingIndices = idxArr
+                    lastPositions = posArr
+                    lastNormals = nrmArr
+                    lastColors = colArr
+                    lastIndices = idxArr
                     hasPendingMesh = true
                     uploadedVertexCount = posArr.size / 3
                     uploadedTriangleCount = idxArr.size / 3
-                    uploadedMeshBytes = (posArr.size + colArr.size + idxArr.size) * 4
+                    uploadedMeshBytes = (posArr.size + nrmArr.size + colArr.size + idxArr.size) * 4
+                    meshUploadCount += 1
                 }
                 result.success(true)
             }
             "setCameraOrbit" -> {
                 yawRad = call.argument<Double>("yaw") ?: yawRad
-                pitchRad = (call.argument<Double>("pitch") ?: pitchRad).coerceIn(-1.45, 1.45)
+                pitchRad = (call.argument<Double>("pitch") ?: pitchRad).coerceIn(0.08, 1.45)
                 distanceM = (call.argument<Double>("distance") ?: distanceM).coerceIn(6.0, 120.0)
+                fovDeg = ((call.argument<Double>("fovDeg"))?.toFloat() ?: fovDeg).coerceIn(24f, 75f)
                 result.success(true)
             }
             "setShowGrid" -> {
@@ -129,6 +147,15 @@ class LokaraFilamentViewportPlugin(
             }
             "setWireframe" -> {
                 showWireframe = call.argument<Boolean>("wireframe") ?: false
+                result.success(true)
+            }
+            "setSceneLighting" -> {
+                sunElevationDeg = ((call.argument<Double>("sunElevationDeg"))?.toFloat() ?: sunElevationDeg).coerceIn(8f, 85f)
+                sunAzimuthDeg = (call.argument<Double>("sunAzimuthDeg"))?.toFloat() ?: sunAzimuthDeg
+                pointLightEnabled = call.argument<Boolean>("pointLightEnabled") ?: pointLightEnabled
+                spotLightEnabled = call.argument<Boolean>("spotLightEnabled") ?: spotLightEnabled
+                environmentMood = call.argument<String>("environmentMood") ?: environmentMood
+                materialPreset = call.argument<String>("materialPreset") ?: materialPreset
                 result.success(true)
             }
             "getGpuProbeInfo" -> {
@@ -148,7 +175,8 @@ class LokaraFilamentViewportPlugin(
                         "triangleCount" to uploadedTriangleCount,
                         "frameTimeMs" to lastFrameTimeMs,
                         "fps" to lastFps,
-                        "meshBytes" to uploadedMeshBytes
+                        "meshBytes" to uploadedMeshBytes,
+                        "meshUploadCount" to meshUploadCount
                     )
                 )
             }
@@ -166,6 +194,25 @@ class LokaraFilamentViewportPlugin(
             }
             else -> result.notImplemented()
         }
+    }
+
+    private fun createSurfaceInternal(width: Int, height: Int): Long {
+        disposeSurfaceInternal()
+        viewportWidth = width
+        viewportHeight = height
+        val entry = textureRegistry.createSurfaceTexture()
+        entry.surfaceTexture().setDefaultBufferSize(width, height)
+        val surface = Surface(entry.surfaceTexture())
+        surfaceEntry = entry
+        renderSurface = surface
+        paused = false
+        stateLock.withLock {
+            if (lastPositions != null && lastIndices != null) {
+                hasPendingMesh = true
+            }
+        }
+        renderThread = GlViewportThread(surface).apply { start() }
+        return entry.id()
     }
 
     fun onHostPause() {
@@ -187,6 +234,40 @@ class LokaraFilamentViewportPlugin(
         renderSurface = null
         surfaceEntry?.release()
         surfaceEntry = null
+    }
+
+    private fun computeSmoothNormals(pos: FloatArray, idx: IntArray): FloatArray {
+        val normals = FloatArray(pos.size)
+        val triCount = idx.size / 3
+        for (t in 0 until triCount) {
+            val i0 = idx[t * 3] * 3
+            val i1 = idx[t * 3 + 1] * 3
+            val i2 = idx[t * 3 + 2] * 3
+            if (i0 + 2 >= pos.size || i1 + 2 >= pos.size || i2 + 2 >= pos.size) continue
+            val e1x = pos[i1] - pos[i0]
+            val e1y = pos[i1 + 1] - pos[i0 + 1]
+            val e1z = pos[i1 + 2] - pos[i0 + 2]
+            val e2x = pos[i2] - pos[i0]
+            val e2y = pos[i2 + 1] - pos[i0 + 1]
+            val e2z = pos[i2 + 2] - pos[i0 + 2]
+            val nx = e1y * e2z - e1z * e2y
+            val ny = e1z * e2x - e1x * e2z
+            val nz = e1x * e2y - e1y * e2x
+            normals[i0] += nx; normals[i0 + 1] += ny; normals[i0 + 2] += nz
+            normals[i1] += nx; normals[i1 + 1] += ny; normals[i1 + 2] += nz
+            normals[i2] += nx; normals[i2 + 1] += ny; normals[i2 + 2] += nz
+        }
+        val vCount = pos.size / 3
+        for (v in 0 until vCount) {
+            val o = v * 3
+            val len = sqrt(normals[o] * normals[o] + normals[o + 1] * normals[o + 1] + normals[o + 2] * normals[o + 2])
+            if (len > 1e-6f) {
+                normals[o] /= len; normals[o + 1] /= len; normals[o + 2] /= len
+            } else {
+                normals[o] = 0f; normals[o + 1] = 1f; normals[o + 2] = 0f
+            }
+        }
+        return normals
     }
 
     private inner class GlViewportThread(private val outputSurface: Surface) : Thread("LokaraGlViewport") {
@@ -255,42 +336,41 @@ class LokaraFilamentViewportPlugin(
 
             val program = buildProgram()
             val uMvpLoc = GLES30.glGetUniformLocation(program, "uMvp")
+            val uCamPosLoc = GLES30.glGetUniformLocation(program, "uCamPos")
+            val uSunDirLoc = GLES30.glGetUniformLocation(program, "uSunDir")
+            val uSunColorLoc = GLES30.glGetUniformLocation(program, "uSunColor")
+            val uAmbientLoc = GLES30.glGetUniformLocation(program, "uAmbient")
+            val uPointEnabledLoc = GLES30.glGetUniformLocation(program, "uPointEnabled")
+            val uSpotEnabledLoc = GLES30.glGetUniformLocation(program, "uSpotEnabled")
+            val uMaterialModeLoc = GLES30.glGetUniformLocation(program, "uMaterialMode")
+            val uUnlitLoc = GLES30.glGetUniformLocation(program, "uUnlit")
 
             // Default fallback mountain pyramid so viewport paints immediately on frame 1
-            var meshPos = toFloatBuffer(
-                floatArrayOf(
-                    -8f, 0f, -8f,   8f, 0f, -8f,   8f, 0f, 8f,   -8f, 0f, 8f,
-                    0f, 5.5f, 0f
-                )
+            val defaultPos = floatArrayOf(
+                -8f, 0f, -8f,   8f, 0f, -8f,   8f, 0f, 8f,   -8f, 0f, 8f,
+                0f, 5.5f, 0f
             )
+            val defaultIdx = intArrayOf(
+                0, 1, 4,  1, 2, 4,  2, 3, 4,  3, 0, 4,
+                0, 2, 1,  0, 3, 2
+            )
+            var meshPos = toFloatBuffer(defaultPos)
+            var meshNrm = toFloatBuffer(computeSmoothNormals(defaultPos, defaultIdx))
             var meshCol = toFloatBuffer(
                 floatArrayOf(
                     0.18f, 0.56f, 0.36f,  0.18f, 0.56f, 0.36f,  0.16f, 0.64f, 0.88f,  0.16f, 0.64f, 0.88f,
                     0.96f, 0.74f, 0.22f
                 )
             )
-            var meshIdx = toIntBuffer(
-                intArrayOf(
-                    0, 1, 4,  1, 2, 4,  2, 3, 4,  3, 0, 4,
-                    0, 2, 1,  0, 3, 2
-                )
-            )
-            var indexCount = 18
-            var wireIdx = buildWireIndices(
-                intArrayOf(
-                    0, 1, 4,  1, 2, 4,  2, 3, 4,  3, 0, 4,
-                    0, 2, 1,  0, 3, 2
-                )
-            )
+            var meshIdx = toIntBuffer(defaultIdx)
+            var indexCount = defaultIdx.size
+            var wireIdx = buildWireIndices(defaultIdx)
             var wireIndexCount = wireIdx.capacity()
-            uploadedVertexCount = 5
-            uploadedTriangleCount = 6
-            uploadedMeshBytes = (15 + 15 + 18) * 4
 
-            // Subtle reference ground grid lines
             val gridVerts = buildGridLines()
             val gridPos = toFloatBuffer(gridVerts.first)
             val gridCol = toFloatBuffer(gridVerts.second)
+            val gridNrm = toFloatBuffer(FloatArray(gridVerts.first.size) { i -> if (i % 3 == 1) 1f else 0f })
             val gridVertCount = gridVerts.first.size / 3
 
             val projMatrix = FloatArray(16)
@@ -298,7 +378,6 @@ class LokaraFilamentViewportPlugin(
             val mvpMatrix = FloatArray(16)
 
             GLES30.glEnable(GLES30.GL_DEPTH_TEST)
-            GLES30.glClearColor(0.05f, 0.08f, 0.14f, 1.0f)
 
             while (running.get()) {
                 if (paused) {
@@ -309,22 +388,25 @@ class LokaraFilamentViewportPlugin(
                     continue
                 }
 
-                // Consume updated Rust procedural mesh when available
+                // Consume updated Rust procedural mesh only when dirty (zero per-frame CPU copies)
                 var newPos: FloatArray? = null
+                var newNrm: FloatArray? = null
                 var newCol: FloatArray? = null
                 var newIdx: IntArray? = null
                 if (hasPendingMesh) {
                     stateLock.withLock {
                         if (hasPendingMesh) {
-                            newPos = pendingPositions
-                            newCol = pendingColors
-                            newIdx = pendingIndices
+                            newPos = lastPositions
+                            newNrm = lastNormals
+                            newCol = lastColors
+                            newIdx = lastIndices
                             hasPendingMesh = false
                         }
                     }
                 }
-                if (newPos != null && newCol != null && newIdx != null) {
+                if (newPos != null && newNrm != null && newCol != null && newIdx != null) {
                     meshPos = toFloatBuffer(newPos!!)
+                    meshNrm = toFloatBuffer(newNrm!!)
                     meshCol = toFloatBuffer(newCol!!)
                     meshIdx = toIntBuffer(newIdx!!)
                     indexCount = newIdx!!.size
@@ -336,31 +418,80 @@ class LokaraFilamentViewportPlugin(
                 val w = viewportWidth.coerceAtLeast(1)
                 val h = viewportHeight.coerceAtLeast(1)
                 GLES30.glViewport(0, 0, w, h)
+
+                // Environment background mood & sun/ambient palette
+                when (environmentMood) {
+                    "daylight" -> {
+                        GLES30.glClearColor(0.16f, 0.28f, 0.44f, 1.0f)
+                        GLES30.glUseProgram(program)
+                        GLES30.glUniform3f(uSunColorLoc, 1.0f, 0.98f, 0.92f)
+                        GLES30.glUniform3f(uAmbientLoc, 0.28f, 0.34f, 0.42f)
+                    }
+                    "dusk" -> {
+                        GLES30.glClearColor(0.08f, 0.06f, 0.16f, 1.0f)
+                        GLES30.glUseProgram(program)
+                        GLES30.glUniform3f(uSunColorLoc, 0.92f, 0.46f, 0.52f)
+                        GLES30.glUniform3f(uAmbientLoc, 0.16f, 0.14f, 0.28f)
+                    }
+                    "alpine_mist" -> {
+                        GLES30.glClearColor(0.18f, 0.24f, 0.29f, 1.0f)
+                        GLES30.glUseProgram(program)
+                        GLES30.glUniform3f(uSunColorLoc, 0.86f, 0.92f, 0.96f)
+                        GLES30.glUniform3f(uAmbientLoc, 0.34f, 0.38f, 0.42f)
+                    }
+                    else -> { // golden_hour
+                        GLES30.glClearColor(0.07f, 0.09f, 0.16f, 1.0f)
+                        GLES30.glUseProgram(program)
+                        GLES30.glUniform3f(uSunColorLoc, 1.0f, 0.84f, 0.58f)
+                        GLES30.glUniform3f(uAmbientLoc, 0.18f, 0.22f, 0.30f)
+                    }
+                }
                 GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
 
                 val aspect = w.toFloat() / h.toFloat()
-                Matrix.perspectiveM(projMatrix, 0, 48f, aspect, 0.25f, 300f)
+                Matrix.perspectiveM(projMatrix, 0, fovDeg, aspect, 0.25f, 300f)
 
                 val camDist = distanceM.toFloat()
-                val cy = camDist * sin(pitchRad).toFloat()
+                val cy = (camDist * sin(pitchRad).toFloat()).coerceAtLeast(2.0f)
                 val horiz = camDist * cos(pitchRad).toFloat()
                 val cx = horiz * sin(yawRad).toFloat()
                 val cz = horiz * cos(yawRad).toFloat()
 
-                Matrix.setLookAtM(viewMatrix, 0, cx, cy.coerceAtLeast(2.0f), cz, 0f, 2.5f, 0f, 0f, 1f, 0f)
+                Matrix.setLookAtM(viewMatrix, 0, cx, cy, cz, 0f, 2.5f, 0f, 0f, 1f, 0f)
                 Matrix.multiplyMM(mvpMatrix, 0, projMatrix, 0, viewMatrix, 0)
 
-                GLES30.glUseProgram(program)
-                GLES30.glUniformMatrix4fv(uMvpLoc, 1, false, mvpMatrix, 0)
+                val elRad = Math.toRadians(sunElevationDeg.toDouble())
+                val azRad = Math.toRadians(sunAzimuthDeg.toDouble())
+                val sx = (cos(elRad) * sin(azRad)).toFloat()
+                val sy = sin(elRad).toFloat()
+                val sz = (cos(elRad) * cos(azRad)).toFloat()
 
-                // Draw world mesh (filled triangles or crisp wireframe lines)
+                GLES30.glUniformMatrix4fv(uMvpLoc, 1, false, mvpMatrix, 0)
+                GLES30.glUniform3f(uCamPosLoc, cx, cy, cz)
+                GLES30.glUniform3f(uSunDirLoc, sx, sy, sz)
+                GLES30.glUniform1f(uPointEnabledLoc, if (pointLightEnabled) 1f else 0f)
+                GLES30.glUniform1f(uSpotEnabledLoc, if (spotLightEnabled) 1f else 0f)
+                val matMode = when (materialPreset) {
+                    "clay_matte" -> 1f
+                    "metallic" -> 2f
+                    else -> 0f
+                }
+                GLES30.glUniform1f(uMaterialModeLoc, matMode)
+                GLES30.glUniform1f(uUnlitLoc, 0f)
+
+                // Draw world mesh
                 meshPos.position(0)
+                meshNrm.position(0)
                 meshCol.position(0)
                 GLES30.glEnableVertexAttribArray(0)
                 GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 0, meshPos)
                 GLES30.glEnableVertexAttribArray(1)
                 GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 0, meshCol)
+                GLES30.glEnableVertexAttribArray(2)
+                GLES30.glVertexAttribPointer(2, 3, GLES30.GL_FLOAT, false, 0, meshNrm)
+
                 if (showWireframe && wireIndexCount > 0) {
+                    GLES30.glUniform1f(uUnlitLoc, 1f)
                     wireIdx.position(0)
                     GLES30.glDrawElements(GLES30.GL_LINES, wireIndexCount, GLES30.GL_UNSIGNED_INT, wireIdx)
                 } else {
@@ -370,15 +501,19 @@ class LokaraFilamentViewportPlugin(
 
                 // Draw floor grid
                 if (showGrid && gridVertCount > 0) {
+                    GLES30.glUniform1f(uUnlitLoc, 1f)
                     gridPos.position(0)
                     gridCol.position(0)
+                    gridNrm.position(0)
                     GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 0, gridPos)
                     GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 0, gridCol)
+                    GLES30.glVertexAttribPointer(2, 3, GLES30.GL_FLOAT, false, 0, gridNrm)
                     GLES30.glDrawArrays(GLES30.GL_LINES, 0, gridVertCount)
                 }
 
                 GLES30.glDisableVertexAttribArray(0)
                 GLES30.glDisableVertexAttribArray(1)
+                GLES30.glDisableVertexAttribArray(2)
 
                 EGL14.eglSwapBuffers(eglDisplay, eglSurface)
                 val renderMs = (System.nanoTime() - frameStartNs) / 1_000_000.0
@@ -443,18 +578,72 @@ class LokaraFilamentViewportPlugin(
                 uniform mat4 uMvp;
                 attribute vec3 aPos;
                 attribute vec3 aColor;
+                attribute vec3 aNormal;
                 varying vec3 vColor;
+                varying vec3 vNormal;
+                varying vec3 vWorldPos;
                 void main() {
+                    vWorldPos = aPos;
+                    vNormal = aNormal;
+                    vColor = aColor;
                     gl_Position = uMvp * vec4(aPos, 1.0);
-                    float shade = clamp(0.75 + aPos.y * 0.03, 0.55, 1.15);
-                    vColor = aColor * shade;
                 }
             """.trimIndent()
             val fsSrc = """
                 precision mediump float;
+                uniform vec3 uCamPos;
+                uniform vec3 uSunDir;
+                uniform vec3 uSunColor;
+                uniform vec3 uAmbient;
+                uniform float uPointEnabled;
+                uniform float uSpotEnabled;
+                uniform float uMaterialMode;
+                uniform float uUnlit;
                 varying vec3 vColor;
+                varying vec3 vNormal;
+                varying vec3 vWorldPos;
                 void main() {
-                    gl_FragColor = vec4(vColor, 1.0);
+                    if (uUnlit > 0.5) {
+                        gl_FragColor = vec4(vColor, 1.0);
+                        return;
+                    }
+                    vec3 N = normalize(vNormal);
+                    vec3 V = normalize(uCamPos - vWorldPos);
+                    vec3 albedo = vColor;
+                    if (uMaterialMode > 0.5 && uMaterialMode < 1.5) {
+                        albedo = vec3(0.76, 0.72, 0.68); // clay matte
+                    } else if (uMaterialMode >= 1.5) {
+                        albedo = mix(vColor, vec3(0.84, 0.88, 0.94), 0.55); // metallic sheen
+                    }
+                    // Directional key sun light
+                    vec3 L = normalize(uSunDir);
+                    float ndl = max(dot(N, L), 0.0);
+                    vec3 lit = albedo * (uAmbient + uSunColor * ndl * 0.95);
+                    if (uMaterialMode >= 1.5) {
+                        vec3 H = normalize(L + V);
+                        float spec = pow(max(dot(N, H), 0.0), 32.0);
+                        lit += uSunColor * spec * 0.75;
+                    }
+                    // Warm local point light
+                    if (uPointEnabled > 0.5) {
+                        vec3 pVec = vec3(0.0, 8.5, 0.0) - vWorldPos;
+                        float pDist = length(pVec);
+                        vec3 pDir = pVec / max(pDist, 0.001);
+                        float att = 1.0 / (1.0 + 0.04 * pDist + 0.008 * pDist * pDist);
+                        float pNdl = max(dot(N, pDir), 0.0);
+                        lit += albedo * vec3(1.0, 0.72, 0.34) * pNdl * att * 1.45;
+                    }
+                    // Focused spot light toward valley center cube
+                    if (uSpotEnabled > 0.5) {
+                        vec3 sPos = vec3(6.0, 12.0, 8.0);
+                        vec3 sDir = normalize(vec3(0.0, 2.5, 0.0) - sPos);
+                        vec3 toFrag = normalize(vWorldPos - sPos);
+                        float cosAng = dot(toFrag, sDir);
+                        float cone = smoothstep(0.82, 0.94, cosAng);
+                        float sNdl = max(dot(N, -toFrag), 0.0);
+                        lit += albedo * vec3(0.65, 0.92, 1.0) * sNdl * cone * 1.8;
+                    }
+                    gl_FragColor = vec4(clamp(lit, 0.0, 1.0), 1.0);
                 }
             """.trimIndent()
             val vs = compileShader(GLES30.GL_VERTEX_SHADER, vsSrc)
@@ -464,6 +653,7 @@ class LokaraFilamentViewportPlugin(
                 GLES30.glAttachShader(prog, fs)
                 GLES30.glBindAttribLocation(prog, 0, "aPos")
                 GLES30.glBindAttribLocation(prog, 1, "aColor")
+                GLES30.glBindAttribLocation(prog, 2, "aNormal")
                 GLES30.glLinkProgram(prog)
                 GLES30.glDeleteShader(vs)
                 GLES30.glDeleteShader(fs)

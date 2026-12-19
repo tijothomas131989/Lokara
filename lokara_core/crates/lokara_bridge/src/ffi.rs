@@ -1368,6 +1368,21 @@ pub extern "C" fn lokara_get_renderer_selection_report() -> *mut c_char {
     }
 }
 
+/// Phase 6.2 returns the renderer integration contract (lights, moods, materials, lifecycle, copy policy).
+#[no_mangle]
+pub extern "C" fn lokara_get_renderer_integration_spec() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        Ok::<_, String>(crate::BridgeResponse::success(
+            lokara_renderer::RendererIntegrationSpec::v1(),
+        ))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_get_renderer_integration_spec"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety
