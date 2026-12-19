@@ -2180,11 +2180,13 @@ void main() {
       final wireChip = find.text('Wireframe');
       await tester.scrollUntilVisible(wireChip, 180, scrollable: listScroll);
       await tester.ensureVisible(wireChip);
+      await tester.pumpAndSettle();
       await tester.tap(wireChip);
       await tester.pumpAndSettle();
       final reseedChip = find.text('Reseed');
       await tester.scrollUntilVisible(reseedChip, -180, scrollable: listScroll);
       await tester.ensureVisible(reseedChip);
+      await tester.pumpAndSettle();
       await tester.tap(reseedChip);
       await tester.pump(const Duration(milliseconds: 200));
       await tester.pumpAndSettle();
@@ -2193,6 +2195,7 @@ void main() {
       // Open Renderer Selection comparison sheet
       final compareChip = find.text('Compare 6.1');
       await tester.ensureVisible(compareChip);
+      await tester.pumpAndSettle();
       await tester.tap(compareChip);
       await tester.pumpAndSettle();
       expect(
@@ -2248,17 +2251,20 @@ void main() {
       final duskChip = find.text('Dusk');
       await tester.scrollUntilVisible(duskChip, 200, scrollable: listScroll);
       await tester.ensureVisible(duskChip);
+      await tester.pumpAndSettle();
       await tester.tap(duskChip);
       await tester.pumpAndSettle();
 
       final spotChip = find.text('Spot Light');
       await tester.ensureVisible(spotChip);
+      await tester.pumpAndSettle();
       await tester.tap(spotChip);
       await tester.pumpAndSettle();
 
       final pauseBtn = find.text('Pause Surface');
       await tester.scrollUntilVisible(pauseBtn, 150, scrollable: listScroll);
       await tester.ensureVisible(pauseBtn);
+      await tester.pumpAndSettle();
       await tester.tap(pauseBtn);
       await tester.pumpAndSettle();
       expect(find.text('Resume Surface'), findsOneWidget);
@@ -2387,18 +2393,21 @@ void main() {
       final previewChip = find.text('Preview Quality');
       await tester.scrollUntilVisible(previewChip, 180, scrollable: listScroll);
       await tester.ensureVisible(previewChip);
+      await tester.pumpAndSettle();
       await tester.tap(previewChip);
       await tester.pumpAndSettle();
       expect(find.textContaining('0.14'), findsOneWidget);
 
       final finalChip = find.text('Final Quality');
       await tester.ensureVisible(finalChip);
+      await tester.pumpAndSettle();
       await tester.tap(finalChip);
       await tester.pumpAndSettle();
       expect(find.textContaining('0.22'), findsOneWidget);
 
       final fogChip = find.text('Distance Fog');
       await tester.ensureVisible(fogChip);
+      await tester.pumpAndSettle();
       await tester.tap(fogChip);
       await tester.pumpAndSettle();
       expect(find.textContaining('Fog Density'), findsNothing);
