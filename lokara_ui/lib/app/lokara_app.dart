@@ -16,6 +16,7 @@ import '../features/projects/project_detail_screen.dart';
 import '../features/projects/projects_screen.dart';
 import '../features/settings/settings_screen.dart';
 import '../features/studio_hub/ai_director_screen.dart';
+import '../features/studio_hub/camera_studio_screen.dart';
 import '../features/studio_hub/character_studio_screen.dart';
 import '../features/studio_hub/studio_hub_screens.dart';
 import '../features/world_editor/world_editor_screen.dart';
@@ -36,6 +37,7 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
   bool _viewingProjectDetail = false;
   bool _viewingAiDirector = false;
   bool _viewingCharacterStudio = false;
+  bool _viewingCameraStudio = false;
 
   @override
   void initState() {
@@ -120,6 +122,7 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
       _viewingProjectDetail = false;
       _viewingAiDirector = false;
       _viewingCharacterStudio = false;
+      _viewingCameraStudio = false;
     });
     _studioController.persistUiSession(
       selectedTabIndex: safeIndex,
@@ -309,18 +312,31 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
                                 onOpenSettings: () => _selectTab(7),
                                 onOpenWorldEditor: () => _selectTab(5),
                               )
-                            : StudioProductionScreen(
-                                controller: _studioController,
-                                onOpenDiagnostics: _openDiagnostics,
-                                onOpenWorldEditor: () => _selectTab(5),
-                                onOpenProjects: () => _selectTab(1),
-                                onOpenSettings: () => _selectTab(7),
-                                onOpenAiDirector: () =>
-                                    setState(() => _viewingAiDirector = true),
-                                onOpenCharacterStudio: () => setState(
-                                  () => _viewingCharacterStudio = true,
-                                ),
-                              )),
+                            : (_viewingCameraStudio
+                                  ? CameraStudioScreen(
+                                      controller: _studioController,
+                                      onBack: () => setState(
+                                        () => _viewingCameraStudio = false,
+                                      ),
+                                      onOpenSettings: () => _selectTab(7),
+                                      onOpenWorldEditor: () => _selectTab(5),
+                                    )
+                                  : StudioProductionScreen(
+                                      controller: _studioController,
+                                      onOpenDiagnostics: _openDiagnostics,
+                                      onOpenWorldEditor: () => _selectTab(5),
+                                      onOpenProjects: () => _selectTab(1),
+                                      onOpenSettings: () => _selectTab(7),
+                                      onOpenAiDirector: () => setState(
+                                        () => _viewingAiDirector = true,
+                                      ),
+                                      onOpenCharacterStudio: () => setState(
+                                        () => _viewingCharacterStudio = true,
+                                      ),
+                                      onOpenCameraStudio: () => setState(
+                                        () => _viewingCameraStudio = true,
+                                      ),
+                                    ))),
                 4 => LokaraLibraryHubScreen(
                   controller: _studioController,
                   onOpenWorldEditor: () => _selectTab(5),

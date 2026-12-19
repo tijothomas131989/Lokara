@@ -15,6 +15,7 @@ import 'package:lokara_ui/features/projects/project_detail_screen.dart';
 import 'package:lokara_ui/features/projects/projects_screen.dart';
 import 'package:lokara_ui/features/settings/settings_screen.dart';
 import 'package:lokara_ui/features/studio_hub/ai_director_screen.dart';
+import 'package:lokara_ui/features/studio_hub/camera_studio_screen.dart';
 import 'package:lokara_ui/features/studio_hub/character_studio_screen.dart';
 import 'package:lokara_ui/features/studio_hub/studio_hub_screens.dart';
 import 'package:lokara_ui/features/world_editor/software_viewport_painter.dart';
@@ -3852,6 +3853,97 @@ void main() {
       await tester.tap(addSceneBtn);
       await tester.pump();
       expect(editorCalls, 1);
+    },
+  );
+
+  testWidgets(
+    'Concept CameraStudio page renders CameraStudio.dc.html sections, lens/path controls, and all 20 themes',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final ctrl = LokaraStudioController();
+      final themeCtrl = LokaraThemeController();
+      addTearDown(ctrl.dispose);
+      addTearDown(themeCtrl.dispose);
+
+      var backCalls = 0;
+
+      for (final family in LokaraThemeFamily.values) {
+        for (final mode in LokaraThemeMode.values) {
+          themeCtrl.setFamily(family);
+          themeCtrl.setMode(mode);
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: LokaraThemeFactory.buildThemeData(
+                family: themeCtrl.family,
+                mode: themeCtrl.mode,
+              ),
+              home: Scaffold(
+                body: ListenableBuilder(
+                  listenable: Listenable.merge([ctrl, themeCtrl]),
+                  builder: (context, _) => CameraStudioScreen(
+                    controller: ctrl,
+                    onBack: () => backCalls++,
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(find.text('Camera Studio'), findsOneWidget);
+        }
+      }
+
+      // Header Back works at top of list
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pump();
+      expect(backCalls, 1);
+
+      for (final label in const [
+        'Frame shots and direct camera moves',
+        'Shot 02',
+        '35 mm',
+        '16:9',
+        'Orbit',
+        'Free-fly',
+        'Track',
+        'Shots',
+        'Shot 01',
+        'Shot 03',
+        'New Shot',
+        'Lens and Framing',
+        'Wide',
+        'Medium',
+        'Close-up',
+        'Aerial',
+        'Focal Length',
+        'Depth of Field',
+        'Focus Distance',
+        'Camera Movement',
+        'Static',
+        'Pan and Tilt',
+        'Dolly',
+        'Crane',
+        'Drone',
+        'Track Subject',
+        'Camera Path',
+        'Preview Path',
+        'Add Keyframe',
+        'Send to Timeline',
+        'Save Shot',
+      ]) {
+        expect(find.text(label), findsWidgets);
+      }
+
+      // Switch framing preset to Close-up -> updates Focal Length to 85 mm
+      final closeUpBtn = find.text('Close-up');
+      await tester.ensureVisible(closeUpBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(closeUpBtn);
+      await tester.pump();
+      expect(find.text('85 mm'), findsWidgets);
     },
   );
 }

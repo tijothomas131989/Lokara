@@ -21,6 +21,7 @@ class StudioProductionScreen extends StatefulWidget {
     this.onOpenSettings,
     this.onOpenAiDirector,
     this.onOpenCharacterStudio,
+    this.onOpenCameraStudio,
   });
 
   final LokaraStudioController controller;
@@ -30,6 +31,7 @@ class StudioProductionScreen extends StatefulWidget {
   final VoidCallback? onOpenSettings;
   final VoidCallback? onOpenAiDirector;
   final VoidCallback? onOpenCharacterStudio;
+  final VoidCallback? onOpenCameraStudio;
 
   @override
   State<StudioProductionScreen> createState() => _StudioProductionScreenState();
@@ -537,7 +539,7 @@ class _StudioProductionScreenState extends State<StudioProductionScreen> {
                           child: _StudioToolCard(
                             title: 'Camera Studio',
                             desc: 'Paths, lenses, keyframes',
-                            onTap: openWorld,
+                            onTap: widget.onOpenCameraStudio ?? openWorld,
                             media: Image.asset(
                               'assets/concept/create/new_scene.jpg',
                               fit: BoxFit.cover,
