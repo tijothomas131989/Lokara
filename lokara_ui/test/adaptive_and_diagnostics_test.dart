@@ -2985,7 +2985,8 @@ void main() {
       // Tap gold-ringed Profile & Settings button -> opens SettingsScreen
       await tester.tap(find.byTooltip('Profile and settings'));
       await tester.pumpAndSettle();
-      final langFinder = find.text('Language');
+      expect(find.byType(SettingsScreen), findsOneWidget);
+      final langFinder = find.text('Español');
       await tester.scrollUntilVisible(
         langFinder,
         240,
