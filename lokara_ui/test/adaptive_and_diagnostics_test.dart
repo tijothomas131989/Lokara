@@ -3336,4 +3336,74 @@ void main() {
       expect(find.text('5 items · kept for 30 days'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'Concept Settings page renders Settings.dc.html sections, 5x2 swatch grid, and all 20 themes',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final ctrl = LokaraStudioController();
+      final themeCtrl = LokaraThemeController();
+      addTearDown(ctrl.dispose);
+      addTearDown(themeCtrl.dispose);
+
+      for (final family in LokaraThemeFamily.values) {
+        for (final mode in LokaraThemeMode.values) {
+          themeCtrl.setFamily(family);
+          themeCtrl.setMode(mode);
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: LokaraThemeFactory.buildThemeData(
+                family: themeCtrl.family,
+                mode: themeCtrl.mode,
+              ),
+              home: Scaffold(
+                body: ListenableBuilder(
+                  listenable: themeCtrl,
+                  builder: (context, _) => SettingsScreen(
+                    themeController: themeCtrl,
+                    studioController: ctrl,
+                    onOpenDiagnostics: () {},
+                    onBack: () {},
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(find.text('Settings'), findsOneWidget);
+        }
+      }
+
+      final scroll = find.byType(Scrollable).first;
+      for (final label in const [
+        'Profile, theme and app preferences',
+        'User Profile',
+        'App Theme',
+        '10 families × 2 modes. Changes apply instantly.',
+        'AI and Models',
+        'Model Manager',
+        'Quality and Performance',
+        'Default Quality',
+        'Storage and Backup',
+        'Auto Backup',
+        'General',
+        'Language',
+        'Text Size',
+        'Reduce Motion',
+        'Privacy and Security',
+        'Keep Projects Private',
+        'Support and About',
+        'Diagnostics',
+        'About LOKARA',
+        'Sign Out',
+      ]) {
+        final f = find.text(label);
+        await tester.scrollUntilVisible(f.first, 240, scrollable: scroll);
+        expect(f, findsWidgets);
+      }
+    },
+  );
 }
