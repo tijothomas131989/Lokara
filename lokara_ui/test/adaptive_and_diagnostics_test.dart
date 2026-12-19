@@ -11,6 +11,7 @@ import 'package:lokara_ui/features/create_studio/create_studio_screen.dart';
 import 'package:lokara_ui/features/diagnostics/diagnostics_screen.dart';
 import 'package:lokara_ui/features/home/home_screen.dart';
 import 'package:lokara_ui/features/library/library_screen.dart';
+import 'package:lokara_ui/features/projects/project_detail_screen.dart';
 import 'package:lokara_ui/features/projects/projects_screen.dart';
 import 'package:lokara_ui/features/settings/settings_screen.dart';
 import 'package:lokara_ui/features/studio_hub/studio_hub_screens.dart';
@@ -3407,6 +3408,143 @@ void main() {
         await tester.scrollUntilVisible(f.first, 240, scrollable: scroll);
         expect(f, findsWidgets);
       }
+    },
+  );
+
+  testWidgets(
+    'Concept ProjectDetail page renders ProjectDetail.dc.html sections, wires actions, and all 20 themes',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final ctrl = LokaraStudioController();
+      final themeCtrl = LokaraThemeController();
+      addTearDown(ctrl.dispose);
+      addTearDown(themeCtrl.dispose);
+
+      var backCalls = 0;
+      var editorCalls = 0;
+      var studioCalls = 0;
+      var logicCalls = 0;
+      var libraryCalls = 0;
+
+      for (final family in LokaraThemeFamily.values) {
+        for (final mode in LokaraThemeMode.values) {
+          themeCtrl.setFamily(family);
+          themeCtrl.setMode(mode);
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: LokaraThemeFactory.buildThemeData(
+                family: themeCtrl.family,
+                mode: themeCtrl.mode,
+              ),
+              home: Scaffold(
+                body: ListenableBuilder(
+                  listenable: Listenable.merge([ctrl, themeCtrl]),
+                  builder: (context, _) => ProjectDetailScreen(
+                    controller: ctrl,
+                    onBack: () => backCalls++,
+                    onOpenEditor: () => editorCalls++,
+                    onOpenStudio: () => studioCalls++,
+                    onOpenWorldLogic: () => logicCalls++,
+                    onOpenLibrary: () => libraryCalls++,
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(find.text('Production Progress'), findsOneWidget);
+        }
+      }
+
+      for (final label in const [
+        '3D World',
+        'Story',
+        'Plan',
+        'World',
+        'Cast',
+        'Camera',
+        'Render',
+        'Continue',
+        'AI Director',
+        'Project Workspace',
+        'Story and Script',
+        'Characters',
+        'Cameras',
+        'Timeline',
+        'Audio',
+        'Assets',
+        'Exports',
+        'Scenes',
+        'The Ark Rises',
+        'Storm Gathers',
+        'Rising Water',
+        'Project Settings',
+        'Quality and Models',
+        'Storage',
+        'Version History',
+        'Backup and Recovery',
+        'Auto-save Session',
+        'Duplicate',
+        'Archive',
+        'Delete',
+      ]) {
+        expect(find.text(label), findsWidgets);
+      }
+
+      // Wire checks for Continue, AI Director, Back, and Storage sheet
+      final continueBtn = find.text('Continue');
+      await tester.ensureVisible(continueBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(continueBtn);
+      await tester.pump();
+      expect(editorCalls, 1);
+
+      final aiDirectorBtn = find.text('AI Director').first;
+      await tester.ensureVisible(aiDirectorBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(aiDirectorBtn);
+      await tester.pump();
+      expect(studioCalls, 1);
+
+      final storyTile = find.text('Story and Script');
+      await tester.ensureVisible(storyTile);
+      await tester.pumpAndSettle();
+      await tester.tap(storyTile);
+      await tester.pump();
+      expect(logicCalls, 1);
+
+      final assetsTile = find.text('Assets').first;
+      await tester.ensureVisible(assetsTile);
+      await tester.pumpAndSettle();
+      await tester.tap(assetsTile);
+      await tester.pump();
+      expect(libraryCalls, 0); // first 'Assets' is the overview metric pill
+
+      final assetsWorkspaceTile = find.text('Assets').last;
+      await tester.ensureVisible(assetsWorkspaceTile);
+      await tester.pumpAndSettle();
+      await tester.tap(assetsWorkspaceTile);
+      await tester.pump();
+      expect(libraryCalls, 1);
+
+      final backBtn = find.byTooltip('Back to projects');
+      await tester.ensureVisible(backBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(backBtn);
+      await tester.pump();
+      expect(backCalls, 1);
+
+      // Confirm real Storage & Integrity sheet opens
+      final storageRow = find.text('Storage');
+      await tester.ensureVisible(storageRow);
+      await tester.pumpAndSettle();
+      await tester.tap(storageRow);
+      await tester.pumpAndSettle();
+      expect(find.text('Run Integrity Audit'), findsOneWidget);
+      expect(find.text('Clear Cache'), findsOneWidget);
     },
   );
 }

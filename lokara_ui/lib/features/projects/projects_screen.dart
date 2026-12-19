@@ -30,6 +30,7 @@ class ProjectsHomeScreen extends StatefulWidget {
     required this.controller,
     required this.onOpenEditor,
     required this.onOpenCreate,
+    this.onOpenProjectDetail,
     this.onOpenStudio,
     this.onOpenSettings,
     this.onOpenDiagnostics,
@@ -38,6 +39,7 @@ class ProjectsHomeScreen extends StatefulWidget {
   final LokaraStudioController controller;
   final VoidCallback onOpenEditor;
   final VoidCallback onOpenCreate;
+  final VoidCallback? onOpenProjectDetail;
   final VoidCallback? onOpenStudio;
   final VoidCallback? onOpenSettings;
   final VoidCallback? onOpenDiagnostics;
@@ -491,7 +493,8 @@ class _ProjectsHomeScreenState extends State<ProjectsHomeScreen> {
                           tags: _tagSets[i % _tagSets.length],
                           onOpen: () {
                             controller.openProject(visible[i].projectId);
-                            widget.onOpenEditor();
+                            (widget.onOpenProjectDetail ??
+                                widget.onOpenEditor)();
                           },
                           onMenuAction: (action) =>
                               _handleMenuAction(context, visible[i], action),

@@ -12,6 +12,7 @@ import '../features/create_studio/create_studio_screen.dart';
 import '../features/diagnostics/diagnostics_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/library/library_screen.dart';
+import '../features/projects/project_detail_screen.dart';
 import '../features/projects/projects_screen.dart';
 import '../features/settings/settings_screen.dart';
 import '../features/studio_hub/studio_hub_screens.dart';
@@ -30,6 +31,7 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
   final LokaraStudioController _studioController = LokaraStudioController();
   final GlobalKey<NavigatorState> _navKey = GlobalKey<NavigatorState>();
   int _selectedIndex = 0;
+  bool _viewingProjectDetail = false;
 
   @override
   void initState() {
@@ -109,7 +111,10 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
 
   void _selectTab(int nextIndex) {
     final safeIndex = nextIndex.clamp(0, 7);
-    setState(() => _selectedIndex = safeIndex);
+    setState(() {
+      _selectedIndex = safeIndex;
+      _viewingProjectDetail = false;
+    });
     _studioController.persistUiSession(
       selectedTabIndex: safeIndex,
       themeFamily: _themeController.family.name,
@@ -246,14 +251,27 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
                   onOpenSettings: () => _selectTab(7),
                   onOpenDiagnostics: _openDiagnostics,
                 ),
-                1 => ProjectsHomeScreen(
-                  controller: _studioController,
-                  onOpenEditor: () => _selectTab(5),
-                  onOpenCreate: () => _selectTab(2),
-                  onOpenStudio: () => _selectTab(3),
-                  onOpenSettings: () => _selectTab(7),
-                  onOpenDiagnostics: _openDiagnostics,
-                ),
+                1 =>
+                  _viewingProjectDetail
+                      ? ProjectDetailScreen(
+                          controller: _studioController,
+                          onBack: () =>
+                              setState(() => _viewingProjectDetail = false),
+                          onOpenEditor: () => _selectTab(5),
+                          onOpenStudio: () => _selectTab(3),
+                          onOpenWorldLogic: () => _selectTab(6),
+                          onOpenLibrary: () => _selectTab(4),
+                        )
+                      : ProjectsHomeScreen(
+                          controller: _studioController,
+                          onOpenEditor: () => _selectTab(5),
+                          onOpenProjectDetail: () =>
+                              setState(() => _viewingProjectDetail = true),
+                          onOpenCreate: () => _selectTab(2),
+                          onOpenStudio: () => _selectTab(3),
+                          onOpenSettings: () => _selectTab(7),
+                          onOpenDiagnostics: _openDiagnostics,
+                        ),
                 2 => CreateStudioScreen(
                   controller: _studioController,
                   onCreated: () => _selectTab(5),
