@@ -841,14 +841,15 @@ class _LokaraLibraryHubScreenState extends State<LokaraLibraryHubScreen> {
                             ),
                           ),
                           const SizedBox(height: 8),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
+                          Wrap(
+                            alignment: WrapAlignment.center,
+                            spacing: 14,
+                            runSpacing: 4,
                             children: [
                               _LegendDot(
                                 color: c.info,
                                 label: 'Reusable 5.1 GB',
                               ),
-                              const SizedBox(width: 14),
                               _LegendDot(
                                 color: c.warning,
                                 label: 'Project 2.3 GB',
