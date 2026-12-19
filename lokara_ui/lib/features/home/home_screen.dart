@@ -267,7 +267,7 @@ class LokaraConceptHomeScreen extends StatelessWidget {
                   ),
                   (
                     label: 'Import Asset',
-                    icon: Icons.deployed_code_outlined,
+                    icon: Icons.view_in_ar_rounded,
                     badgeIcon: Icons.add_rounded,
                     tint: c.success,
                     onTap: onOpenProjects,
