@@ -2341,13 +2341,14 @@ void main() {
       // Switch debug view to Normals and enable Dev HUD
       final listScroll = find.byType(Scrollable).first;
       final normalsChip = find.text('Normals');
-      await tester.scrollUntilVisible(normalsChip, 180, scrollable: listScroll);
       await tester.ensureVisible(normalsChip);
+      await tester.pumpAndSettle();
       await tester.tap(normalsChip);
       await tester.pumpAndSettle();
 
       final devHudChip = find.text('Dev HUD');
       await tester.ensureVisible(devHudChip);
+      await tester.pumpAndSettle();
       await tester.tap(devHudChip);
       await tester.pumpAndSettle();
 
