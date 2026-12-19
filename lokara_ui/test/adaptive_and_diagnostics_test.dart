@@ -3494,7 +3494,12 @@ void main() {
         expect(find.text(label), findsWidgets);
       }
 
-      // Wire checks for Continue, AI Director, Back, and Storage sheet
+      // Wire checks for Back, Continue, AI Director, Story, Assets, and Storage sheet
+      final backBtn = find.byTooltip('Back to projects');
+      await tester.tap(backBtn);
+      await tester.pump();
+      expect(backCalls, 1);
+
       final continueBtn = find.text('Continue');
       await tester.ensureVisible(continueBtn);
       await tester.pumpAndSettle();
@@ -3529,13 +3534,6 @@ void main() {
       await tester.tap(assetsWorkspaceTile);
       await tester.pump();
       expect(libraryCalls, 1);
-
-      final backBtn = find.byTooltip('Back to projects');
-      await tester.ensureVisible(backBtn);
-      await tester.pumpAndSettle();
-      await tester.tap(backBtn);
-      await tester.pump();
-      expect(backCalls, 1);
 
       // Confirm real Storage & Integrity sheet opens
       final storageRow = find.text('Storage');
