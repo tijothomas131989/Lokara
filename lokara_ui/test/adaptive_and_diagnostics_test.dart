@@ -13,6 +13,7 @@ import 'package:lokara_ui/features/home/home_screen.dart';
 import 'package:lokara_ui/features/library/library_screen.dart';
 import 'package:lokara_ui/features/projects/project_detail_screen.dart';
 import 'package:lokara_ui/features/projects/projects_screen.dart';
+import 'package:lokara_ui/features/settings/model_hub_screen.dart';
 import 'package:lokara_ui/features/settings/settings_screen.dart';
 import 'package:lokara_ui/features/studio_hub/ai_director_screen.dart';
 import 'package:lokara_ui/features/studio_hub/camera_studio_screen.dart';
@@ -4324,6 +4325,81 @@ void main() {
       expect(find.text('3D Print Settings'), findsOneWidget);
       expect(find.text('STL'), findsOneWidget);
       expect(find.text('3MF'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Concept ModelHub page renders ModelHub.dc.html sections, task filter, and all 20 themes',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final ctrl = LokaraStudioController();
+      final themeCtrl = LokaraThemeController();
+      addTearDown(ctrl.dispose);
+      addTearDown(themeCtrl.dispose);
+
+      var backCalls = 0;
+
+      for (final family in LokaraThemeFamily.values) {
+        for (final mode in LokaraThemeMode.values) {
+          themeCtrl.setFamily(family);
+          themeCtrl.setMode(mode);
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: LokaraThemeFactory.buildThemeData(
+                family: themeCtrl.family,
+                mode: themeCtrl.mode,
+              ),
+              home: Scaffold(
+                body: ListenableBuilder(
+                  listenable: Listenable.merge([ctrl, themeCtrl]),
+                  builder: (context, _) => ModelHubScreen(
+                    controller: ctrl,
+                    onBack: () => backCalls++,
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(find.text('Model Hub'), findsOneWidget);
+        }
+      }
+
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pump();
+      expect(backCalls, 1);
+
+      for (final label in const [
+        'AI models for every creative task',
+        'Device Fit',
+        'Recommended',
+        'Ministral 3 3B',
+        'Models by Task',
+        'Story and Narrative',
+        'World and Environment',
+        'Character and Animation',
+        'Camera and Cinematic',
+        'Image Understanding',
+        'Depth Estimation',
+        'Voice, Dialogue and Sound',
+        'Installed Models',
+        'Check Updates',
+        'Manage Storage',
+      ]) {
+        expect(find.text(label), findsWidgets);
+      }
+
+      // Filter by Depth -> hides Story and Narrative
+      final depthChip = find.text('Depth').first;
+      await tester.ensureVisible(depthChip);
+      await tester.pumpAndSettle();
+      await tester.tap(depthChip);
+      await tester.pump();
+      expect(find.text('Depth Estimation'), findsOneWidget);
+      expect(find.text('Story and Narrative'), findsNothing);
     },
   );
 }

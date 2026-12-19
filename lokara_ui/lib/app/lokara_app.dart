@@ -14,6 +14,7 @@ import '../features/home/home_screen.dart';
 import '../features/library/library_screen.dart';
 import '../features/projects/project_detail_screen.dart';
 import '../features/projects/projects_screen.dart';
+import '../features/settings/model_hub_screen.dart';
 import '../features/settings/settings_screen.dart';
 import '../features/studio_hub/ai_director_screen.dart';
 import '../features/studio_hub/camera_studio_screen.dart';
@@ -40,6 +41,7 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
   int _selectedIndex = 0;
   bool _viewingProjectDetail = false;
   String? _studioSubpage;
+  String? _settingsSubpage;
 
   @override
   void initState() {
@@ -123,6 +125,7 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
       _selectedIndex = safeIndex;
       _viewingProjectDetail = false;
       _studioSubpage = null;
+      _settingsSubpage = null;
     });
     _studioController.persistUiSession(
       selectedTabIndex: safeIndex,
@@ -371,12 +374,20 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
                   onOpenSettings: () => _selectTab(7),
                 ),
                 6 => WorldLogicScreen(controller: _studioController),
-                _ => SettingsScreen(
-                  themeController: _themeController,
-                  studioController: _studioController,
-                  onOpenDiagnostics: _openDiagnostics,
-                  onBack: () => _selectTab(0),
-                ),
+                _ => switch (_settingsSubpage) {
+                  'model_hub' => ModelHubScreen(
+                    controller: _studioController,
+                    onBack: () => setState(() => _settingsSubpage = null),
+                  ),
+                  _ => SettingsScreen(
+                    themeController: _themeController,
+                    studioController: _studioController,
+                    onOpenDiagnostics: _openDiagnostics,
+                    onOpenModelHub: () =>
+                        setState(() => _settingsSubpage = 'model_hub'),
+                    onBack: () => _selectTab(0),
+                  ),
+                },
               },
             ),
           ),

@@ -19,12 +19,14 @@ class SettingsScreen extends StatefulWidget {
     required this.studioController,
     required this.onOpenDiagnostics,
     this.onBack,
+    this.onOpenModelHub,
   });
 
   final LokaraThemeController themeController;
   final LokaraStudioController studioController;
   final VoidCallback onOpenDiagnostics;
   final VoidCallback? onBack;
+  final VoidCallback? onOpenModelHub;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -891,7 +893,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             title: 'Model Manager',
                             subtitle: 'Installed models and versions',
                             trailing: '3 installed',
-                            onTap: onOpenDiagnostics,
+                            onTap: widget.onOpenModelHub ?? onOpenDiagnostics,
                           ),
                           _rowDivider(c),
                           _SettingsNavRow(

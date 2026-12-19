@@ -1288,3 +1288,199 @@ class LokaraThemeIconBadge extends StatelessWidget {
     );
   }
 }
+
+/// Shared 20-theme hero header for concept subpages (Pages 16–22).
+///
+/// Uses masked `hero_bg.jpg`, circular glass Back/action buttons, feathered
+/// [LokaraAppEmblem], gold icon + metallic gradient wordmark, and subtitle.
+class LokaraConceptSubpageHeader extends StatelessWidget {
+  const LokaraConceptSubpageHeader({
+    super.key,
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    this.onBack,
+    this.onRightAction,
+    this.rightActionIcon = Icons.tune_rounded,
+    this.rightActionTooltip = 'Settings',
+    this.bgAlignment = const Alignment(0.92, 0.0),
+  });
+
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final VoidCallback? onBack;
+  final VoidCallback? onRightAction;
+  final IconData rightActionIcon;
+  final String rightActionTooltip;
+  final Alignment bgAlignment;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = LokaraColors.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final topInset = MediaQuery.paddingOf(context).top;
+    final gold = LokaraConceptPalette.goldMid(context);
+
+    return SizedBox(
+      height: 158 + topInset,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          ShaderMask(
+            blendMode: BlendMode.dstIn,
+            shaderCallback: (rect) => LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              stops: const [0.0, 0.62, 1.0],
+              colors: [
+                c.backgroundStart,
+                c.backgroundStart,
+                c.backgroundStart.withValues(alpha: 0.0),
+              ],
+            ).createShader(rect),
+            child: Image.asset(
+              'assets/concept/home/hero_bg.jpg',
+              fit: BoxFit.cover,
+              alignment: bgAlignment,
+            ),
+          ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.centerLeft,
+                end: Alignment.centerRight,
+                stops: const [0.0, 0.45, 0.80],
+                colors: [
+                  c.backgroundStart.withValues(alpha: isDark ? 0.88 : 0.92),
+                  c.backgroundStart.withValues(alpha: isDark ? 0.50 : 0.58),
+                  c.backgroundStart.withValues(alpha: 0.0),
+                ],
+              ),
+            ),
+          ),
+          if (onBack != null)
+            Positioned(
+              left: 12,
+              top: topInset + 10,
+              child: Tooltip(
+                message: 'Back',
+                child: GestureDetector(
+                  onTap: onBack,
+                  child: Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: c.hudGlassSurface.withValues(
+                        alpha: isDark ? 0.72 : 0.90,
+                      ),
+                      border: Border.all(
+                        color: c.hudGlassBorder.withValues(alpha: 0.65),
+                      ),
+                    ),
+                    child: Icon(
+                      Icons.chevron_left_rounded,
+                      size: 26,
+                      color: c.hudGlassText,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          Positioned(
+            left: onBack != null ? 64 : 8,
+            top: topInset + 2,
+            child: const LokaraAppEmblem(size: 74),
+          ),
+          if (onRightAction != null)
+            Positioned(
+              right: 12,
+              top: topInset + 10,
+              child: Tooltip(
+                message: rightActionTooltip,
+                child: GestureDetector(
+                  onTap: onRightAction,
+                  child: Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: c.hudGlassSurface.withValues(
+                        alpha: isDark ? 0.72 : 0.90,
+                      ),
+                      border: Border.all(
+                        color: c.hudGlassBorder.withValues(alpha: 0.65),
+                      ),
+                    ),
+                    child: Icon(
+                      rightActionIcon,
+                      size: 21,
+                      color: c.hudGlassText,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          Positioned(
+            left: 14,
+            right: 14,
+            top: topInset + 88,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  icon,
+                  size: 30,
+                  color: gold,
+                  shadows: [
+                    Shadow(color: gold.withValues(alpha: 0.55), blurRadius: 10),
+                  ],
+                ),
+                const SizedBox(width: 8),
+                Flexible(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: ShaderMask(
+                      blendMode: BlendMode.srcIn,
+                      shaderCallback: (rect) =>
+                          LokaraConceptPalette.wordmarkGradient(context)
+                              .createShader(rect),
+                      child: Text(
+                        title,
+                        style: Theme.of(context).textTheme.headlineMedium
+                            ?.copyWith(
+                              fontSize: 27,
+                              height: 1.0,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 0.4,
+                              color: c.heading,
+                            ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Positioned(
+            left: 15,
+            right: 14,
+            top: topInset + 126,
+            child: Text(
+              subtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                color: c.textPrimary.withValues(alpha: 0.90),
+                fontWeight: FontWeight.w500,
+                fontSize: 12.2,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
