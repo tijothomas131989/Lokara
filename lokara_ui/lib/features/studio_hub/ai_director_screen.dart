@@ -606,11 +606,11 @@ class _AIDirectorScreenState extends State<AIDirectorScreen> {
                             const SizedBox(height: 7),
                           ],
                           const SizedBox(height: 2),
-                          Wrap(
+                          const Wrap(
                             alignment: WrapAlignment.center,
                             spacing: 6,
                             runSpacing: 6,
-                            children: const [
+                            children: [
                               _MetaPill(
                                 icon: Icons.schedule_rounded,
                                 label: '~12 min Generation',
