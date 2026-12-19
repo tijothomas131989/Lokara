@@ -2866,15 +2866,19 @@ void main() {
       final themeCtrl = LokaraThemeController();
       addTearDown(themeCtrl.dispose);
 
-      Widget buildEditor() => MaterialApp(
-        theme: LokaraThemeFactory.buildThemeData(
-          family: themeCtrl.family,
-          mode: themeCtrl.mode,
-        ),
-        home: Scaffold(body: WorldEditorScreen(controller: ctrl)),
+      final themeData = LokaraThemeFactory.buildThemeData(
+        family: themeCtrl.family,
+        mode: themeCtrl.mode,
       );
 
-      await tester.pumpWidget(buildEditor());
+      Widget buildEditor(Key key) => MaterialApp(
+        theme: themeData,
+        home: Scaffold(
+          body: WorldEditorScreen(key: key, controller: ctrl),
+        ),
+      );
+
+      await tester.pumpWidget(buildEditor(const ValueKey('initial')));
       await tester.pumpAndSettle();
 
       final listScroll = find.byType(Scrollable).first;
@@ -2902,9 +2906,11 @@ void main() {
       expect(find.textContaining('World saved'), findsOneWidget);
 
       // Simulate closing and reopening the editor from persisted storage
-      await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+      await tester.pumpWidget(
+        MaterialApp(theme: themeData, home: const SizedBox.shrink()),
+      );
       await tester.pumpAndSettle();
-      await tester.pumpWidget(buildEditor());
+      await tester.pumpWidget(buildEditor(const ValueKey('reopened')));
       await tester.pumpAndSettle();
 
       final listScroll2 = find.byType(Scrollable).first;
