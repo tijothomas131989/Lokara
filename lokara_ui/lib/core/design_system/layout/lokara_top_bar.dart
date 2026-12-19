@@ -4,6 +4,7 @@ import '../theme/lokara_color_tokens.dart';
 import '../theme/lokara_gradients.dart';
 import '../theme/lokara_theme_engine.dart';
 import '../theme/lokara_theme_family.dart';
+import '../widgets/lokara_concept_primitives.dart';
 
 /// Single Page Title Rule: Every screen's page title lives exclusively inside
 /// [LokaraTopBar] and is center-aligned across all form factors.
@@ -46,17 +47,12 @@ class LokaraTopBar extends StatelessWidget implements PreferredSizeWidget {
                   alignment: AlignmentDirectional.centerStart,
                   child:
                       leading ??
-                      Padding(
-                        padding: const EdgeInsetsDirectional.only(start: 12),
-                        child: ClipRRect(
-                          borderRadius: BorderRadius.circular(10),
-                          child: Image.asset(
-                            'assets/icons/lokara_icon.png',
-                            width: 36,
-                            height: 36,
-                            fit: BoxFit.cover,
-                            semanticLabel: 'LOKARA emblem',
-                          ),
+                      const Padding(
+                        padding: EdgeInsetsDirectional.only(start: 12),
+                        child: LokaraAppEmblem(
+                          size: 38,
+                          semanticLabel: 'LOKARA emblem',
+                          showSubtleRim: true,
                         ),
                       ),
                 ),

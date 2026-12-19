@@ -485,10 +485,12 @@ class _StudioProductionScreenState extends State<StudioProductionScreen> {
                                   ),
                                 ),
                                 Center(
-                                  child: Image.asset(
-                                    'assets/concept/home/status_ai_brain.png',
-                                    height: 68,
-                                    fit: BoxFit.contain,
+                                  child: LokaraThemeIconBadge(
+                                    icon: Icons.psychology_rounded,
+                                    badgeIcon: Icons.auto_awesome_rounded,
+                                    tint: c.accentLight,
+                                    size: 52,
+                                    circular: true,
                                   ),
                                 ),
                               ],
@@ -581,11 +583,10 @@ class _StudioProductionScreenState extends State<StudioProductionScreen> {
                         children: [
                           Row(
                             children: [
-                              Image.asset(
-                                'assets/concept/projects/tool_export_center.png',
-                                width: 52,
-                                height: 48,
-                                fit: BoxFit.contain,
+                              LokaraThemeIconBadge(
+                                icon: Icons.ios_share_rounded,
+                                tint: c.warning,
+                                size: 42,
                               ),
                               const SizedBox(width: 8),
                               Expanded(
@@ -763,16 +764,7 @@ class _StudioHeroHeader extends StatelessWidget {
           Positioned(
             left: 6,
             top: topInset + 2,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(20),
-              child: Image.asset(
-                'assets/icons/lokara_icon.png',
-                width: 78,
-                height: 78,
-                fit: BoxFit.cover,
-                semanticLabel: 'LOKARA logo',
-              ),
-            ),
+            child: const LokaraAppEmblem(size: 80),
           ),
           if (showActions)
             Positioned(

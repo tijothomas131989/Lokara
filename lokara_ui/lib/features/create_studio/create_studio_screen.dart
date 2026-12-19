@@ -448,11 +448,11 @@ class _CreateStudioScreenState extends State<CreateStudioScreen> {
                             'Import Project: Open an existing project',
                         child: Row(
                           children: [
-                            Image.asset(
-                              'assets/concept/create/import_project.png',
-                              width: 50,
-                              height: 48,
-                              fit: BoxFit.contain,
+                            LokaraThemeIconBadge(
+                              icon: Icons.drive_folder_upload_rounded,
+                              badgeIcon: Icons.add_rounded,
+                              tint: c.info,
+                              size: 42,
                             ),
                             const SizedBox(width: 8),
                             Expanded(

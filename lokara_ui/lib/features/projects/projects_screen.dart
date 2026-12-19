@@ -506,16 +506,20 @@ class _ProjectsHomeScreenState extends State<ProjectsHomeScreen> {
                     const SizedBox(height: 8),
                     Row(
                       children: [
-                        for (final (idx, img, label, onTap) in [
+                        for (final (idx, icon, badge, tint, label, onTap) in [
                           (
                             0,
-                            'assets/concept/projects/action_new_project.png',
+                            Icons.movie_creation_outlined,
+                            Icons.add_rounded,
+                            c.accent,
                             'New Project',
                             widget.onOpenCreate,
                           ),
                           (
                             1,
-                            'assets/concept/projects/action_clone_project.png',
+                            Icons.layers_rounded,
+                            null,
+                            c.warning,
                             'Clone Project',
                             () {
                               if (hasActive) {
@@ -525,7 +529,9 @@ class _ProjectsHomeScreenState extends State<ProjectsHomeScreen> {
                           ),
                           (
                             2,
-                            'assets/concept/projects/action_import_project.png',
+                            Icons.move_to_inbox_rounded,
+                            null,
+                            c.info,
                             'Import Project',
                             () {
                               if (hasActive) {
@@ -535,7 +541,9 @@ class _ProjectsHomeScreenState extends State<ProjectsHomeScreen> {
                           ),
                           (
                             3,
-                            'assets/concept/projects/action_backup_sync.png',
+                            Icons.cloud_sync_rounded,
+                            null,
+                            c.success,
                             'Backup & Sync',
                             () {
                               if (hasActive) {
@@ -547,7 +555,9 @@ class _ProjectsHomeScreenState extends State<ProjectsHomeScreen> {
                           if (idx > 0) const SizedBox(width: 7),
                           Expanded(
                             child: _IconGridTile(
-                              img: img,
+                              icon: icon,
+                              badgeIcon: badge,
+                              tint: tint,
                               label: label,
                               onTap: onTap,
                             ),
@@ -590,28 +600,36 @@ class _ProjectsHomeScreenState extends State<ProjectsHomeScreen> {
                     const SizedBox(height: 8),
                     Row(
                       children: [
-                        for (final (idx, img, label, onTap) in [
+                        for (final (idx, icon, badge, tint, label, onTap) in [
                           (
                             0,
-                            'assets/concept/home/quick_ai_director.png',
+                            Icons.psychology_rounded,
+                            Icons.auto_awesome_rounded,
+                            c.accentLight,
                             'AI Director',
                             widget.onOpenStudio ?? widget.onOpenEditor,
                           ),
                           (
                             1,
-                            'assets/concept/projects/tool_world_editor.png',
+                            Icons.terrain_rounded,
+                            null,
+                            c.info,
                             'World Editor',
                             widget.onOpenEditor,
                           ),
                           (
                             2,
-                            'assets/concept/projects/tool_timeline.png',
+                            Icons.view_timeline_rounded,
+                            null,
+                            c.accent,
                             'Timeline',
                             widget.onOpenStudio ?? widget.onOpenEditor,
                           ),
                           (
                             3,
-                            'assets/concept/projects/tool_export_center.png',
+                            Icons.ios_share_rounded,
+                            null,
+                            c.warning,
                             'Export Center',
                             widget.onOpenStudio ?? widget.onOpenEditor,
                           ),
@@ -619,7 +637,9 @@ class _ProjectsHomeScreenState extends State<ProjectsHomeScreen> {
                           if (idx > 0) const SizedBox(width: 7),
                           Expanded(
                             child: _IconGridTile(
-                              img: img,
+                              icon: icon,
+                              badgeIcon: badge,
+                              tint: tint,
                               label: label,
                               onTap: onTap,
                             ),
@@ -704,16 +724,7 @@ class _ProjectsHeroHeader extends StatelessWidget {
           Positioned(
             left: 6,
             top: topInset + 2,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(20),
-              child: Image.asset(
-                'assets/icons/lokara_icon.png',
-                width: 78,
-                height: 78,
-                fit: BoxFit.cover,
-                semanticLabel: 'LOKARA logo',
-              ),
-            ),
+            child: const LokaraAppEmblem(size: 80),
           ),
           if (showActions)
             Positioned(
@@ -1273,29 +1284,38 @@ class _ConceptProjectCard extends StatelessWidget {
 
 class _IconGridTile extends StatelessWidget {
   const _IconGridTile({
-    required this.img,
+    required this.icon,
+    required this.tint,
     required this.label,
     required this.onTap,
+    this.badgeIcon,
   });
 
-  final String img;
+  final IconData icon;
+  final Color tint;
   final String label;
   final VoidCallback onTap;
+  final IconData? badgeIcon;
 
   @override
   Widget build(BuildContext context) {
     final c = LokaraColors.of(context);
     return LokaraBevelCard(
       borderRadius: 18,
-      padding: const EdgeInsets.fromLTRB(3, 7, 3, 8),
+      padding: const EdgeInsets.fromLTRB(3, 8, 3, 8),
       onTap: onTap,
       semanticLabel: label,
       child: SizedBox(
-        height: 78,
+        height: 80,
         child: Column(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
-            Image.asset(img, width: 48, height: 44, fit: BoxFit.contain),
+            LokaraThemeIconBadge(
+              icon: icon,
+              tint: tint,
+              badgeIcon: badgeIcon,
+              size: 42,
+            ),
             FittedBox(
               fit: BoxFit.scaleDown,
               child: Text(

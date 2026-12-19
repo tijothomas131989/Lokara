@@ -1651,16 +1651,7 @@ class _SettingsHeroHeader extends StatelessWidget {
           Positioned(
             left: onBack != null ? 64 : 10,
             top: topInset + 2,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(18),
-              child: Image.asset(
-                'assets/icons/lokara_icon.png',
-                width: 72,
-                height: 72,
-                fit: BoxFit.cover,
-                semanticLabel: 'LOKARA logo',
-              ),
-            ),
+            child: const LokaraAppEmblem(size: 74),
           ),
           Positioned(
             right: 12,

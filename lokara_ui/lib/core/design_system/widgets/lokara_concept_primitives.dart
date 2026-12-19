@@ -1035,7 +1035,7 @@ class LokaraFloatingPillNav extends StatelessWidget {
                         child: Icon(
                           Icons.add_rounded,
                           size: 31,
-                          color: goldLight,
+                          color: c.primaryActionIcon,
                         ),
                       ),
                     ),
@@ -1045,6 +1045,245 @@ class LokaraFloatingPillNav extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Theme-adaptive, seamlessly blended LOKARA crest emblem.
+///
+/// Replaces harsh rounded-square `ClipRRect` icon stickers by zooming past the
+/// dark outer corners and applying a smooth radial alpha feather mask + soft
+/// ambient theme glow so the floating-island crest melts realistically into
+/// every light or dark hero background across all 20 themes.
+class LokaraAppEmblem extends StatelessWidget {
+  const LokaraAppEmblem({
+    super.key,
+    required this.size,
+    this.semanticLabel = 'LOKARA logo',
+    this.showSubtleRim = false,
+  });
+
+  final double size;
+  final String semanticLabel;
+  final bool showSubtleRim;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = LokaraColors.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final gold = LokaraConceptPalette.goldMid(context);
+
+    return SizedBox(
+      width: size,
+      height: size,
+      child: Stack(
+        alignment: Alignment.center,
+        children: [
+          // Soft ambient halo matching theme accent & gold warmth.
+          IgnorePointer(
+            child: Container(
+              width: size * 0.96,
+              height: size * 0.96,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    gold.withValues(alpha: isDark ? 0.34 : 0.24),
+                    c.accentLight.withValues(alpha: isDark ? 0.16 : 0.12),
+                    c.backgroundStart.withValues(alpha: 0.0),
+                  ],
+                  stops: const [0.0, 0.52, 1.0],
+                ),
+              ),
+            ),
+          ),
+          // Feathered circular emblem with zoomed crop to remove dark corners.
+          ShaderMask(
+            blendMode: BlendMode.dstIn,
+            shaderCallback: (rect) => RadialGradient(
+              radius: 0.5,
+              stops: const [0.0, 0.54, 0.74, 0.90, 1.0],
+              colors: [
+                c.heading,
+                c.heading,
+                c.heading.withValues(alpha: 0.78),
+                c.heading.withValues(alpha: 0.22),
+                c.heading.withValues(alpha: 0.0),
+              ],
+            ).createShader(rect),
+            child: ClipOval(
+              child: Transform.scale(
+                scale: 1.22,
+                child: Image.asset(
+                  'assets/icons/lokara_icon.png',
+                  width: size,
+                  height: size,
+                  fit: BoxFit.cover,
+                  semanticLabel: semanticLabel,
+                ),
+              ),
+            ),
+          ),
+          if (showSubtleRim)
+            IgnorePointer(
+              child: Container(
+                width: size * 0.90,
+                height: size * 0.90,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: gold.withValues(alpha: isDark ? 0.42 : 0.34),
+                    width: 1.1,
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Transparent, 20-theme-adaptive vector icon medallion.
+///
+/// Replaces opaque dark-bubble copied PNG icons (`quick_*.png`, `action_*.png`,
+/// `tool_*.png`, `status_ai_brain.png`, `import_project.png`) so icons render
+/// razor-sharp on any Light or Dark theme with zero sticker background boxes.
+class LokaraThemeIconBadge extends StatelessWidget {
+  const LokaraThemeIconBadge({
+    super.key,
+    required this.icon,
+    required this.tint,
+    this.size = 44,
+    this.badgeIcon,
+    this.circular = false,
+  });
+
+  final IconData icon;
+  final Color tint;
+  final double size;
+  final IconData? badgeIcon;
+  final bool circular;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = LokaraColors.of(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final radius = circular ? size : size * 0.32;
+    final topColor = Color.lerp(tint, c.heading, isDark ? 0.22 : 0.10)!;
+    final bottomColor = Color.lerp(tint, c.accent, isDark ? 0.32 : 0.18)!;
+
+    return SizedBox(
+      width: size + 6,
+      height: size + 4,
+      child: Stack(
+        alignment: Alignment.center,
+        clipBehavior: Clip.none,
+        children: [
+          // Translucent radial glow — blends softly into frosted glass cards.
+          IgnorePointer(
+            child: Container(
+              width: size * 1.12,
+              height: size * 1.12,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                gradient: RadialGradient(
+                  colors: [
+                    tint.withValues(alpha: isDark ? 0.32 : 0.18),
+                    tint.withValues(alpha: 0.0),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          // 3D translucent jewel squircle / circle with specular rim.
+          Container(
+            width: size,
+            height: size,
+            decoration: BoxDecoration(
+              shape: circular ? BoxShape.circle : BoxShape.rectangle,
+              borderRadius: circular ? null : BorderRadius.circular(radius),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  topColor.withValues(alpha: isDark ? 0.92 : 0.88),
+                  bottomColor.withValues(alpha: isDark ? 0.90 : 0.84),
+                ],
+              ),
+              border: Border.all(
+                color: c.primaryActionIcon.withValues(
+                  alpha: isDark ? 0.34 : 0.58,
+                ),
+                width: 1.1,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: tint.withValues(alpha: isDark ? 0.42 : 0.26),
+                  offset: const Offset(0, 4),
+                  blurRadius: 10,
+                ),
+                BoxShadow(
+                  color: c.cardShadow.withValues(alpha: isDark ? 0.45 : 0.18),
+                  offset: const Offset(0, 2),
+                  blurRadius: 4,
+                ),
+              ],
+            ),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                // Subtle upper-left glass reflection sheen.
+                Positioned(
+                  left: 3,
+                  right: 3,
+                  top: 2,
+                  height: size * 0.42,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.vertical(
+                        top: Radius.circular(radius),
+                        bottom: Radius.circular(size * 0.5),
+                      ),
+                      gradient: LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          c.primaryActionIcon.withValues(alpha: 0.28),
+                          c.primaryActionIcon.withValues(alpha: 0.0),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                Icon(icon, size: size * 0.54, color: c.primaryActionIcon),
+              ],
+            ),
+          ),
+          if (badgeIcon != null)
+            Positioned(
+              right: 0,
+              bottom: -1,
+              child: Container(
+                width: (size * 0.38).clamp(14.0, 20.0),
+                height: (size * 0.38).clamp(14.0, 20.0),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: LokaraConceptPalette.orbRingGradient(context),
+                  border: Border.all(
+                    color: c.elevatedSurfaceMiddle,
+                    width: 1.4,
+                  ),
+                ),
+                child: Icon(
+                  badgeIcon,
+                  size: (size * 0.24).clamp(9.0, 13.0),
+                  color: c.backgroundStart,
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

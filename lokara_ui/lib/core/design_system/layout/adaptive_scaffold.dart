@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../theme/lokara_color_tokens.dart';
 import '../theme/lokara_gradients.dart';
 import '../theme/lokara_theme_engine.dart';
+import '../widgets/lokara_concept_primitives.dart';
 import 'lokara_top_bar.dart';
 import 'window_size_class.dart';
 
@@ -342,15 +343,10 @@ class _LokaraDrawerPane extends StatelessWidget {
             padding: const EdgeInsets.symmetric(vertical: 12),
             child: Column(
               children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(16),
-                  child: Image.asset(
-                    'assets/icons/lokara_icon.png',
-                    width: 64,
-                    height: 64,
-                    fit: BoxFit.cover,
-                    semanticLabel: 'LOKARA Studio emblem',
-                  ),
+                const LokaraAppEmblem(
+                  size: 68,
+                  semanticLabel: 'LOKARA Studio emblem',
+                  showSubtleRim: true,
                 ),
                 const SizedBox(height: 8),
                 Text(

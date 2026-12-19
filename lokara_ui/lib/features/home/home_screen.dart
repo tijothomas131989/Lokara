@@ -239,27 +239,37 @@ class LokaraConceptHomeScreen extends StatelessWidget {
                 items: [
                   (
                     label: 'New Project',
-                    img: 'assets/concept/home/quick_new_project.png',
+                    icon: Icons.movie_creation_outlined,
+                    badgeIcon: Icons.add_rounded,
+                    tint: c.accent,
                     onTap: onOpenCreate,
                   ),
                   (
                     label: 'New Story',
-                    img: 'assets/concept/home/quick_new_story.png',
+                    icon: Icons.edit_note_rounded,
+                    badgeIcon: Icons.auto_awesome_rounded,
+                    tint: c.warning,
                     onTap: onOpenWorldLogic,
                   ),
                   (
                     label: 'Generate World',
-                    img: 'assets/concept/home/quick_generate_world.png',
+                    icon: Icons.public_rounded,
+                    badgeIcon: null,
+                    tint: c.info,
                     onTap: onOpenWorldEditor,
                   ),
                   (
                     label: 'AI Director',
-                    img: 'assets/concept/home/quick_ai_director.png',
+                    icon: Icons.psychology_rounded,
+                    badgeIcon: Icons.auto_awesome_rounded,
+                    tint: c.accentLight,
                     onTap: onOpenStudio,
                   ),
                   (
                     label: 'Import Asset',
-                    img: 'assets/concept/home/quick_import_asset.png',
+                    icon: Icons.deployed_code_outlined,
+                    badgeIcon: Icons.add_rounded,
+                    tint: c.success,
                     onTap: onOpenProjects,
                   ),
                 ],
@@ -490,12 +500,13 @@ class LokaraConceptHomeScreen extends StatelessWidget {
                       onTap: onOpenStudio,
                       body: Column(
                         children: [
-                          Image.asset(
-                            'assets/concept/home/status_ai_brain.png',
-                            height: 62,
-                            fit: BoxFit.contain,
+                          LokaraThemeIconBadge(
+                            icon: Icons.psychology_rounded,
+                            tint: c.accentLight,
+                            size: 50,
+                            circular: true,
                           ),
-                          const SizedBox(height: 2),
+                          const SizedBox(height: 6),
                           Row(
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
@@ -747,20 +758,11 @@ class _HeroHeader extends StatelessWidget {
               ),
             ),
           ),
-          // LOKARA Emblem
-          Positioned(
+          // LOKARA Emblem (feathered radial blend across all 20 themes)
+          const Positioned(
             left: 8,
-            top: topInset + 6,
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(24),
-              child: Image.asset(
-                'assets/icons/lokara_icon.png',
-                width: 92,
-                height: 92,
-                fit: BoxFit.cover,
-                semanticLabel: 'LOKARA logo',
-              ),
-            ),
+            top: 0,
+            child: _HomeEmblemPositioner(size: 94),
           ),
           // Metallic Gold LOKARA Wordmark
           Positioned(
@@ -904,10 +906,34 @@ class _HeroHeader extends StatelessWidget {
   }
 }
 
+class _HomeEmblemPositioner extends StatelessWidget {
+  const _HomeEmblemPositioner({required this.size});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final topInset = MediaQuery.paddingOf(context).top;
+    return Padding(
+      padding: EdgeInsets.only(top: topInset + 4),
+      child: LokaraAppEmblem(size: size),
+    );
+  }
+}
+
 class _QuickActionsRow extends StatelessWidget {
   const _QuickActionsRow({required this.items});
 
-  final List<({String label, String img, VoidCallback onTap})> items;
+  final List<
+    ({
+      String label,
+      IconData icon,
+      IconData? badgeIcon,
+      Color tint,
+      VoidCallback onTap,
+    })
+  >
+  items;
 
   @override
   Widget build(BuildContext context) {
@@ -923,15 +949,15 @@ class _QuickActionsRow extends StatelessWidget {
               onTap: items[i].onTap,
               semanticLabel: items[i].label,
               child: SizedBox(
-                height: 76,
+                height: 78,
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Image.asset(
-                      items[i].img,
-                      width: 44,
-                      height: 42,
-                      fit: BoxFit.contain,
+                    LokaraThemeIconBadge(
+                      icon: items[i].icon,
+                      tint: items[i].tint,
+                      badgeIcon: items[i].badgeIcon,
+                      size: 40,
                     ),
                     Text(
                       items[i].label,
