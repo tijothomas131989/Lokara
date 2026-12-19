@@ -7,6 +7,7 @@ import 'package:lokara_ui/core/bridge/lokara_studio_controller.dart';
 import 'package:lokara_ui/core/design_system/theme/lokara_theme_engine.dart';
 import 'package:lokara_ui/core/design_system/theme/lokara_theme_family.dart';
 import 'package:lokara_ui/core/design_system/widgets/lokara_feedback.dart';
+import 'package:lokara_ui/features/create_studio/create_studio_screen.dart';
 import 'package:lokara_ui/features/diagnostics/diagnostics_screen.dart';
 import 'package:lokara_ui/features/home/home_screen.dart';
 import 'package:lokara_ui/features/projects/projects_screen.dart';
@@ -3105,6 +3106,72 @@ void main() {
       await tester.tap(find.byTooltip('Search projects'));
       await tester.pumpAndSettle();
       expect(find.text('Search projects...'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Concept Create New page renders CreateNew.dc.html cards, composer sheet, and all 20 themes',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      var created = false;
+      var cancelled = false;
+
+      for (final family in LokaraThemeFamily.values) {
+        for (final mode in LokaraThemeMode.values) {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: LokaraThemeFactory.buildThemeData(
+                family: family,
+                mode: mode,
+              ),
+              home: Scaffold(
+                body: CreateStudioScreen(
+                  controller: ctrl,
+                  onCreated: () => created = true,
+                  onCancel: () => cancelled = true,
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(find.text('Create New'), findsOneWidget);
+        }
+      }
+
+      for (final label in const [
+        'Turn your imagination into reality',
+        'New Project',
+        'New Story',
+        'New Scene',
+        'Generate World',
+        'Create Character',
+        'Create Environment',
+        'Import Project',
+        'Open an existing project',
+        'Cancel',
+      ]) {
+        expect(find.text(label), findsOneWidget);
+      }
+
+      // Open the Story & Creative Brief composer sheet and create a project
+      await tester.tap(find.text('New Project'));
+      await tester.pumpAndSettle();
+      expect(find.text('Story & Creative Brief'), findsOneWidget);
+      await tester.tap(find.text('Plan & Generate World'));
+      await tester.pumpAndSettle();
+      expect(created, isTrue);
+
+      // Cancel pill triggers callback
+      await tester.ensureVisible(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(cancelled, isTrue);
     },
   );
 }
