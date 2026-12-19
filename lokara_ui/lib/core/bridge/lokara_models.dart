@@ -4454,3 +4454,121 @@ class LokaraVegetationPreviewData {
     );
   }
 }
+
+@immutable
+class LokaraArchitectureSystemSpec {
+  const LokaraArchitectureSystemSpec({
+    required this.specVersion,
+    required this.buildingBlocks,
+    required this.infrastructure,
+    required this.propsAndFurniture,
+    required this.presets,
+    required this.constraintsPolicy,
+    required this.idStabilityPolicy,
+    required this.loadedFromRustFfi,
+  });
+
+  final String specVersion;
+  final List<String> buildingBlocks;
+  final List<String> infrastructure;
+  final List<String> propsAndFurniture;
+  final List<String> presets;
+  final String constraintsPolicy;
+  final String idStabilityPolicy;
+  final bool loadedFromRustFfi;
+
+  factory LokaraArchitectureSystemSpec.fromRustJson(Map<String, dynamic> json) {
+    List<String> list(Object? raw) =>
+        ((raw as List<dynamic>?) ?? const []).map((e) => e.toString()).toList();
+    return LokaraArchitectureSystemSpec(
+      specVersion: (json['spec_version'] as String?) ?? '7.5.0',
+      buildingBlocks: list(json['building_blocks']),
+      infrastructure: list(json['infrastructure']),
+      propsAndFurniture: list(json['props_and_furniture']),
+      presets: list(json['presets']),
+      constraintsPolicy: (json['constraints_policy'] as String?) ?? '',
+      idStabilityPolicy: (json['id_stability_policy'] as String?) ?? '',
+      loadedFromRustFfi: true,
+    );
+  }
+
+  static const LokaraArchitectureSystemSpec fallbackV1 =
+      LokaraArchitectureSystemSpec(
+        specVersion: '7.5.0',
+        buildingBlocks: <String>[
+          'walls',
+          'gable_and_tower_roofs',
+          'framed_doors',
+          'mullioned_windows',
+        ],
+        infrastructure: <String>['arched_stream_bridge', 'stepping_stone_path'],
+        propsAndFurniture: <String>[
+          'courtyard_table',
+          'bench',
+          'cargo_crates',
+          'lantern_post',
+        ],
+        presets: <String>['alpine_cabin', 'stone_watchtower', 'bridge_outpost'],
+        constraintsPolicy:
+            'Ground-snapping, non-overlap footprints & slope <= 18° checks.',
+        idStabilityPolicy: 'Deterministic object_id from (seed, preset, role, index) + FNV-1a checksum.',
+        loadedFromRustFfi: false,
+      );
+}
+
+@immutable
+class LokaraArchitecturePreviewData {
+  const LokaraArchitecturePreviewData({
+    required this.seed,
+    required this.preset,
+    required this.floors,
+    required this.wallHeightM,
+    required this.objectCount,
+    required this.checksumHex,
+    required this.constraintsPassed,
+    required this.overlapViolations,
+    required this.positions,
+    required this.colors,
+    required this.indices,
+    required this.loadedFromRustFfi,
+  });
+
+  final int seed;
+  final String preset;
+  final int floors;
+  final double wallHeightM;
+  final int objectCount;
+  final String checksumHex;
+  final bool constraintsPassed;
+  final int overlapViolations;
+  final List<double> positions;
+  final List<double> colors;
+  final List<int> indices;
+  final bool loadedFromRustFfi;
+
+  factory LokaraArchitecturePreviewData.fromRustJson(
+    Map<String, dynamic> json,
+  ) {
+    final pl = (json['placement'] as Map<String, dynamic>?) ?? const {};
+    return LokaraArchitecturePreviewData(
+      seed: ((json['seed'] as num?) ?? 0).toInt(),
+      preset: (json['preset'] as String?) ?? 'alpine_cabin',
+      floors: ((json['floors'] as num?) ?? 1).toInt(),
+      wallHeightM: ((json['wall_height_m'] as num?) ?? 3.4).toDouble(),
+      objectCount: ((json['object_count'] as num?) ?? 0).toInt(),
+      checksumHex: (json['stable_ids_checksum_hex'] as String?) ?? '',
+      constraintsPassed: (pl['constraints_passed'] as bool?) ?? true,
+      overlapViolations: ((pl['overlap_violations'] as num?) ?? 0).toInt(),
+      positions: ((json['positions'] as List<dynamic>?) ?? const [])
+          .map((e) => (e as num).toDouble())
+          .toList(),
+      colors: ((json['colors'] as List<dynamic>?) ?? const [])
+          .map((e) => (e as num).toDouble())
+          .toList(),
+      indices: ((json['indices'] as List<dynamic>?) ?? const [])
+          .map((e) => (e as num).toInt())
+          .toList(),
+      loadedFromRustFfi: true,
+    );
+  }
+}

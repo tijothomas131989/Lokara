@@ -177,6 +177,15 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
   int _vegLod2 = 0;
   Timer? _windAnimTimer;
 
+  // Phase 7.5 Architecture, Bridge, Path & Props state
+  bool _archMode = false;
+  String _archPreset =
+      'alpine_cabin'; // alpine_cabin, stone_watchtower, bridge_outpost
+  int _archFloors = 1;
+  int _archObjectCount = 7;
+  bool _archConstraintsOk = true;
+  String _archChecksumHex = 'pending';
+
   int? _textureId;
   int? _uploadedSeed;
   int _seedOffset = 0;
@@ -301,7 +310,34 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       await Future<void>.delayed(const Duration(milliseconds: 120));
     }
     late final LokaraPreviewMesh mesh;
-    if (_vegetationMode) {
+    if (_archMode) {
+      final rustArch = widget.controller.tryGenerateArchitecturePreview(
+        seed: seed,
+        presetSlug: _archPreset,
+        floors: _archFloors,
+      );
+      if (rustArch != null) {
+        mesh = LokaraPreviewMesh(
+          positions: rustArch.positions,
+          colors: rustArch.colors,
+          indices: rustArch.indices,
+        );
+        _archObjectCount = rustArch.objectCount;
+        _archConstraintsOk = rustArch.constraintsPassed;
+        _archChecksumHex = rustArch.checksumHex;
+      } else {
+        final fb = LokaraPreviewMesh.generateArchitecture75Preview(
+          seed: seed,
+          presetSlug: _archPreset,
+          floors: _archFloors,
+        );
+        mesh = fb.mesh;
+        _archObjectCount = fb.objectCount;
+        _archConstraintsOk = fb.constraintsPassed;
+        _archChecksumHex = fb.checksumHex;
+      }
+      _terrainDominantLayer = 'Architecture & Props';
+    } else if (_vegetationMode) {
       final rustVeg = widget.controller.tryGenerateVegetationPreview(
         seed: seed,
         biomeSlug: _vegBiome,
@@ -543,6 +579,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
         _waterMode = true;
         _vegetationMode = false;
         _animateWind = false;
+        _archMode = false;
         _multiTerritoryMode = false;
       }
     });
@@ -565,6 +602,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
         _vegetationMode = true;
         _waterMode = false;
         _waterAnimateFlow = false;
+        _archMode = false;
         _multiTerritoryMode = false;
       }
     });
@@ -1424,6 +1462,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                       _waterAnimateFlow = false;
                       _vegetationMode = false;
                       _animateWind = false;
+                      _archMode = false;
                       _terrainProfile = slug;
                       if (slug == 'terraced_canyons') {
                         _cliffSteps = 5;
@@ -1527,6 +1566,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                     _waterAnimateFlow = false;
                     _vegetationMode = false;
                     _animateWind = false;
+                    _archMode = false;
                     _multiTerritoryMode = false;
                   });
                   _syncMeshForSeed(_effectiveSeed, forceUpload: true);
@@ -1545,6 +1585,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                     _waterAnimateFlow = false;
                     _vegetationMode = false;
                     _animateWind = false;
+                    _archMode = false;
                     _multiTerritoryMode = true;
                     _showChunkSeam = true;
                   });
@@ -1638,6 +1679,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                     _waterMode = true;
                     _vegetationMode = false;
                     _animateWind = false;
+                    _archMode = false;
                     _multiTerritoryMode = false;
                   });
                   _syncMeshForSeed(_effectiveSeed, forceUpload: true);
@@ -1659,6 +1701,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                     _waterAnimateFlow = false;
                     _vegetationMode = false;
                     _animateWind = false;
+                    _archMode = false;
                   });
                   _syncMeshForSeed(_effectiveSeed, forceUpload: true);
                 },
@@ -1792,6 +1835,106 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
             _vegetationMode
                 ? 'Trees $_vegTrees • Grass $_vegGrass • Rocks $_vegRocks • LOD $_vegLod0/$_vegLod1/$_vegLod2 • Saved $_vegDrawCallsSaved draws'
                 : 'Select Forest & Props (7.4) to scatter slope-aware trees, grass & boulders',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.labelSmall
+                ?.copyWith(color: c.accentLight),
+          ),
+        ],
+      ),
+    );
+
+    final architectureSystemPane = LokaraCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const LokaraSectionHeader(
+            title: 'Architecture, Bridge & Props (7.5)',
+            subtitle: 'Parametric walls/roof/doors/windows, arched bridge, stepping-stone path, courtyard furniture & stable IDs',
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              ChoiceChip(
+                label: const Text('Architecture (7.5)'),
+                selected: _archMode,
+                selectedColor: c.chipSelected,
+                backgroundColor: c.chipBackground,
+                onSelected: (_) {
+                  _waterAnimTimer?.cancel();
+                  _windAnimTimer?.cancel();
+                  setState(() {
+                    _archMode = true;
+                    _vegetationMode = false;
+                    _animateWind = false;
+                    _waterMode = false;
+                    _waterAnimateFlow = false;
+                    _multiTerritoryMode = false;
+                  });
+                  _syncMeshForSeed(_effectiveSeed, forceUpload: true);
+                },
+              ),
+              for (final (slug, label) in const [
+                ('alpine_cabin', 'Alpine Cabin'),
+                ('stone_watchtower', 'Watchtower'),
+                ('bridge_outpost', 'Bridge Outpost'),
+              ])
+                ChoiceChip(
+                  label: Text(label),
+                  selected: _archMode && _archPreset == slug,
+                  selectedColor: c.chipSelected,
+                  backgroundColor: c.chipBackground,
+                  onSelected: (_) {
+                    _waterAnimTimer?.cancel();
+                    _windAnimTimer?.cancel();
+                    setState(() {
+                      _archMode = true;
+                      _archPreset = slug;
+                      _archFloors = slug == 'stone_watchtower' ? 2 : 1;
+                      _vegetationMode = false;
+                      _animateWind = false;
+                      _waterMode = false;
+                      _waterAnimateFlow = false;
+                      _multiTerritoryMode = false;
+                    });
+                    _syncMeshForSeed(_effectiveSeed, forceUpload: true);
+                  },
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Floors: $_archFloors',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: c.textSecondary),
+          ),
+          Slider(
+            value: _archFloors.toDouble(),
+            min: 1.0,
+            max: 3.0,
+            divisions: 2,
+            onChanged: (v) => setState(() => _archFloors = v.round()),
+            onChangeEnd: (_) {
+              _waterAnimTimer?.cancel();
+              _windAnimTimer?.cancel();
+              setState(() {
+                _archMode = true;
+                _vegetationMode = false;
+                _animateWind = false;
+                _waterMode = false;
+                _waterAnimateFlow = false;
+                _multiTerritoryMode = false;
+              });
+              _syncMeshForSeed(_effectiveSeed, forceUpload: true);
+            },
+          ),
+          Text(
+            _archMode
+                ? '$_archObjectCount objects • ${_archConstraintsOk ? "CONSTRAINTS OK" : "CHECK"} • IDs #$_archChecksumHex'
+                : 'Select Architecture (7.5) to inspect building, bridge, path & courtyard props',
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.labelSmall
                 ?.copyWith(color: c.accentLight),
@@ -1956,6 +2099,8 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                   const SizedBox(height: 16),
                   vegetationSystemPane,
                   const SizedBox(height: 16),
+                  architectureSystemPane,
+                  const SizedBox(height: 16),
                   visualQualityPane,
                   const SizedBox(height: 16),
                   lightingAndLifecyclePane,
@@ -1972,6 +2117,8 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                   waterSystemPane,
                   const SizedBox(height: 16),
                   vegetationSystemPane,
+                  const SizedBox(height: 16),
+                  architectureSystemPane,
                   const SizedBox(height: 16),
                   visualQualityPane,
                   const SizedBox(height: 16),

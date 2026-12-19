@@ -286,9 +286,10 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         lokara_create_project_with_tier, lokara_delete_project, lokara_duplicate_project,
         lokara_evaluate_rule_tests, lokara_execute_safe_rule_op,
         lokara_export_world_logic_markdown, lokara_free_string,
-        lokara_generate_connected_territories_preview, lokara_generate_rule_id,
-        lokara_generate_terrain_preview, lokara_generate_vegetation_preview,
-        lokara_generate_water_system_preview, lokara_get_architecture_decisions,
+        lokara_generate_architecture_preview, lokara_generate_connected_territories_preview,
+        lokara_generate_rule_id, lokara_generate_terrain_preview,
+        lokara_generate_vegetation_preview, lokara_generate_water_system_preview,
+        lokara_get_architecture_decisions, lokara_get_architecture_system_spec,
         lokara_get_build_info, lokara_get_connected_territories_spec,
         lokara_get_generator_framework_spec, lokara_get_logging_policy,
         lokara_get_logic_storage_status, lokara_get_master_logic_spec,
@@ -686,6 +687,19 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         lokara_free_string(vp_ptr);
         assert!(vp_json.contains("\"instanced_batches\":"));
         assert!(vp_json.contains("\"draw_calls_saved\":"));
+
+        let as_ptr = lokara_get_architecture_system_spec();
+        let as_json = CStr::from_ptr(as_ptr).to_string_lossy().into_owned();
+        lokara_free_string(as_ptr);
+        assert!(as_json.contains("arched_stream_bridge"));
+        assert!(as_json.contains("courtyard_table"));
+
+        let c_preset = CString::new("stone_watchtower").unwrap();
+        let ap_ptr = lokara_generate_architecture_preview(98765, c_preset.as_ptr(), 2);
+        let ap_json = CStr::from_ptr(ap_ptr).to_string_lossy().into_owned();
+        lokara_free_string(ap_ptr);
+        assert!(ap_json.contains("\"constraints_passed\":true"));
+        assert!(ap_json.contains("\"stable_ids_checksum_hex\":\""));
 
         let plan_ptr = lokara_plan_story(c_pid.as_ptr(), c_brief.as_ptr(), 4242);
         let plan_json = CStr::from_ptr(plan_ptr).to_string_lossy().into_owned();

@@ -789,6 +789,47 @@ class LokaraStudioController extends ChangeNotifier {
     return null;
   }
 
+  /// Phase 7.5 returns the parametric architecture & props contract.
+  LokaraArchitectureSystemSpec get architectureSystemSpec {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryGetArchitectureSystemSpec(),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        return LokaraArchitectureSystemSpec.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+      }
+    }
+    return LokaraArchitectureSystemSpec.fallbackV1;
+  }
+
+  /// Phase 7.5 generates walls/roof/doors/windows, bridge, path & courtyard furniture via Rust FFI.
+  LokaraArchitecturePreviewData? tryGenerateArchitecturePreview({
+    required int seed,
+    required String presetSlug,
+    required int floors,
+  }) {
+    if (!_nativeConnected) return null;
+    final resp = _decodeBridgeResponse(
+      LokaraNativeBridge.instance.tryGenerateArchitecturePreview(
+        seed,
+        presetSlug,
+        floors,
+      ),
+    );
+    if (resp != null &&
+        resp['ok'] == true &&
+        resp['data'] is Map<String, dynamic>) {
+      return LokaraArchitecturePreviewData.fromRustJson(
+        resp['data'] as Map<String, dynamic>,
+      );
+    }
+    return null;
+  }
+
   LokaraBuildInfo get buildInfo => _buildInfo;
   LokaraLogicMasterSpec get masterLogicSpec => _masterLogicSpec;
   LokaraLogicStorageStatus get logicStorageStatus => _logicStorageStatus;

@@ -100,6 +100,12 @@ class LokaraNativeBridge {
     double windStrength,
     double windPhase,
   ) => null;
+  String? tryGetArchitectureSystemSpec() => null;
+  String? tryGenerateArchitecturePreview(
+    int seed,
+    String presetSlug,
+    int floors,
+  ) => null;
   String? tryRunDiagnostics(String auditedAtUtc) => null;
   String? trySaveUiState(String stateJson) => null;
   String? tryLoadUiState() => null;

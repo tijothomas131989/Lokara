@@ -2711,4 +2711,78 @@ void main() {
       expect(find.textContaining('Saved '), findsOneWidget);
     },
   );
+
+  test(
+    'Phase 7.5 ArchitectureSystemSpec parses Rust FFI payload accurately',
+    () {
+      final spec = LokaraArchitectureSystemSpec.fromRustJson({
+        'spec_version': '7.5.0',
+        'building_blocks': <String>['walls', 'gable_and_tower_roofs'],
+        'infrastructure': <String>[
+          'arched_stream_bridge',
+          'stepping_stone_path',
+        ],
+        'props_and_furniture': <String>['courtyard_table', 'lantern_post'],
+        'presets': <String>[
+          'alpine_cabin',
+          'stone_watchtower',
+          'bridge_outpost',
+        ],
+        'constraints_policy': 'No overlap',
+        'id_stability_policy': 'FNV-1a checksum',
+      });
+      expect(spec.loadedFromRustFfi, isTrue);
+      expect(spec.presets, contains('stone_watchtower'));
+
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      expect(ctrl.architectureSystemSpec.loadedFromRustFfi, isFalse);
+
+      final cabin = LokaraPreviewMesh.generateArchitecture75Preview(
+        seed: 98765,
+        presetSlug: 'alpine_cabin',
+        floors: 1,
+      );
+      final tower = LokaraPreviewMesh.generateArchitecture75Preview(
+        seed: 98765,
+        presetSlug: 'stone_watchtower',
+        floors: 3,
+      );
+      expect(cabin.constraintsPassed, isTrue);
+      expect(tower.wallHeightM, greaterThan(cabin.wallHeightM));
+    },
+  );
+
+  testWidgets(
+    'Phase 7.5 WorldEditor switches to Watchtower architecture and verifies constraints',
+    (tester) async {
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      final themeCtrl = LokaraThemeController();
+      addTearDown(themeCtrl.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LokaraThemeFactory.buildThemeData(
+            family: themeCtrl.family,
+            mode: themeCtrl.mode,
+          ),
+          home: Scaffold(body: WorldEditorScreen(controller: ctrl)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final listScroll = find.byType(Scrollable).first;
+      final towerChip = find.text('Watchtower');
+      await tester.scrollUntilVisible(towerChip, 200, scrollable: listScroll);
+      await tester.ensureVisible(towerChip);
+      await tester.pumpAndSettle();
+      await tester.tap(towerChip);
+      await tester.pump(const Duration(milliseconds: 220));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('CONSTRAINTS OK'), findsOneWidget);
+      expect(find.textContaining('Floors: 2'), findsOneWidget);
+    },
+  );
 }

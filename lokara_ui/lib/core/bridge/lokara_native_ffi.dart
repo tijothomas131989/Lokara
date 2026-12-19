@@ -84,6 +84,17 @@ typedef _LokaraVegetationPreviewDart = ffi.Pointer<ffi.Char> Function(
   double,
 );
 
+typedef _LokaraArchitecturePreviewNative = ffi.Pointer<ffi.Char> Function(
+  ffi.Uint64,
+  ffi.Pointer<ffi.Char>,
+  ffi.Uint32,
+);
+typedef _LokaraArchitecturePreviewDart = ffi.Pointer<ffi.Char> Function(
+  int,
+  ffi.Pointer<ffi.Char>,
+  int,
+);
+
 typedef _LokaraOneStrNative = ffi.Pointer<ffi.Char> Function(
   ffi.Pointer<ffi.Char>,
 );
@@ -434,6 +445,14 @@ class LokaraNativeBridge {
             _LokaraVegetationPreviewNative,
             _LokaraVegetationPreviewDart
           >('lokara_generate_vegetation_preview');
+      _getArchSpec = _lib!.lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+        'lokara_get_architecture_system_spec',
+      );
+      _genArchPreview = _lib!
+          .lookupFunction<
+            _LokaraArchitecturePreviewNative,
+            _LokaraArchitecturePreviewDart
+          >('lokara_generate_architecture_preview');
       _diag = _lib!.lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
         'lokara_run_diagnostics',
       );
@@ -564,6 +583,8 @@ class LokaraNativeBridge {
   _LokaraWaterPreviewDart? _genWaterPreview;
   _LokaraNoArgDart? _getVegSpec;
   _LokaraVegetationPreviewDart? _genVegPreview;
+  _LokaraNoArgDart? _getArchSpec;
+  _LokaraArchitecturePreviewDart? _genArchPreview;
   _LokaraOneStrDart? _diag;
   _LokaraOneStrDart? _saveUiState;
   _LokaraNoArgDart? _loadUiState;
@@ -1088,6 +1109,27 @@ class LokaraNativeBridge {
     final ptr = _allocUtf8(biomeSlug);
     try {
       return _consumeUtf8(fn(seed, ptr, windStrength, windPhase));
+    } finally {
+      _freeAlloc(ptr);
+    }
+  }
+
+  String? tryGetArchitectureSystemSpec() {
+    final fn = _getArchSpec;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryGenerateArchitecturePreview(
+    int seed,
+    String presetSlug,
+    int floors,
+  ) {
+    final fn = _genArchPreview;
+    if (fn == null) return null;
+    final ptr = _allocUtf8(presetSlug);
+    try {
+      return _consumeUtf8(fn(seed, ptr, floors));
     } finally {
       _freeAlloc(ptr);
     }

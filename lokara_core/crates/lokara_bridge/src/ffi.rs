@@ -1615,6 +1615,44 @@ pub unsafe extern "C" fn lokara_generate_vegetation_preview(
     }
 }
 
+/// Phase 7.5 returns the parametric architecture & props capability contract.
+#[no_mangle]
+pub extern "C" fn lokara_get_architecture_system_spec() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        Ok::<_, String>(crate::BridgeResponse::success(
+            lokara_engine::architecture::ArchitectureSystemSpec::v1(),
+        ))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_get_architecture_system_spec"),
+    }
+}
+
+/// Phase 7.5 generates walls/roof/doors/windows, arched bridge, stepping stones, furniture & constraint checks.
+///
+/// # Safety
+/// `preset_slug` must be a valid, null-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_generate_architecture_preview(
+    seed: u64,
+    preset_slug: *const c_char,
+    floors: u32,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let preset = read_c_str(preset_slug)?;
+        let payload =
+            lokara_engine::architecture::build_architecture_preview(seed, &preset, floors);
+        Ok::<_, String>(crate::BridgeResponse::success(payload))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_generate_architecture_preview"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety
