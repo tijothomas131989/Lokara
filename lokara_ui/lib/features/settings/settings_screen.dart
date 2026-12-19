@@ -366,6 +366,24 @@ class SettingsScreen extends StatelessWidget {
                 );
               },
             ),
+            const SizedBox(height: 10),
+            Builder(
+              builder: (_) {
+                final gf = studioController.generatorFrameworkSpec;
+                return LokaraCard(
+                  child: Text(
+                    'Phase 5.3 Generator Framework:\n'
+                    'Built-ins (${gf.builtinGenerators.length}):\n${gf.builtinGenerators.map((g) => '• $g').join('\n')}\n\n'
+                    'Seed: ${gf.seedPolicy}\n'
+                    'Cancel: ${gf.cancellationModel}\n'
+                    'Budget: ${gf.memoryBudgetPolicy}\n'
+                    'Cache: ${gf.cachePolicy}',
+                    style: Theme.of(ctx).textTheme.bodySmall
+                        ?.copyWith(color: c.textSecondary),
+                  ),
+                );
+              },
+            ),
           ],
         ),
       ),

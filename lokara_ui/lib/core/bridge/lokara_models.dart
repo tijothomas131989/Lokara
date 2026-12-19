@@ -3458,3 +3458,58 @@ class LokaraMeshOperationsSpec {
     loadedFromRustFfi: false,
   );
 }
+
+@immutable
+class LokaraGeneratorFrameworkSpec {
+  const LokaraGeneratorFrameworkSpec({
+    required this.builtinGenerators,
+    required this.seedPolicy,
+    required this.cancellationModel,
+    required this.progressReporting,
+    required this.memoryBudgetPolicy,
+    required this.cachePolicy,
+    required this.loadedFromRustFfi,
+  });
+
+  final List<String> builtinGenerators;
+  final String seedPolicy;
+  final String cancellationModel;
+  final String progressReporting;
+  final String memoryBudgetPolicy;
+  final String cachePolicy;
+  final bool loadedFromRustFfi;
+
+  factory LokaraGeneratorFrameworkSpec.fromRustJson(Map<String, dynamic> json) {
+    return LokaraGeneratorFrameworkSpec(
+      builtinGenerators:
+          ((json['builtin_generators'] as List<dynamic>?) ?? const [])
+              .map((e) => e.toString())
+              .toList(),
+      seedPolicy: (json['seed_policy'] as String?) ?? '',
+      cancellationModel: (json['cancellation_model'] as String?) ?? '',
+      progressReporting: (json['progress_reporting'] as String?) ?? '',
+      memoryBudgetPolicy: (json['memory_budget_policy'] as String?) ?? '',
+      cachePolicy: (json['cache_policy'] as String?) ?? '',
+      loadedFromRustFfi: true,
+    );
+  }
+
+  static const LokaraGeneratorFrameworkSpec
+  fallbackV1 = LokaraGeneratorFrameworkSpec(
+    builtinGenerators: <String>[
+      'primitive.cone.v1 (3 params)',
+      'primitive.cube.v1 (1 params)',
+      'primitive.cylinder.v1 (3 params)',
+      'primitive.plane.v1 (4 params)',
+      'primitive.sphere.v1 (3 params)',
+      'terrain.grid.v1 (5 params)',
+    ],
+    seedPolicy: 'GeneratorSeed (u64 + stream_salt) with splitmix64 sub-seed derivation.',
+    cancellationModel: 'Cooperative GeneratorCancelToken (Arc<AtomicBool>) checked at every generation stage.',
+    progressReporting:
+        'GeneratorProgress { generator_id, stage, fraction, message } events.',
+    memoryBudgetPolicy: 'Pre-flight GeneratorMemoryEstimate blocks invocations exceeding max_peak_bytes (32 MiB mobile default).',
+    cachePolicy: 'Bounded SafeGeneratorCache (LRU eviction by entry count & byte cap); validates meshes before caching.',
+    loadedFromRustFfi: false,
+  );
+}

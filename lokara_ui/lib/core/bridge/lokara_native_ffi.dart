@@ -304,6 +304,10 @@ class LokaraNativeBridge {
           .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
             'lokara_get_mesh_operations_spec',
           );
+      _getGenFrameworkSpec = _lib!
+          .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+            'lokara_get_generator_framework_spec',
+          );
       _diag = _lib!.lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
         'lokara_run_diagnostics',
       );
@@ -419,6 +423,7 @@ class LokaraNativeBridge {
   _LokaraNoArgDart? _runSpatialValidationSuite;
   _LokaraNoArgDart? _getMeshRepSpec;
   _LokaraNoArgDart? _getMeshOpsSpec;
+  _LokaraNoArgDart? _getGenFrameworkSpec;
   _LokaraOneStrDart? _diag;
   _LokaraOneStrDart? _saveUiState;
   _LokaraNoArgDart? _loadUiState;
@@ -808,6 +813,12 @@ class LokaraNativeBridge {
 
   String? tryGetMeshOperationsSpec() {
     final fn = _getMeshOpsSpec;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryGetGeneratorFrameworkSpec() {
+    final fn = _getGenFrameworkSpec;
     if (fn == null) return null;
     return _consumeUtf8(fn());
   }

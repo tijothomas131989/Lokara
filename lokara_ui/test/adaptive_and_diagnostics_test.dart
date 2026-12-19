@@ -2008,4 +2008,29 @@ void main() {
     expect(ctrl.meshOperationsSpec.primitives.length, 6);
     expect(ctrl.meshOperationsSpec.loadedFromRustFfi, isFalse);
   });
+
+  test(
+    'Phase 5.3 GeneratorFrameworkSpec parses Rust FFI payload accurately',
+    () {
+      final gf = LokaraGeneratorFrameworkSpec.fromRustJson({
+        'builtin_generators': <String>[
+          'primitive.cube.v1 (1 params)',
+          'terrain.grid.v1 (5 params)',
+        ],
+        'seed_policy': 'splitmix64',
+        'cancellation_model': 'GeneratorCancelToken',
+        'progress_reporting': 'GeneratorProgress',
+        'memory_budget_policy': '32 MiB mobile cap',
+        'cache_policy': 'SafeGeneratorCache',
+      });
+      expect(gf.loadedFromRustFfi, isTrue);
+      expect(gf.builtinGenerators, contains('terrain.grid.v1 (5 params)'));
+      expect(gf.cachePolicy, 'SafeGeneratorCache');
+
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      expect(ctrl.generatorFrameworkSpec.builtinGenerators.length, 6);
+      expect(ctrl.generatorFrameworkSpec.loadedFromRustFfi, isFalse);
+    },
+  );
 }

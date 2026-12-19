@@ -485,6 +485,23 @@ class LokaraStudioController extends ChangeNotifier {
     return LokaraMeshOperationsSpec.fallbackV1;
   }
 
+  /// Phase 5.3 procedural generator framework contract (registry, seeds, cancellation, budgets, cache).
+  LokaraGeneratorFrameworkSpec get generatorFrameworkSpec {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryGetGeneratorFrameworkSpec(),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        return LokaraGeneratorFrameworkSpec.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+      }
+    }
+    return LokaraGeneratorFrameworkSpec.fallbackV1;
+  }
+
   LokaraBuildInfo get buildInfo => _buildInfo;
   LokaraLogicMasterSpec get masterLogicSpec => _masterLogicSpec;
   LokaraLogicStorageStatus get logicStorageStatus => _logicStorageStatus;

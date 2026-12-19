@@ -1,7 +1,9 @@
 //! Procedural Geometry Core & 3D-Print Mesh Validation (Phases 5 & 17).
 
+pub mod generator;
 pub mod operations;
 pub mod representation;
+pub use generator::*;
 pub use operations::*;
 pub use representation::*;
 

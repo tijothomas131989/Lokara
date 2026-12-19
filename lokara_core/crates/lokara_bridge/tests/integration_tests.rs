@@ -286,7 +286,8 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         lokara_create_project_with_tier, lokara_delete_project, lokara_duplicate_project,
         lokara_evaluate_rule_tests, lokara_execute_safe_rule_op,
         lokara_export_world_logic_markdown, lokara_free_string, lokara_generate_rule_id,
-        lokara_get_architecture_decisions, lokara_get_build_info, lokara_get_logging_policy,
+        lokara_get_architecture_decisions, lokara_get_build_info,
+        lokara_get_generator_framework_spec, lokara_get_logging_policy,
         lokara_get_logic_storage_status, lokara_get_master_logic_spec,
         lokara_get_math_primitives_spec, lokara_get_mesh_operations_spec,
         lokara_get_mesh_representation_spec, lokara_get_probe_mesh, lokara_get_product_spec,
@@ -561,6 +562,13 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         assert!(mo_json.contains("subdivide_mesh"));
         assert!(mo_json.contains("split_mesh_by_region"));
         assert!(mo_json.contains("generate_terrain_grid"));
+
+        let gf_ptr = lokara_get_generator_framework_spec();
+        let gf_json = CStr::from_ptr(gf_ptr).to_string_lossy().into_owned();
+        lokara_free_string(gf_ptr);
+        assert!(gf_json.contains("terrain.grid.v1"));
+        assert!(gf_json.contains("SafeGeneratorCache"));
+        assert!(gf_json.contains("GeneratorCancelToken"));
 
         let plan_ptr = lokara_plan_story(c_pid.as_ptr(), c_brief.as_ptr(), 4242);
         let plan_json = CStr::from_ptr(plan_ptr).to_string_lossy().into_owned();

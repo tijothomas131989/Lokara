@@ -56,12 +56,13 @@
 | :--- | :--- | :--- | :--- |
 | **5.1** | Mesh Representation (10 sub-items: `Vertex`, `IndexBuffer` U16/U32, `TriangleTopology` list/strip, normals, optional Gram-Schmidt tangents, UV bounds, `MaterialSlot`/`SubmeshRange`, local `Transform`, `MeshBounds` AABB+sphere, `MeshMetadata` & generator ID) | **`DONE`** | [51_mesh_representation.md](phase_5/51_mesh_representation.md), `lokara_domain::geometry::representation`, `lokara_get_mesh_representation_spec` FFI & `SettingsScreen` modal |
 | **5.2** | Mesh Operations (12 sub-items: 5 primitives, terrain grid, recalculate normals, midpoint subdivide, spatial-cluster simplify, compatible merge, split by material/region & index/degenerate validation) | **`DONE`** | [52_mesh_operations.md](phase_5/52_mesh_operations.md), `lokara_domain::geometry::operations`, `lokara_get_mesh_operations_spec` FFI & `SettingsScreen` modal |
-| **5.3** | Generator Framework (interface, parameter schema & range validation, seed, metadata, cancel/progress, memory estimate, registry, safe cache) | `NEXT` | Next incremental step after user reviews `5.2` |
+| **5.3** | Generator Framework (10 sub-items: trait interface, parameter schema & range validation, deterministic `GeneratorSeed`, output metadata, `GeneratorCancelToken`, progress events, memory estimates, 6-generator registry & bounded `SafeGeneratorCache`) | **`DONE`** | [53_generator_framework.md](phase_5/53_generator_framework.md), `lokara_domain::geometry::generator`, `lokara_get_generator_framework_spec` FFI & `SettingsScreen` modal |
+| **5.4** | Performance (batch repeated geometry, GPU instancing prototype, mesh LOD generation, cache limits & generation time / peak memory measurements) | `NEXT` | Next incremental step after user reviews `5.3` |
 
 ## Honest Status of Later Master Plan Phases
 
 | Gate / Scope | Honest Current State | Notes |
 | :--- | :--- | :--- |
-| **Core Rust Libraries (`lokara_domain`, `lokara_engine`, `lokara_app`, `lokara_adapters`)** | `BACKEND_ONLY` (Specs, Lifecycle, Phase 2, Phase 3 `3.1`–`3.8`, Phase 4 `4.1`–`4.4` & `5.1`–`5.2` `DONE`) | Verified by Rust tests and `cargo clippy`; Phase `5.3` generator framework is next |
-| **Flutter UI & 20-Theme Adaptive Design System** | `CONNECTED` (`0.1`–`5.2` FFI) + `UI_STAGED` (Workflow) | Project lifecycle + structure/integrity audit + Phase 3 Master World Logic (`3.1`–`3.8`) + Phase 4 Math & Spatial (`4.1`–`4.4`) + Phase `5.1`–`5.2` Geometry Core connected end-to-end |
+| **Core Rust Libraries (`lokara_domain`, `lokara_engine`, `lokara_app`, `lokara_adapters`)** | `BACKEND_ONLY` (Specs, Lifecycle, Phase 2, Phase 3 `3.1`–`3.8`, Phase 4 `4.1`–`4.4` & `5.1`–`5.3` `DONE`) | Verified by Rust tests and `cargo clippy`; Phase `5.4` geometry performance is next |
+| **Flutter UI & 20-Theme Adaptive Design System** | `CONNECTED` (`0.1`–`5.3` FFI) + `UI_STAGED` (Workflow) | Project lifecycle + structure/integrity audit + Phase 3 Master World Logic (`3.1`–`3.8`) + Phase 4 Math & Spatial (`4.1`–`4.4`) + Phase `5.1`–`5.3` Geometry Core connected end-to-end |
 | **GitHub Actions CI & Android APK Build** | `PASSING` | Compiles `liblokara_bridge.so` (`arm64-v8a`, `x86_64`) via `cargo-ndk` and packages debug-signed release APKs |

@@ -1597,3 +1597,138 @@ fn phase_5_2_mesh_operations_cover_terrain_subdivide_simplify_merge_split_and_va
     assert_eq!(spec.primitives.len(), 6);
     assert_eq!(spec.operations.len(), 7);
 }
+
+#[test]
+fn phase_5_3_generator_framework_validates_seeds_progress_cancel_budget_and_cache() {
+    use lokara_domain::geometry::{
+        GeneratorCancelToken, GeneratorContext, GeneratorError, GeneratorFrameworkSpec,
+        GeneratorParams, GeneratorRegistry, SafeGeneratorCache,
+    };
+
+    let reg = GeneratorRegistry::with_builtins();
+    assert_eq!(reg.count(), 6);
+
+    // 1. Parameter schema & range validation catches unknown, out-of-range & non-integer values
+    let bad_unknown = GeneratorParams::with_seed(1).set("nonexistent", 1.0);
+    assert!(matches!(
+        reg.execute_cached(
+            "primitive.cube.v1",
+            &bad_unknown,
+            &GeneratorContext::default(),
+            None,
+            &mut |_| {}
+        ),
+        Err(GeneratorError::UnknownParameter { .. })
+    ));
+
+    let bad_range = GeneratorParams::with_seed(1).set("size_m", -2.0);
+    assert!(matches!(
+        reg.execute_cached(
+            "primitive.cube.v1",
+            &bad_range,
+            &GeneratorContext::default(),
+            None,
+            &mut |_| {}
+        ),
+        Err(GeneratorError::ParameterOutOfRange { .. })
+    ));
+
+    let bad_int = GeneratorParams::with_seed(1).set("segments", 12.5);
+    assert!(matches!(
+        reg.execute_cached(
+            "primitive.cylinder.v1",
+            &bad_int,
+            &GeneratorContext::default(),
+            None,
+            &mut |_| {}
+        ),
+        Err(GeneratorError::ExpectedIntegerParameter { .. })
+    ));
+
+    // 2. Cooperative cancellation stops before building mesh
+    let cancel = GeneratorCancelToken::new();
+    cancel.cancel();
+    let cancel_ctx = GeneratorContext {
+        cancel_token: cancel,
+        max_peak_bytes: 32 * 1024 * 1024,
+    };
+    assert!(matches!(
+        reg.execute_cached(
+            "terrain.grid.v1",
+            &GeneratorParams::with_seed(10),
+            &cancel_ctx,
+            None,
+            &mut |_| {}
+        ),
+        Err(GeneratorError::Cancelled { .. })
+    ));
+
+    // 3. Memory budget rejects oversized mesh before allocating buffers
+    let tiny_budget = GeneratorContext {
+        cancel_token: GeneratorCancelToken::new(),
+        max_peak_bytes: 64,
+    };
+    assert!(matches!(
+        reg.execute_cached(
+            "terrain.grid.v1",
+            &GeneratorParams::with_seed(10)
+                .set("subdivisions_x", 64.0)
+                .set("subdivisions_z", 64.0),
+            &tiny_budget,
+            None,
+            &mut |_| {}
+        ),
+        Err(GeneratorError::MemoryBudgetExceeded { .. })
+    ));
+
+    // 4. Progress events, determinism & safe cache hit/eviction
+    let mut cache = SafeGeneratorCache::new(1, 512 * 1024);
+    let params = GeneratorParams::with_seed(777)
+        .set("subdivisions_x", 8.0)
+        .set("subdivisions_z", 8.0)
+        .set("amplitude_m", 2.5);
+    let mut progress_stages = Vec::new();
+    let first = reg
+        .execute_cached(
+            "terrain.grid.v1",
+            &params,
+            &GeneratorContext::default(),
+            Some(&mut cache),
+            &mut |p| progress_stages.push(p.stage),
+        )
+        .unwrap();
+    assert!(!first.cache_hit);
+    assert!(progress_stages.contains(&"heightfield".to_string()));
+    assert!(progress_stages.contains(&"complete".to_string()));
+    assert_eq!(cache.len(), 1);
+
+    let second = reg
+        .execute_cached(
+            "terrain.grid.v1",
+            &params,
+            &GeneratorContext::default(),
+            Some(&mut cache),
+            &mut |_| {},
+        )
+        .unwrap();
+    assert!(second.cache_hit);
+    assert_eq!(first.cache_key, second.cache_key);
+    assert_eq!(first.mesh.vertices, second.mesh.vertices);
+
+    // Inserting a second mesh evicts the first due to max_entries=1
+    let cube_out = reg
+        .execute_cached(
+            "primitive.cube.v1",
+            &GeneratorParams::with_seed(5).set("size_m", 2.0),
+            &GeneratorContext::default(),
+            Some(&mut cache),
+            &mut |_| {},
+        )
+        .unwrap();
+    assert!(!cube_out.cache_hit);
+    assert_eq!(cache.len(), 1);
+    assert!(cache.get(&first.cache_key).is_none());
+
+    let spec = GeneratorFrameworkSpec::v1();
+    assert_eq!(spec.builtin_generators.len(), 6);
+}

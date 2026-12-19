@@ -20,7 +20,9 @@ use lokara_app::{
 use lokara_domain::architecture_spec::ArchitectureSpec;
 use lokara_domain::diagnostics_model::{DiagnosticsSnapshot, SubsystemGroup};
 use lokara_domain::director_contract::ProductionPlan;
-use lokara_domain::geometry::{generate_cube, MeshOperationsSpec, MeshRepresentationSpec};
+use lokara_domain::geometry::{
+    generate_cube, GeneratorFrameworkSpec, MeshOperationsSpec, MeshRepresentationSpec,
+};
 use lokara_domain::lifecycle::UiSessionState;
 use lokara_domain::logic::safe_exec::{
     SafeExecutionRequest, SafeExecutionResult, SafeExecutionSpec,
@@ -751,6 +753,10 @@ impl LokaraRuntimeFacade {
 
     pub fn get_mesh_operations_spec(&self) -> BridgeResponse<MeshOperationsSpec> {
         BridgeResponse::success(MeshOperationsSpec::v1())
+    }
+
+    pub fn get_generator_framework_spec(&self) -> BridgeResponse<GeneratorFrameworkSpec> {
+        BridgeResponse::success(GeneratorFrameworkSpec::v1())
     }
 
     pub fn execute_safe_rule_op(
