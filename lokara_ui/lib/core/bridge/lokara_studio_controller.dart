@@ -830,6 +830,49 @@ class LokaraStudioController extends ChangeNotifier {
     return null;
   }
 
+  /// Phase 7.6 returns the world streaming capability contract.
+  LokaraWorldStreamingSpec get worldStreamingSpec {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryGetWorldStreamingSpec(),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        return LokaraWorldStreamingSpec.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+      }
+    }
+    return LokaraWorldStreamingSpec.fallbackV1;
+  }
+
+  /// Phase 7.6 builds a priority-streamed LOD chunk world around `(camX, camZ)` via Rust FFI.
+  LokaraWorldStreamingPreviewData? tryGenerateWorldStreamingPreview({
+    required int seed,
+    required double camX,
+    required double camZ,
+    required String pressureSlug,
+  }) {
+    if (!_nativeConnected) return null;
+    final resp = _decodeBridgeResponse(
+      LokaraNativeBridge.instance.tryGenerateWorldStreamingPreview(
+        seed,
+        camX,
+        camZ,
+        pressureSlug,
+      ),
+    );
+    if (resp != null &&
+        resp['ok'] == true &&
+        resp['data'] is Map<String, dynamic>) {
+      return LokaraWorldStreamingPreviewData.fromRustJson(
+        resp['data'] as Map<String, dynamic>,
+      );
+    }
+    return null;
+  }
+
   LokaraBuildInfo get buildInfo => _buildInfo;
   LokaraLogicMasterSpec get masterLogicSpec => _masterLogicSpec;
   LokaraLogicStorageStatus get logicStorageStatus => _logicStorageStatus;

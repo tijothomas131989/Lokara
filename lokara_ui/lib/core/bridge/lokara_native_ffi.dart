@@ -95,6 +95,19 @@ typedef _LokaraArchitecturePreviewDart = ffi.Pointer<ffi.Char> Function(
   int,
 );
 
+typedef _LokaraWorldStreamingPreviewNative = ffi.Pointer<ffi.Char> Function(
+  ffi.Uint64,
+  ffi.Float,
+  ffi.Float,
+  ffi.Pointer<ffi.Char>,
+);
+typedef _LokaraWorldStreamingPreviewDart = ffi.Pointer<ffi.Char> Function(
+  int,
+  double,
+  double,
+  ffi.Pointer<ffi.Char>,
+);
+
 typedef _LokaraOneStrNative = ffi.Pointer<ffi.Char> Function(
   ffi.Pointer<ffi.Char>,
 );
@@ -453,6 +466,15 @@ class LokaraNativeBridge {
             _LokaraArchitecturePreviewNative,
             _LokaraArchitecturePreviewDart
           >('lokara_generate_architecture_preview');
+      _getStreamSpec = _lib!
+          .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+            'lokara_get_world_streaming_spec',
+          );
+      _genStreamPreview = _lib!
+          .lookupFunction<
+            _LokaraWorldStreamingPreviewNative,
+            _LokaraWorldStreamingPreviewDart
+          >('lokara_generate_world_streaming_preview');
       _diag = _lib!.lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
         'lokara_run_diagnostics',
       );
@@ -585,6 +607,8 @@ class LokaraNativeBridge {
   _LokaraVegetationPreviewDart? _genVegPreview;
   _LokaraNoArgDart? _getArchSpec;
   _LokaraArchitecturePreviewDart? _genArchPreview;
+  _LokaraNoArgDart? _getStreamSpec;
+  _LokaraWorldStreamingPreviewDart? _genStreamPreview;
   _LokaraOneStrDart? _diag;
   _LokaraOneStrDart? _saveUiState;
   _LokaraNoArgDart? _loadUiState;
@@ -1130,6 +1154,28 @@ class LokaraNativeBridge {
     final ptr = _allocUtf8(presetSlug);
     try {
       return _consumeUtf8(fn(seed, ptr, floors));
+    } finally {
+      _freeAlloc(ptr);
+    }
+  }
+
+  String? tryGetWorldStreamingSpec() {
+    final fn = _getStreamSpec;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryGenerateWorldStreamingPreview(
+    int seed,
+    double camX,
+    double camZ,
+    String pressureSlug,
+  ) {
+    final fn = _genStreamPreview;
+    if (fn == null) return null;
+    final ptr = _allocUtf8(pressureSlug);
+    try {
+      return _consumeUtf8(fn(seed, camX, camZ, ptr));
     } finally {
       _freeAlloc(ptr);
     }

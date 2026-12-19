@@ -106,6 +106,13 @@ class LokaraNativeBridge {
     String presetSlug,
     int floors,
   ) => null;
+  String? tryGetWorldStreamingSpec() => null;
+  String? tryGenerateWorldStreamingPreview(
+    int seed,
+    double camX,
+    double camZ,
+    String pressureSlug,
+  ) => null;
   String? tryRunDiagnostics(String auditedAtUtc) => null;
   String? trySaveUiState(String stateJson) => null;
   String? tryLoadUiState() => null;

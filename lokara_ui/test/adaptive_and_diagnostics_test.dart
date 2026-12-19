@@ -2785,4 +2785,76 @@ void main() {
       expect(find.textContaining('Floors: 2'), findsOneWidget);
     },
   );
+
+  test('Phase 7.6 WorldStreamingSpec parses Rust FFI payload accurately', () {
+    final spec = LokaraWorldStreamingSpec.fromRustJson({
+      'spec_version': '7.6.0',
+      'chunk_policy': 'Bounded LRU cache',
+      'priority_model': 'Ascending distance queue',
+      'lod_tiers': <String>['LOD0', 'LOD1', 'LOD2'],
+      'memory_pressure_levels': <String>['normal', 'elevated', 'critical'],
+      'phase_7_acceptance': 'Connected world verified',
+    });
+    expect(spec.loadedFromRustFfi, isTrue);
+    expect(spec.lodTiers.length, 3);
+
+    final ctrl = LokaraStudioController();
+    addTearDown(ctrl.dispose);
+    expect(ctrl.worldStreamingSpec.loadedFromRustFfi, isFalse);
+
+    final normal = LokaraPreviewMesh.generateWorldStreaming76Preview(
+      seed: 98765,
+      camX: 0.0,
+      camZ: 0.0,
+      pressureSlug: 'normal',
+    );
+    final critical = LokaraPreviewMesh.generateWorldStreaming76Preview(
+      seed: 98765,
+      camX: 0.0,
+      camZ: 0.0,
+      pressureSlug: 'critical',
+    );
+    expect(normal.activeChunks, 25);
+    expect(critical.activeChunks, 9);
+    expect(critical.maxCacheChunks, 9);
+  });
+
+  testWidgets(
+    'Phase 7.6 WorldEditor streams chunks and trims cache under Low RAM Trim',
+    (tester) async {
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      final themeCtrl = LokaraThemeController();
+      addTearDown(themeCtrl.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LokaraThemeFactory.buildThemeData(
+            family: themeCtrl.family,
+            mode: themeCtrl.mode,
+          ),
+          home: Scaffold(body: WorldEditorScreen(controller: ctrl)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final listScroll = find.byType(Scrollable).first;
+      final streamChip = find.text('World Stream (7.6)');
+      await tester.scrollUntilVisible(streamChip, 220, scrollable: listScroll);
+      await tester.ensureVisible(streamChip);
+      await tester.pumpAndSettle();
+      await tester.tap(streamChip);
+      await tester.pump(const Duration(milliseconds: 220));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Chunks 25/25'), findsOneWidget);
+
+      final lowRamChip = find.text('Low RAM Trim');
+      await tester.ensureVisible(lowRamChip);
+      await tester.pumpAndSettle();
+      await tester.tap(lowRamChip);
+      await tester.pump(const Duration(milliseconds: 220));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Chunks 9/9'), findsOneWidget);
+    },
+  );
 }

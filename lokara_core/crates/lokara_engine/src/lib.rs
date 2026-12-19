@@ -4,6 +4,7 @@
 pub mod animation;
 pub mod architecture;
 pub mod audio;
+pub mod streaming;
 pub mod terrain;
 pub mod territories;
 pub mod vegetation;

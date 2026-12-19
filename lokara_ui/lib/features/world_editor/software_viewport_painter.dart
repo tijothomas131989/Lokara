@@ -1343,6 +1343,121 @@ class LokaraPreviewMesh {
       checksumHex: hash.toRadixString(16).padLeft(8, '0'),
     );
   }
+
+  /// Pure-Dart matching Phase 7.6 streamed chunk world with LOD0/LOD1/LOD2 visual rings,
+  /// camera-distance priority ordering, and memory-pressure cache trimming.
+  static ({
+    LokaraPreviewMesh mesh,
+    int activeChunks,
+    int maxCacheChunks,
+    int lod0Chunks,
+    int lod1Chunks,
+    int lod2Chunks,
+    int cacheBytes,
+  })
+  generateWorldStreaming76Preview({
+    required int seed,
+    required double camX,
+    required double camZ,
+    required String pressureSlug,
+  }) {
+    const chunkSizeM = 12.0;
+    final viewR = pressureSlug == 'normal' ? 2 : 1;
+    final maxCache = pressureSlug == 'critical'
+        ? 9
+        : (pressureSlug == 'elevated' ? 13 : 25);
+    final centerCx = (camX / chunkSizeM).round();
+    final centerCz = (camZ / chunkSizeM).round();
+    final pxOff = ((seed & 0xFFFF) * 0.13) % 100.0;
+    final pzOff = (((seed >> 16) & 0xFFFF) * 0.17) % 100.0;
+
+    double sampleH(double wx, double wz) {
+      final n1 =
+          math.sin(wx * 0.08 + pxOff) * math.cos(wz * 0.07 + pzOff) * 4.5;
+      final n2 =
+          math.cos(wx * 0.17 - pzOff) * math.sin(wz * 0.15 + pxOff) * 1.8;
+      return math.max(-0.5, 2.2 + n1 + n2);
+    }
+
+    final positions = <double>[];
+    final colors = <double>[];
+    final indices = <int>[];
+    var active = 0;
+    var lod0 = 0;
+    var lod1 = 0;
+    var lod2 = 0;
+    var bytes = 0;
+
+    for (var dz = -viewR; dz <= viewR; dz++) {
+      for (var dx = -viewR; dx <= viewR; dx++) {
+        final cx = centerCx + dx;
+        final cz = centerCz + dz;
+        final cheb = math.max(dx.abs(), dz.abs());
+        final tier = cheb == 0
+            ? 0
+            : (cheb == 1 && pressureSlug != 'critical' ? 1 : 2);
+        final res = tier == 0 ? 7 : (tier == 1 ? 4 : 3);
+        final tint = tier == 0
+            ? const [0.22, 0.72, 0.42]
+            : (tier == 1 ? const [0.30, 0.56, 0.78] : const [0.68, 0.54, 0.40]);
+        final ox = (cx - 0.5) * chunkSizeM - camX * 0.5;
+        final oz = (cz - 0.5) * chunkSizeM - camZ * 0.5;
+        final baseIdx = positions.length ~/ 3;
+        final stride = res + 1;
+
+        for (var iz = 0; iz <= res; iz++) {
+          final v = iz / res;
+          final wz = oz + v * chunkSizeM;
+          for (var ix = 0; ix <= res; ix++) {
+            final u = ix / res;
+            final wx = ox + u * chunkSizeM;
+            final wy = sampleH(wx + camX * 0.5, wz + camZ * 0.5);
+            final edge = u == 0.0 || v == 0.0 || u == 1.0 || v == 1.0;
+            final shade = (0.72 + (wy / 12.0) * 0.35).clamp(0.65, 1.15);
+            final boost = edge ? 1.16 : 1.0;
+            positions.addAll([wx, wy, wz]);
+            colors.addAll([
+              (tint[0] * shade * boost).clamp(0.0, 1.0),
+              (tint[1] * shade * boost).clamp(0.0, 1.0),
+              (tint[2] * shade * boost).clamp(0.0, 1.0),
+            ]);
+          }
+        }
+        for (var iz = 0; iz < res; iz++) {
+          for (var ix = 0; ix < res; ix++) {
+            final a = baseIdx + iz * stride + ix;
+            final b = a + 1;
+            final c = a + stride;
+            final d = c + 1;
+            indices.addAll([a, c, b, b, c, d]);
+          }
+        }
+        active++;
+        if (tier == 0) {
+          lod0++;
+        } else if (tier == 1) {
+          lod1++;
+        } else {
+          lod2++;
+        }
+        bytes += (res + 1) * (res + 1) * 32 + res * res * 24;
+      }
+    }
+
+    return (
+      mesh: LokaraPreviewMesh(
+        positions: positions,
+        colors: colors,
+        indices: indices,
+      ),
+      activeChunks: active,
+      maxCacheChunks: maxCache,
+      lod0Chunks: lod0,
+      lod1Chunks: lod1,
+      lod2Chunks: lod2,
+      cacheBytes: bytes,
+    );
+  }
 }
 
 class _ProjectedTri {

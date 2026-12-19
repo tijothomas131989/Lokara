@@ -186,6 +186,18 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
   bool _archConstraintsOk = true;
   String _archChecksumHex = 'pending';
 
+  // Phase 7.6 World Streaming & Memory Pressure state
+  bool _streamMode = false;
+  double _streamCamX = 0.0;
+  double _streamCamZ = 0.0;
+  String _memoryPressure = 'normal'; // normal, elevated, critical
+  int _streamActive = 0;
+  int _streamMax = 25;
+  int _streamLod0 = 0;
+  int _streamLod1 = 0;
+  int _streamLod2 = 0;
+  int _streamCacheBytes = 0;
+
   int? _textureId;
   int? _uploadedSeed;
   int _seedOffset = 0;
@@ -310,7 +322,42 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       await Future<void>.delayed(const Duration(milliseconds: 120));
     }
     late final LokaraPreviewMesh mesh;
-    if (_archMode) {
+    if (_streamMode) {
+      final rustStream = widget.controller.tryGenerateWorldStreamingPreview(
+        seed: seed,
+        camX: _streamCamX,
+        camZ: _streamCamZ,
+        pressureSlug: _memoryPressure,
+      );
+      if (rustStream != null) {
+        mesh = LokaraPreviewMesh(
+          positions: rustStream.positions,
+          colors: rustStream.colors,
+          indices: rustStream.indices,
+        );
+        _streamActive = rustStream.activeChunks;
+        _streamMax = rustStream.maxCacheChunks;
+        _streamLod0 = rustStream.lod0Chunks;
+        _streamLod1 = rustStream.lod1Chunks;
+        _streamLod2 = rustStream.lod2Chunks;
+        _streamCacheBytes = rustStream.cacheBytes;
+      } else {
+        final fb = LokaraPreviewMesh.generateWorldStreaming76Preview(
+          seed: seed,
+          camX: _streamCamX,
+          camZ: _streamCamZ,
+          pressureSlug: _memoryPressure,
+        );
+        mesh = fb.mesh;
+        _streamActive = fb.activeChunks;
+        _streamMax = fb.maxCacheChunks;
+        _streamLod0 = fb.lod0Chunks;
+        _streamLod1 = fb.lod1Chunks;
+        _streamLod2 = fb.lod2Chunks;
+        _streamCacheBytes = fb.cacheBytes;
+      }
+      _terrainDominantLayer = 'Streamed LOD Chunks';
+    } else if (_archMode) {
       final rustArch = widget.controller.tryGenerateArchitecturePreview(
         seed: seed,
         presetSlug: _archPreset,
@@ -579,6 +626,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
         _waterMode = true;
         _vegetationMode = false;
         _animateWind = false;
+        _streamMode = false;
         _archMode = false;
         _multiTerritoryMode = false;
       }
@@ -602,6 +650,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
         _vegetationMode = true;
         _waterMode = false;
         _waterAnimateFlow = false;
+        _streamMode = false;
         _archMode = false;
         _multiTerritoryMode = false;
       }
@@ -1462,6 +1511,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                       _waterAnimateFlow = false;
                       _vegetationMode = false;
                       _animateWind = false;
+                      _streamMode = false;
                       _archMode = false;
                       _terrainProfile = slug;
                       if (slug == 'terraced_canyons') {
@@ -1566,6 +1616,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                     _waterAnimateFlow = false;
                     _vegetationMode = false;
                     _animateWind = false;
+                    _streamMode = false;
                     _archMode = false;
                     _multiTerritoryMode = false;
                   });
@@ -1585,6 +1636,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                     _waterAnimateFlow = false;
                     _vegetationMode = false;
                     _animateWind = false;
+                    _streamMode = false;
                     _archMode = false;
                     _multiTerritoryMode = true;
                     _showChunkSeam = true;
@@ -1679,6 +1731,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                     _waterMode = true;
                     _vegetationMode = false;
                     _animateWind = false;
+                    _streamMode = false;
                     _archMode = false;
                     _multiTerritoryMode = false;
                   });
@@ -1701,6 +1754,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                     _waterAnimateFlow = false;
                     _vegetationMode = false;
                     _animateWind = false;
+                    _streamMode = false;
                     _archMode = false;
                   });
                   _syncMeshForSeed(_effectiveSeed, forceUpload: true);
@@ -1943,6 +1997,121 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       ),
     );
 
+    final streamingSystemPane = LokaraCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const LokaraSectionHeader(
+            title: 'World Streaming & Memory Pressure (7.6)',
+            subtitle: 'Bounded LRU chunk cache, camera-distance priority queue, LOD0/LOD1/LOD2 rings & Low-RAM trimming',
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              ChoiceChip(
+                label: const Text('World Stream (7.6)'),
+                selected: _streamMode,
+                selectedColor: c.chipSelected,
+                backgroundColor: c.chipBackground,
+                onSelected: (_) {
+                  _waterAnimTimer?.cancel();
+                  _windAnimTimer?.cancel();
+                  setState(() {
+                    _streamMode = true;
+                    _archMode = false;
+                    _vegetationMode = false;
+                    _animateWind = false;
+                    _waterMode = false;
+                    _waterAnimateFlow = false;
+                    _multiTerritoryMode = false;
+                  });
+                  _syncMeshForSeed(_effectiveSeed, forceUpload: true);
+                },
+              ),
+              for (final (slug, label) in const [
+                ('normal', 'Normal RAM'),
+                ('elevated', 'Elevated'),
+                ('critical', 'Low RAM Trim'),
+              ])
+                ChoiceChip(
+                  label: Text(label),
+                  selected: _streamMode && _memoryPressure == slug,
+                  selectedColor: c.chipSelected,
+                  backgroundColor: c.chipBackground,
+                  onSelected: (_) {
+                    _waterAnimTimer?.cancel();
+                    _windAnimTimer?.cancel();
+                    setState(() {
+                      _streamMode = true;
+                      _memoryPressure = slug;
+                      _streamMode = false;
+                      _archMode = false;
+                      _vegetationMode = false;
+                      _animateWind = false;
+                      _waterMode = false;
+                      _waterAnimateFlow = false;
+                      _multiTerritoryMode = false;
+                    });
+                    _syncMeshForSeed(_effectiveSeed, forceUpload: true);
+                  },
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final (label, dx, dz) in const [
+                ('Pan N', 0.0, -12.0),
+                ('Pan S', 0.0, 12.0),
+                ('Pan W', -12.0, 0.0),
+                ('Pan E', 12.0, 0.0),
+                ('Center', 0.0, 0.0),
+              ])
+                ActionChip(
+                  label: Text(label),
+                  onPressed: () {
+                    _waterAnimTimer?.cancel();
+                    _windAnimTimer?.cancel();
+                    setState(() {
+                      _streamMode = true;
+                      _archMode = false;
+                      _vegetationMode = false;
+                      _animateWind = false;
+                      _waterMode = false;
+                      _waterAnimateFlow = false;
+                      _multiTerritoryMode = false;
+                      if (label == 'Center') {
+                        _streamCamX = 0.0;
+                        _streamCamZ = 0.0;
+                      } else {
+                        _streamCamX += dx;
+                        _streamCamZ += dz;
+                      }
+                    });
+                    _syncMeshForSeed(_effectiveSeed, forceUpload: true);
+                  },
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            _streamMode
+                ? 'Chunks $_streamActive/$_streamMax • LOD $_streamLod0/$_streamLod1/$_streamLod2 • ${(_streamCacheBytes / 1024).toStringAsFixed(1)} KB • Focus (${_streamCamX.toInt()}, ${_streamCamZ.toInt()})'
+                : 'Select World Stream (7.6) to test chunk streaming, LOD rings & Low-RAM cache trim',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.labelSmall
+                ?.copyWith(color: c.accentLight),
+          ),
+        ],
+      ),
+    );
+
     final visualQualityPane = LokaraCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2101,6 +2270,8 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                   const SizedBox(height: 16),
                   architectureSystemPane,
                   const SizedBox(height: 16),
+                  streamingSystemPane,
+                  const SizedBox(height: 16),
                   visualQualityPane,
                   const SizedBox(height: 16),
                   lightingAndLifecyclePane,
@@ -2119,6 +2290,8 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                   vegetationSystemPane,
                   const SizedBox(height: 16),
                   architectureSystemPane,
+                  const SizedBox(height: 16),
+                  streamingSystemPane,
                   const SizedBox(height: 16),
                   visualQualityPane,
                   const SizedBox(height: 16),

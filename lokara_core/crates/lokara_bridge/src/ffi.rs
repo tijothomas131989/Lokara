@@ -1653,6 +1653,45 @@ pub unsafe extern "C" fn lokara_generate_architecture_preview(
     }
 }
 
+/// Phase 7.6 returns the world streaming capability contract (completes Phase 7).
+#[no_mangle]
+pub extern "C" fn lokara_get_world_streaming_spec() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        Ok::<_, String>(crate::BridgeResponse::success(
+            lokara_engine::streaming::WorldStreamingSpec::v1(),
+        ))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_get_world_streaming_spec"),
+    }
+}
+
+/// Phase 7.6 builds a priority-streamed chunk world mesh around `(cam_x, cam_z)` under `pressure_slug`.
+///
+/// # Safety
+/// `pressure_slug` must be a valid, null-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_generate_world_streaming_preview(
+    seed: u64,
+    cam_x: f32,
+    cam_z: f32,
+    pressure_slug: *const c_char,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let pressure = read_c_str(pressure_slug)?;
+        let payload =
+            lokara_engine::streaming::build_world_streaming_preview(seed, cam_x, cam_z, &pressure);
+        Ok::<_, String>(crate::BridgeResponse::success(payload))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_generate_world_streaming_preview"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety

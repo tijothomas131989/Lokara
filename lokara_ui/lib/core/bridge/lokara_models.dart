@@ -4572,3 +4572,114 @@ class LokaraArchitecturePreviewData {
     );
   }
 }
+
+@immutable
+class LokaraWorldStreamingSpec {
+  const LokaraWorldStreamingSpec({
+    required this.specVersion,
+    required this.chunkPolicy,
+    required this.priorityModel,
+    required this.lodTiers,
+    required this.memoryPressureLevels,
+    required this.phase7Acceptance,
+    required this.loadedFromRustFfi,
+  });
+
+  final String specVersion;
+  final String chunkPolicy;
+  final String priorityModel;
+  final List<String> lodTiers;
+  final List<String> memoryPressureLevels;
+  final String phase7Acceptance;
+  final bool loadedFromRustFfi;
+
+  factory LokaraWorldStreamingSpec.fromRustJson(Map<String, dynamic> json) {
+    List<String> list(Object? raw) =>
+        ((raw as List<dynamic>?) ?? const []).map((e) => e.toString()).toList();
+    return LokaraWorldStreamingSpec(
+      specVersion: (json['spec_version'] as String?) ?? '7.6.0',
+      chunkPolicy: (json['chunk_policy'] as String?) ?? '',
+      priorityModel: (json['priority_model'] as String?) ?? '',
+      lodTiers: list(json['lod_tiers']),
+      memoryPressureLevels: list(json['memory_pressure_levels']),
+      phase7Acceptance: (json['phase_7_acceptance'] as String?) ?? '',
+      loadedFromRustFfi: true,
+    );
+  }
+
+  static const LokaraWorldStreamingSpec fallbackV1 = LokaraWorldStreamingSpec(
+    specVersion: '7.6.0',
+    chunkPolicy:
+        'Bounded LRU cache with automatic unload beyond view_radius + 1.',
+    priorityModel:
+        'Background generation queue sorted by ascending camera distance.',
+    lodTiers: <String>['LOD0 (near 8×8)', 'LOD1 (mid 5×5)', 'LOD2 (far 3×3)'],
+    memoryPressureLevels: <String>[
+      'normal (25 max)',
+      'elevated (13 max)',
+      'critical (9 max)',
+    ],
+    phase7Acceptance: 'Connected terrain, territories, water, vegetation, architecture & streamed LOD world verified.',
+    loadedFromRustFfi: false,
+  );
+}
+
+@immutable
+class LokaraWorldStreamingPreviewData {
+  const LokaraWorldStreamingPreviewData({
+    required this.seed,
+    required this.memoryPressure,
+    required this.activeChunks,
+    required this.maxCacheChunks,
+    required this.queuedGenerations,
+    required this.lod0Chunks,
+    required this.lod1Chunks,
+    required this.lod2Chunks,
+    required this.cacheBytes,
+    required this.positions,
+    required this.colors,
+    required this.indices,
+    required this.loadedFromRustFfi,
+  });
+
+  final int seed;
+  final String memoryPressure;
+  final int activeChunks;
+  final int maxCacheChunks;
+  final int queuedGenerations;
+  final int lod0Chunks;
+  final int lod1Chunks;
+  final int lod2Chunks;
+  final int cacheBytes;
+  final List<double> positions;
+  final List<double> colors;
+  final List<int> indices;
+  final bool loadedFromRustFfi;
+
+  factory LokaraWorldStreamingPreviewData.fromRustJson(
+    Map<String, dynamic> json,
+  ) {
+    final st = (json['stats'] as Map<String, dynamic>?) ?? const {};
+    return LokaraWorldStreamingPreviewData(
+      seed: ((json['seed'] as num?) ?? 0).toInt(),
+      memoryPressure: (st['memory_pressure'] as String?) ?? 'normal',
+      activeChunks: ((st['active_chunks'] as num?) ?? 0).toInt(),
+      maxCacheChunks: ((st['max_cache_chunks'] as num?) ?? 25).toInt(),
+      queuedGenerations: ((st['queued_generations'] as num?) ?? 0).toInt(),
+      lod0Chunks: ((st['lod0_chunks'] as num?) ?? 0).toInt(),
+      lod1Chunks: ((st['lod1_chunks'] as num?) ?? 0).toInt(),
+      lod2Chunks: ((st['lod2_chunks'] as num?) ?? 0).toInt(),
+      cacheBytes: ((st['cache_bytes'] as num?) ?? 0).toInt(),
+      positions: ((json['positions'] as List<dynamic>?) ?? const [])
+          .map((e) => (e as num).toDouble())
+          .toList(),
+      colors: ((json['colors'] as List<dynamic>?) ?? const [])
+          .map((e) => (e as num).toDouble())
+          .toList(),
+      indices: ((json['indices'] as List<dynamic>?) ?? const [])
+          .map((e) => (e as num).toInt())
+          .toList(),
+      loadedFromRustFfi: true,
+    );
+  }
+}
