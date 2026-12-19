@@ -97,11 +97,22 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(
-      find.text('Phase 0.1 — Product Scope & Native Bridge'),
-      findsOneWidget,
+    final phase01Header = find.text(
+      'Phase 0.1 — Product Scope & Native Bridge',
     );
-    await tester.tap(find.text('Inspect Phase 0.1 Spec'));
+    final specBtn = find.text('Inspect Phase 0.1 Spec');
+    await tester.scrollUntilVisible(
+      phase01Header,
+      320,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(phase01Header, findsOneWidget);
+    await tester.scrollUntilVisible(
+      specBtn,
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(specBtn);
     await tester.pumpAndSettle();
 
     expect(find.text('0.1.1 Frozen Product Statement'), findsOneWidget);
