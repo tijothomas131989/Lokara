@@ -115,6 +115,7 @@ impl<T> BridgeResponse<T> {
 }
 
 pub struct LokaraRuntimeFacade {
+    project_repo: Arc<FileProjectRepository>,
     projects: ProjectUseCases<FileProjectRepository>,
     logic_repo: Arc<FileLogicRepository>,
     logic: LogicUseCases<FileLogicRepository>,
@@ -149,7 +150,7 @@ impl LokaraRuntimeFacade {
         let root: PathBuf = app_data_root.into();
         let projects_root = root.join("projects");
         let project_repo = Arc::new(FileProjectRepository::new(&projects_root));
-        let projects = ProjectUseCases::new(project_repo);
+        let projects = ProjectUseCases::new(project_repo.clone());
         // Seed default Mountain Valley project strictly on initial workspace creation
         // so users never lose deliberate deletes on subsequent restarts.
         let seeded_marker = projects_root.join(".seeded");
@@ -178,6 +179,7 @@ impl LokaraRuntimeFacade {
         );
 
         Self {
+            project_repo,
             projects,
             logic: LogicUseCases::new(logic_repo.clone()),
             logic_repo,
@@ -990,6 +992,63 @@ impl LokaraRuntimeFacade {
 
     pub fn format_diagnostics_report(&self, snapshot: &DiagnosticsSnapshot) -> String {
         LokaraDiagnosticsAggregator::format_sanitized_human_report(snapshot)
+    }
+
+    /// Atomically persists durable generated-world state (`world/world_state.json`).
+    pub fn save_world_state(
+        &self,
+        project_id: &str,
+        state: &lokara_engine::world_persistence::SavedWorldState,
+    ) -> BridgeResponse<serde_json::Value> {
+        match self.project_repo.save_world_state(project_id, state) {
+            Ok(checksum) => BridgeResponse::success(serde_json::json!({
+                "project_id": project_id,
+                "content_checksum_hex": checksum,
+                "persisted": true,
+            })),
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    /// Loads durable generated-world state with automatic `.bak` recovery.
+    pub fn load_world_state(
+        &self,
+        project_id: &str,
+    ) -> BridgeResponse<Option<lokara_engine::world_persistence::SavedWorldState>> {
+        match self.project_repo.load_world_state(project_id) {
+            Ok(ws) => BridgeResponse::success(ws),
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    /// Atomically persists durable territory identities (`world/territories.json`).
+    pub fn save_territory_identities(
+        &self,
+        project_id: &str,
+        records: &[lokara_engine::world_persistence::SavedTerritoryIdentity],
+    ) -> BridgeResponse<serde_json::Value> {
+        match self
+            .project_repo
+            .save_territory_identities(project_id, records)
+        {
+            Ok(count) => BridgeResponse::success(serde_json::json!({
+                "project_id": project_id,
+                "saved_count": count,
+                "persisted": true,
+            })),
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    /// Loads durable territory identities with automatic `.bak` recovery.
+    pub fn load_territory_identities(
+        &self,
+        project_id: &str,
+    ) -> BridgeResponse<Vec<lokara_engine::world_persistence::SavedTerritoryIdentity>> {
+        match self.project_repo.load_territory_identities(project_id) {
+            Ok(list) => BridgeResponse::success(list),
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
     }
 }
 

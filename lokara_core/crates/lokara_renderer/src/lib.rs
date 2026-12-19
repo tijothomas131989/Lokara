@@ -1,4 +1,4 @@
-//! Native 3D Renderer Bridge (ADR-0002: Google Filament primary backend).
+//! Native 3D Renderer Bridge (ADR-0002 Rev 2: Active EGL14/GLES30 backend, Filament PBR planned).
 //!
 //! Coordinates surface attach/detach/resize, zero-copy SurfaceTexture bindings,
 //! orbit camera transforms, and quality tier switching without coupling `lokara_domain`.
@@ -18,9 +18,40 @@ use lokara_engine::SceneGraph;
 use serde::{Deserialize, Serialize};
 use std::sync::Mutex;
 
+/// Explicit backend capabilities reported by the active renderer (`ADR-0002 Rev 2`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RendererCapabilities {
+    pub active_backend: String,
+    pub planned_pbr_backend: String,
+    pub supports_vulkan: bool,
+    pub supports_gles3: bool,
+    pub supports_surface_texture: bool,
+    pub supports_hardware_pbr_ibl: bool,
+    pub supports_cascaded_shadows: bool,
+    pub supports_instanced_draw: bool,
+    pub quality_profiles: Vec<String>,
+}
+
+impl RendererCapabilities {
+    pub fn active_android_gles3() -> Self {
+        Self {
+            active_backend: "android_gles3_egl14".into(),
+            planned_pbr_backend: "google_filament_pbr".into(),
+            supports_vulkan: false,
+            supports_gles3: true,
+            supports_surface_texture: true,
+            supports_hardware_pbr_ibl: false,
+            supports_cascaded_shadows: false,
+            supports_instanced_draw: true,
+            quality_profiles: vec!["MOBILE_SAFE".into(), "BALANCED".into(), "CINEMATIC".into()],
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FilamentViewportState {
     pub backend_name: String,
+    pub planned_pbr_backend: String,
     pub surface_handle: Option<u64>,
     pub width: u32,
     pub height: u32,
@@ -34,7 +65,8 @@ pub struct FilamentViewportState {
 impl Default for FilamentViewportState {
     fn default() -> Self {
         Self {
-            backend_name: "google_filament_pbr".into(),
+            backend_name: "android_gles3_egl14".into(),
+            planned_pbr_backend: "google_filament_pbr".into(),
             surface_handle: None,
             width: 0,
             height: 0,

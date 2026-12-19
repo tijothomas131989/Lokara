@@ -2857,4 +2857,65 @@ void main() {
       expect(find.textContaining('Chunks 9/9'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'P0 Save Identity & Save World persist and restore cleanly on WorldEditor reopen',
+    (tester) async {
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      final themeCtrl = LokaraThemeController();
+      addTearDown(themeCtrl.dispose);
+
+      Widget buildEditor() => MaterialApp(
+        theme: LokaraThemeFactory.buildThemeData(
+          family: themeCtrl.family,
+          mode: themeCtrl.mode,
+        ),
+        home: Scaffold(body: WorldEditorScreen(controller: ctrl)),
+      );
+
+      await tester.pumpWidget(buildEditor());
+      await tester.pumpAndSettle();
+
+      final listScroll = find.byType(Scrollable).first;
+      final saveIdChip = find.text('Save Identity');
+      await tester.scrollUntilVisible(saveIdChip, 200, scrollable: listScroll);
+      await tester.ensureVisible(saveIdChip);
+      await tester.pumpAndSettle();
+      await tester.tap(saveIdChip);
+      await tester.pump(const Duration(milliseconds: 220));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('4 saved'), findsOneWidget);
+
+      final integratedChip = find.text('Integrated World (7.1–7.6)');
+      await tester.ensureVisible(integratedChip);
+      await tester.pumpAndSettle();
+      await tester.tap(integratedChip);
+      await tester.pump(const Duration(milliseconds: 220));
+      await tester.pumpAndSettle();
+
+      final saveWorldChip = find.text('Save World');
+      await tester.ensureVisible(saveWorldChip);
+      await tester.pumpAndSettle();
+      await tester.tap(saveWorldChip);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('World saved'), findsOneWidget);
+
+      // Simulate closing and reopening the editor from persisted storage
+      await tester.pumpWidget(const MaterialApp(home: SizedBox.shrink()));
+      await tester.pumpAndSettle();
+      await tester.pumpWidget(buildEditor());
+      await tester.pumpAndSettle();
+
+      final listScroll2 = find.byType(Scrollable).first;
+      final statusFinder = find.textContaining('Restored mode=integrated');
+      await tester.scrollUntilVisible(
+        statusFinder,
+        200,
+        scrollable: listScroll2,
+      );
+      expect(statusFinder, findsOneWidget);
+      expect(find.textContaining('4 territories'), findsOneWidget);
+    },
+  );
 }

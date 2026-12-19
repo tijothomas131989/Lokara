@@ -113,6 +113,19 @@ class LokaraNativeBridge {
     double camZ,
     String pressureSlug,
   ) => null;
+  String? trySaveWorldState(String projectId, String worldStateJson) => null;
+  String? tryLoadWorldState(String projectId) => null;
+  String? trySaveTerritoryIdentities(
+    String projectId,
+    String territoriesJson,
+  ) => null;
+  String? tryLoadTerritoryIdentities(String projectId) => null;
+  String? tryGenerateIntegratedWorldPreview(
+    int seed,
+    double waterLevelOffsetM,
+    double windStrength,
+    int architectureFloors,
+  ) => null;
   String? tryRunDiagnostics(String auditedAtUtc) => null;
   String? trySaveUiState(String stateJson) => null;
   String? tryLoadUiState() => null;

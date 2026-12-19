@@ -108,6 +108,19 @@ typedef _LokaraWorldStreamingPreviewDart = ffi.Pointer<ffi.Char> Function(
   ffi.Pointer<ffi.Char>,
 );
 
+typedef _LokaraIntegratedWorldNative = ffi.Pointer<ffi.Char> Function(
+  ffi.Uint64,
+  ffi.Float,
+  ffi.Float,
+  ffi.Uint32,
+);
+typedef _LokaraIntegratedWorldDart = ffi.Pointer<ffi.Char> Function(
+  int,
+  double,
+  double,
+  int,
+);
+
 typedef _LokaraOneStrNative = ffi.Pointer<ffi.Char> Function(
   ffi.Pointer<ffi.Char>,
 );
@@ -475,6 +488,27 @@ class LokaraNativeBridge {
             _LokaraWorldStreamingPreviewNative,
             _LokaraWorldStreamingPreviewDart
           >('lokara_generate_world_streaming_preview');
+      _saveWorldState = _lib!
+          .lookupFunction<_LokaraTwoStrNative, _LokaraTwoStrDart>(
+            'lokara_save_world_state',
+          );
+      _loadWorldState = _lib!
+          .lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
+            'lokara_load_world_state',
+          );
+      _saveTerritoryIdentities = _lib!
+          .lookupFunction<_LokaraTwoStrNative, _LokaraTwoStrDart>(
+            'lokara_save_territory_identities',
+          );
+      _loadTerritoryIdentities = _lib!
+          .lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
+            'lokara_load_territory_identities',
+          );
+      _genIntegratedWorld = _lib!
+          .lookupFunction<
+            _LokaraIntegratedWorldNative,
+            _LokaraIntegratedWorldDart
+          >('lokara_generate_integrated_world_preview');
       _diag = _lib!.lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
         'lokara_run_diagnostics',
       );
@@ -609,6 +643,11 @@ class LokaraNativeBridge {
   _LokaraArchitecturePreviewDart? _genArchPreview;
   _LokaraNoArgDart? _getStreamSpec;
   _LokaraWorldStreamingPreviewDart? _genStreamPreview;
+  _LokaraTwoStrDart? _saveWorldState;
+  _LokaraOneStrDart? _loadWorldState;
+  _LokaraTwoStrDart? _saveTerritoryIdentities;
+  _LokaraOneStrDart? _loadTerritoryIdentities;
+  _LokaraIntegratedWorldDart? _genIntegratedWorld;
   _LokaraOneStrDart? _diag;
   _LokaraOneStrDart? _saveUiState;
   _LokaraNoArgDart? _loadUiState;
@@ -1179,6 +1218,67 @@ class LokaraNativeBridge {
     } finally {
       _freeAlloc(ptr);
     }
+  }
+
+  String? trySaveWorldState(String projectId, String worldStateJson) {
+    final fn = _saveWorldState;
+    if (fn == null) return null;
+    final p1 = _allocUtf8(projectId);
+    final p2 = _allocUtf8(worldStateJson);
+    try {
+      return _consumeUtf8(fn(p1, p2));
+    } finally {
+      _freeAlloc(p1);
+      _freeAlloc(p2);
+    }
+  }
+
+  String? tryLoadWorldState(String projectId) {
+    final fn = _loadWorldState;
+    if (fn == null) return null;
+    final p1 = _allocUtf8(projectId);
+    try {
+      return _consumeUtf8(fn(p1));
+    } finally {
+      _freeAlloc(p1);
+    }
+  }
+
+  String? trySaveTerritoryIdentities(String projectId, String territoriesJson) {
+    final fn = _saveTerritoryIdentities;
+    if (fn == null) return null;
+    final p1 = _allocUtf8(projectId);
+    final p2 = _allocUtf8(territoriesJson);
+    try {
+      return _consumeUtf8(fn(p1, p2));
+    } finally {
+      _freeAlloc(p1);
+      _freeAlloc(p2);
+    }
+  }
+
+  String? tryLoadTerritoryIdentities(String projectId) {
+    final fn = _loadTerritoryIdentities;
+    if (fn == null) return null;
+    final p1 = _allocUtf8(projectId);
+    try {
+      return _consumeUtf8(fn(p1));
+    } finally {
+      _freeAlloc(p1);
+    }
+  }
+
+  String? tryGenerateIntegratedWorldPreview(
+    int seed,
+    double waterLevelOffsetM,
+    double windStrength,
+    int architectureFloors,
+  ) {
+    final fn = _genIntegratedWorld;
+    if (fn == null) return null;
+    return _consumeUtf8(
+      fn(seed, waterLevelOffsetM, windStrength, architectureFloors),
+    );
   }
 
   String? tryRunDiagnostics(String auditedAtUtc) {

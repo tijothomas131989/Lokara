@@ -1215,3 +1215,137 @@ fn phase_3_8_revision_history_checksum_recovery_and_atomic_import_export_work() 
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn p0_world_state_and_territory_identity_persist_recover_and_reopen_across_restart() {
+    use lokara_adapters::FileProjectRepository;
+    use lokara_engine::world_persistence::{
+        build_integrated_world_preview, SavedCameraState, SavedTerritoryIdentity, SavedWorldState,
+        WORLD_GENERATOR_VERSION, WORLD_STATE_SCHEMA_VERSION,
+    };
+
+    let dir = temp_test_dir("p0_world_persist");
+    let projects_root = dir.join("projects");
+    let repo = FileProjectRepository::new(&projects_root);
+
+    // 1. Build integrated Phase 7 world (terrain + biomes + river/waterfall + trees + cabin/bridge)
+    let integrated = build_integrated_world_preview(98765, 0.4, 0.8, 2);
+    assert!(integrated.has_river_and_waterfall);
+    assert!(integrated.tree_count > 0);
+    assert_eq!(integrated.building_count, 1);
+
+    let territories = vec![SavedTerritoryIdentity {
+        schema_version: 1,
+        territory_id: "terr_98765_0_0_alpine".into(),
+        project_id: "persist_proj".into(),
+        region_id: "region_north".into(),
+        name: "Alpine Ridge NW".into(),
+        biome_type: "alpine_ridge".into(),
+        generation_seed: 98765,
+        blend_width_m: 6.5,
+        min_x: -18.0,
+        max_x: 0.0,
+        min_z: -18.0,
+        max_z: 0.0,
+        neighbor_ids: vec!["terr_98765_1_0_canyon".into()],
+        generator_version: WORLD_GENERATOR_VERSION.into(),
+        identity_checksum_hex: "abcd1234abcd1234".into(),
+        created_utc: "2026-12-19T14:00:00Z".into(),
+        updated_utc: "2026-12-19T14:00:00Z".into(),
+    }];
+
+    let mut world = SavedWorldState {
+        schema_version: WORLD_STATE_SCHEMA_VERSION,
+        project_id: "persist_proj".into(),
+        world_id: "world_98765".into(),
+        world_seed: 98765,
+        generator_version: WORLD_GENERATOR_VERSION.into(),
+        active_mode: "integrated".into(),
+        terrain_profile: "alpine_peaks".into(),
+        mountain_height_m: 15.0,
+        cliff_steps: 2,
+        biome_blend_width_m: 6.5,
+        water_level_offset_m: 0.4,
+        vegetation_biome: "alpine_forest".into(),
+        wind_strength: 0.8,
+        architecture_preset: "alpine_cabin".into(),
+        architecture_floors: 2,
+        quality_profile: "BALANCED".into(),
+        memory_pressure: "normal".into(),
+        stable_object_ids: integrated.stable_object_ids.clone(),
+        territory_ids: vec!["terr_98765_0_0_alpine".into()],
+        camera: SavedCameraState {
+            yaw_rad: 1.15,
+            pitch_rad: 0.55,
+            distance_m: 28.0,
+            target_x: -2.0,
+            target_y: 3.0,
+            target_z: 1.5,
+        },
+        saved_at_utc: "2026-12-19T14:00:00Z".into(),
+        content_checksum_hex: String::new(),
+    };
+
+    // 2. Save rev 1 & rev 2 (so history/*.bak snapshots exist)
+    let sum1 = repo.save_world_state("persist_proj", &world).unwrap();
+    world.saved_at_utc = "2026-12-19T14:01:00Z".into();
+    let sum2 = repo.save_world_state("persist_proj", &world).unwrap();
+    assert_eq!(sum1, sum2);
+
+    let t_count = repo
+        .save_territory_identities("persist_proj", &territories)
+        .unwrap();
+    assert_eq!(t_count, 1);
+    let _ = repo
+        .save_territory_identities("persist_proj", &territories)
+        .unwrap();
+
+    // 3. Simulate app restart by instantiating a brand new FileProjectRepository handle
+    let restarted_repo = FileProjectRepository::new(&projects_root);
+    let loaded_ws = restarted_repo
+        .load_world_state("persist_proj")
+        .unwrap()
+        .expect("saved world_state.json must reload after restart");
+    assert_eq!(loaded_ws.world_seed, 98765);
+    assert_eq!(loaded_ws.content_checksum_hex, sum1);
+    assert_eq!(loaded_ws.active_mode, "integrated");
+    assert!((loaded_ws.camera.yaw_rad - 1.15).abs() < 1e-5);
+    assert_eq!(loaded_ws.stable_object_ids, integrated.stable_object_ids);
+
+    let loaded_terrs = restarted_repo
+        .load_territory_identities("persist_proj")
+        .unwrap();
+    assert_eq!(loaded_terrs.len(), 1);
+    assert_eq!(loaded_terrs[0].territory_id, "terr_98765_0_0_alpine");
+    assert_eq!(loaded_terrs[0].biome_type, "alpine_ridge");
+
+    // 4. Simulate interrupted/corrupt primary writes & verify .bak recovery succeeds
+    fs::write(
+        projects_root.join("persist_proj/world/world_state.json"),
+        "{truncated_crash",
+    )
+    .unwrap();
+    fs::write(
+        projects_root.join("persist_proj/world/territories.json"),
+        "[broken",
+    )
+    .unwrap();
+    let recovered_ws = restarted_repo
+        .load_world_state("persist_proj")
+        .unwrap()
+        .expect("world_state.json must recover from .bak");
+    assert_eq!(recovered_ws.world_seed, 98765);
+    let recovered_terrs = restarted_repo
+        .load_territory_identities("persist_proj")
+        .unwrap();
+    assert_eq!(recovered_terrs.len(), 1);
+
+    // 5. Verify renderer backend honesty (ADR-0002 Rev 2)
+    let caps = lokara_renderer::RendererCapabilities::active_android_gles3();
+    assert_eq!(caps.active_backend, "android_gles3_egl14");
+    assert_eq!(caps.planned_pbr_backend, "google_filament_pbr");
+    assert!(caps.supports_gles3);
+    assert!(!caps.supports_hardware_pbr_ibl);
+
+    let _ = fs::remove_dir_all(&dir);
+}

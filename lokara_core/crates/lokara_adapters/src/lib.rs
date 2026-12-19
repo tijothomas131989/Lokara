@@ -173,6 +173,115 @@ impl FileProjectRepository {
         })?;
         Ok(manifest)
     }
+
+    /// Atomically persists durable generated-world state (`world/world_state.json`)
+    /// with `.tmp` write, `fsync`, `.bak` recovery snapshot in `history/`, and SHA-256 sidecar.
+    pub fn save_world_state(
+        &self,
+        project_id: &str,
+        state: &lokara_engine::world_persistence::SavedWorldState,
+    ) -> Result<String, AppError> {
+        state.validate().map_err(AppError::Project)?;
+        let dir = self.project_dir(project_id)?;
+        let world_dir = dir.join("world");
+        let snap_dir = dir.join("history");
+        let target = world_dir.join("world_state.json");
+        let mut normalized = state.clone();
+        normalized.recompute_checksum();
+        let json =
+            serde_json::to_vec_pretty(&normalized).map_err(|e| AppError::Project(e.to_string()))?;
+        let sha = atomic_write_with_snapshot(&target, Some(&snap_dir), &json)?;
+        let sha_path = world_dir.join("world_state.json.sha256");
+        let _ = atomic_write_with_snapshot(&sha_path, None, sha.as_bytes());
+        Ok(normalized.content_checksum_hex)
+    }
+
+    /// Loads durable generated-world state, automatically recovering from `history/world_state.json.bak`
+    /// if the primary file is corrupt or truncated.
+    pub fn load_world_state(
+        &self,
+        project_id: &str,
+    ) -> Result<Option<lokara_engine::world_persistence::SavedWorldState>, AppError> {
+        let dir = self.project_dir(project_id)?;
+        let primary = dir.join("world").join("world_state.json");
+        let backup = dir.join("history").join("world_state.json.bak");
+        let try_parse = |p: &Path| -> Option<lokara_engine::world_persistence::SavedWorldState> {
+            let raw = fs::read_to_string(p).ok()?;
+            let parsed: lokara_engine::world_persistence::SavedWorldState =
+                serde_json::from_str(&raw).ok()?;
+            parsed.validate().ok()?;
+            Some(parsed)
+        };
+        if primary.exists() {
+            if let Some(ws) = try_parse(&primary) {
+                return Ok(Some(ws));
+            }
+            if let Some(ws) = try_parse(&backup) {
+                return Ok(Some(ws));
+            }
+            return Err(AppError::NeedsRecovery {
+                project_id: project_id.to_string(),
+                reason: "world_state.json and backup snapshot are both unreadable".into(),
+            });
+        }
+        Ok(None)
+    }
+
+    /// Atomically persists durable territory identities (`world/territories.json`)
+    /// with validation, `.bak` snapshot, and SHA-256 sidecar (fixes P0 Save Identity).
+    pub fn save_territory_identities(
+        &self,
+        project_id: &str,
+        records: &[lokara_engine::world_persistence::SavedTerritoryIdentity],
+    ) -> Result<usize, AppError> {
+        for r in records {
+            r.validate().map_err(AppError::Project)?;
+        }
+        let dir = self.project_dir(project_id)?;
+        let world_dir = dir.join("world");
+        let snap_dir = dir.join("history");
+        let target = world_dir.join("territories.json");
+        let json =
+            serde_json::to_vec_pretty(records).map_err(|e| AppError::Project(e.to_string()))?;
+        let sha = atomic_write_with_snapshot(&target, Some(&snap_dir), &json)?;
+        let sha_path = world_dir.join("territories.json.sha256");
+        let _ = atomic_write_with_snapshot(&sha_path, None, sha.as_bytes());
+        Ok(records.len())
+    }
+
+    /// Loads durable territory identities, recovering from `history/territories.json.bak` if corrupt.
+    pub fn load_territory_identities(
+        &self,
+        project_id: &str,
+    ) -> Result<Vec<lokara_engine::world_persistence::SavedTerritoryIdentity>, AppError> {
+        let dir = self.project_dir(project_id)?;
+        let primary = dir.join("world").join("territories.json");
+        let backup = dir.join("history").join("territories.json.bak");
+        let try_parse =
+            |p: &Path| -> Option<Vec<lokara_engine::world_persistence::SavedTerritoryIdentity>> {
+                let raw = fs::read_to_string(p).ok()?;
+                let list: Vec<lokara_engine::world_persistence::SavedTerritoryIdentity> =
+                    serde_json::from_str(&raw).ok()?;
+                if list.iter().all(|r| r.validate().is_ok()) {
+                    Some(list)
+                } else {
+                    None
+                }
+            };
+        if primary.exists() {
+            if let Some(list) = try_parse(&primary) {
+                return Ok(list);
+            }
+            if let Some(list) = try_parse(&backup) {
+                return Ok(list);
+            }
+            return Err(AppError::NeedsRecovery {
+                project_id: project_id.to_string(),
+                reason: "territories.json and backup snapshot are both unreadable".into(),
+            });
+        }
+        Ok(Vec::new())
+    }
 }
 
 impl ProjectRepository for FileProjectRepository {

@@ -873,6 +873,137 @@ class LokaraStudioController extends ChangeNotifier {
     return null;
   }
 
+  // Fallback durable session maps when running pure-Dart widget tests without Rust .so
+  final Map<String, Map<String, dynamic>> _fallbackSavedWorlds = {};
+  final Map<String, List<Map<String, dynamic>>> _fallbackSavedTerritories = {};
+
+  /// Atomically persists durable generated-world state (`world/world_state.json`) via Rust FFI.
+  Future<({bool ok, String checksumHex, String? error})> saveWorldState({
+    required String projectId,
+    required Map<String, dynamic> stateJson,
+  }) async {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.trySaveWorldState(
+          projectId,
+          jsonEncode(stateJson),
+        ),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        final d = resp['data'] as Map<String, dynamic>;
+        return (
+          ok: true,
+          checksumHex: (d['content_checksum_hex'] as String?) ?? '',
+          error: null,
+        );
+      }
+      return (
+        ok: false,
+        checksumHex: '',
+        error: (resp?['error'] as String?) ?? 'Failed to persist world state',
+      );
+    }
+    // Pure-Dart/Web fallback persistence for non-native test hosts
+    _fallbackSavedWorlds[projectId] = Map<String, dynamic>.from(stateJson);
+    final raw = jsonEncode(stateJson);
+    final sum = raw.hashCode.toUnsigned(32).toRadixString(16).padLeft(8, '0');
+    return (ok: true, checksumHex: sum, error: null);
+  }
+
+  /// Loads durable generated-world state (`world/world_state.json`) via Rust FFI.
+  Map<String, dynamic>? loadWorldState(String projectId) {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryLoadWorldState(projectId),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        return resp['data'] as Map<String, dynamic>;
+      }
+      return null;
+    }
+    return _fallbackSavedWorlds[projectId];
+  }
+
+  /// Atomically persists durable territory identities (`world/territories.json`) via Rust FFI.
+  Future<({bool ok, int savedCount, String? error})> saveTerritoryIdentities({
+    required String projectId,
+    required List<Map<String, dynamic>> records,
+  }) async {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.trySaveTerritoryIdentities(
+          projectId,
+          jsonEncode(records),
+        ),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        final d = resp['data'] as Map<String, dynamic>;
+        return (
+          ok: true,
+          savedCount: ((d['saved_count'] as num?) ?? records.length).toInt(),
+          error: null,
+        );
+      }
+      return (
+        ok: false,
+        savedCount: 0,
+        error:
+            (resp?['error'] as String?) ??
+            'Failed to persist territory identities',
+      );
+    }
+    _fallbackSavedTerritories[projectId] = records
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+    return (ok: true, savedCount: records.length, error: null);
+  }
+
+  /// Loads durable territory identities (`world/territories.json`) via Rust FFI.
+  List<Map<String, dynamic>> loadTerritoryIdentities(String projectId) {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryLoadTerritoryIdentities(projectId),
+      );
+      if (resp != null && resp['ok'] == true && resp['data'] is List<dynamic>) {
+        return (resp['data'] as List<dynamic>)
+            .whereType<Map<String, dynamic>>()
+            .toList();
+      }
+      return const [];
+    }
+    return _fallbackSavedTerritories[projectId] ?? const [];
+  }
+
+  /// Calls Rust FFI to generate the integrated Phase 7 world uniting all 6 sub-phases.
+  Map<String, dynamic>? tryGenerateIntegratedWorldPreview({
+    required int seed,
+    required double waterLevelOffsetM,
+    required double windStrength,
+    required int architectureFloors,
+  }) {
+    if (!_nativeConnected) return null;
+    final resp = _decodeBridgeResponse(
+      LokaraNativeBridge.instance.tryGenerateIntegratedWorldPreview(
+        seed,
+        waterLevelOffsetM,
+        windStrength,
+        architectureFloors,
+      ),
+    );
+    if (resp != null &&
+        resp['ok'] == true &&
+        resp['data'] is Map<String, dynamic>) {
+      return resp['data'] as Map<String, dynamic>;
+    }
+    return null;
+  }
+
   LokaraBuildInfo get buildInfo => _buildInfo;
   LokaraLogicMasterSpec get masterLogicSpec => _masterLogicSpec;
   LokaraLogicStorageStatus get logicStorageStatus => _logicStorageStatus;

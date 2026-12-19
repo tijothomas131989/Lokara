@@ -198,6 +198,12 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
   int _streamLod2 = 0;
   int _streamCacheBytes = 0;
 
+  // P0 Persistent World State & Territory Identity state
+  bool _integratedWorldMode = false;
+  bool _isSavingPersistence = false;
+  String _savedWorldStatus = 'Not yet saved to project storage';
+  int _savedTerritoryCount = 0;
+
   int? _textureId;
   int? _uploadedSeed;
   int _seedOffset = 0;
@@ -243,9 +249,212 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
         4;
     _gpuBadge =
         '3D Preview Rasterizer • $_meshVertices verts / $_meshTriangles tris';
+    _restoreSavedWorldAndTerritories(silent: true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _attachAndSyncWorld();
     });
+  }
+
+  String _currentActiveModeSlug() {
+    if (_integratedWorldMode) return 'integrated';
+    if (_streamMode) return 'stream';
+    if (_archMode) return 'architecture';
+    if (_vegetationMode) return 'vegetation';
+    if (_waterMode) return 'water';
+    if (_multiTerritoryMode) return 'territories';
+    return 'terrain';
+  }
+
+  Future<void> _saveCurrentTerritoryIdentities() async {
+    if (_isSavingPersistence) return;
+    setState(() => _isSavingPersistence = true);
+    final pid = widget.controller.activeProject.projectId;
+    final seed = _effectiveSeed;
+    final now = DateTime.now().toUtc().toIso8601String();
+    const biomes = [
+      ('0_0', 'Alpine Ridge NW', 'alpine_ridge', -18.0, 0.0, -18.0, 0.0),
+      ('1_0', 'Canyon Terrace NE', 'canyon_terrace', 0.0, 18.0, -18.0, 0.0),
+      ('0_1', 'Forest Valley SW', 'forest_valley', -18.0, 0.0, 0.0, 18.0),
+      ('1_1', 'Meadow Basin SE', 'meadow_basin', 0.0, 18.0, 0.0, 18.0),
+    ];
+    final records = biomes
+        .map(
+          (b) => <String, dynamic>{
+            'schema_version': 1,
+            'territory_id': 'terr_${seed}_${b.$1}_${b.$3}',
+            'project_id': pid,
+            'region_id': 'region_${pid}_main',
+            'name': b.$2,
+            'biome_type': b.$3,
+            'generation_seed': seed,
+            'blend_width_m': _biomeBlendWidthM,
+            'min_x': b.$4,
+            'max_x': b.$5,
+            'min_z': b.$6,
+            'max_z': b.$7,
+            'neighbor_ids': <String>[],
+            'generator_version': 'lokara-world-gen-7.6.0',
+            'identity_checksum_hex': _territoryChecksumHex,
+            'created_utc': now,
+            'updated_utc': now,
+          },
+        )
+        .toList();
+    final res = await widget.controller.saveTerritoryIdentities(
+      projectId: pid,
+      records: records,
+    );
+    if (!mounted) return;
+    setState(() {
+      _isSavingPersistence = false;
+      if (res.ok) {
+        _multiTerritoryMode = true;
+        _savedTerritoryCount = res.savedCount;
+        _savedWorldStatus = 'Saved ${res.savedCount} territories to project';
+      } else {
+        _savedWorldStatus = 'Save failed: ${res.error ?? "unknown error"}';
+      }
+    });
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        content: Text(
+          res.ok
+              ? 'Persisted ${res.savedCount} territory identities to world/territories.json'
+              : 'Territory save failed: ${res.error ?? "unknown"}',
+        ),
+      ),
+    );
+    if (res.ok) {
+      await _syncMeshForSeed(seed, forceUpload: true);
+    }
+  }
+
+  Future<void> _saveCurrentWorldState() async {
+    if (_isSavingPersistence) return;
+    setState(() => _isSavingPersistence = true);
+    final pid = widget.controller.activeProject.projectId;
+    final now = DateTime.now().toUtc().toIso8601String();
+    final stateJson = <String, dynamic>{
+      'schema_version': 1,
+      'project_id': pid,
+      'world_id': 'world_${pid}_$_effectiveSeed',
+      'world_seed': _effectiveSeed,
+      'generator_version': 'lokara-world-gen-7.6.0',
+      'active_mode': _currentActiveModeSlug(),
+      'terrain_profile': _terrainProfile,
+      'mountain_height_m': _mountainHeightM,
+      'cliff_steps': _cliffSteps,
+      'biome_blend_width_m': _biomeBlendWidthM,
+      'water_level_offset_m': _waterLevelOffsetM,
+      'vegetation_biome': _vegBiome,
+      'wind_strength': _windStrength,
+      'architecture_preset': _archPreset,
+      'architecture_floors': _archFloors,
+      'quality_profile': _qualityPreset == 'preview'
+          ? 'MOBILE_SAFE'
+          : 'BALANCED',
+      'memory_pressure': _memoryPressure,
+      'stable_object_ids': _sceneNodes.map((n) => n.id).toList(),
+      'territory_ids': <String>[
+        'terr_${_effectiveSeed}_0_0_alpine_ridge',
+        'terr_${_effectiveSeed}_1_0_canyon_terrace',
+        'terr_${_effectiveSeed}_0_1_forest_valley',
+        'terr_${_effectiveSeed}_1_1_meadow_basin',
+      ],
+      'camera': <String, dynamic>{
+        'yaw_rad': _yawRad,
+        'pitch_rad': _pitchRad,
+        'distance_m': _distanceM,
+        'target_x': _targetX,
+        'target_y': _targetY,
+        'target_z': _targetZ,
+      },
+      'saved_at_utc': now,
+      'content_checksum_hex': '',
+    };
+    final res = await widget.controller.saveWorldState(
+      projectId: pid,
+      stateJson: stateJson,
+    );
+    if (!mounted) return;
+    setState(() {
+      _isSavingPersistence = false;
+      _savedWorldStatus = res.ok
+          ? 'World saved (#${res.checksumHex})'
+          : 'Save failed: ${res.error ?? "unknown"}';
+    });
+    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+      SnackBar(
+        content: Text(
+          res.ok
+              ? 'World saved to world/world_state.json (#${res.checksumHex})'
+              : 'World save failed: ${res.error ?? "unknown"}',
+        ),
+      ),
+    );
+  }
+
+  void _restoreSavedWorldAndTerritories({bool silent = false}) {
+    final pid = widget.controller.activeProject.projectId;
+    final terrs = widget.controller.loadTerritoryIdentities(pid);
+    final ws = widget.controller.loadWorldState(pid);
+    if (terrs.isNotEmpty) {
+      _savedTerritoryCount = terrs.length;
+    }
+    if (ws == null) {
+      if (!silent && mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'No saved world_state.json found for this project yet.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+    final mode = (ws['active_mode'] as String?) ?? 'terrain';
+    final cam = (ws['camera'] as Map<String, dynamic>?) ?? const {};
+    void applyState() {
+      _integratedWorldMode = mode == 'integrated';
+      _streamMode = mode == 'stream';
+      _archMode = mode == 'architecture';
+      _vegetationMode = mode == 'vegetation';
+      _waterMode = mode == 'water';
+      _multiTerritoryMode = mode == 'territories';
+      _terrainProfile = (ws['terrain_profile'] as String?) ?? _terrainProfile;
+      _mountainHeightM = ((ws['mountain_height_m'] as num?) ?? _mountainHeightM)
+          .toDouble();
+      _cliffSteps = ((ws['cliff_steps'] as num?) ?? _cliffSteps).toInt();
+      _biomeBlendWidthM =
+          ((ws['biome_blend_width_m'] as num?) ?? _biomeBlendWidthM).toDouble();
+      _waterLevelOffsetM =
+          ((ws['water_level_offset_m'] as num?) ?? _waterLevelOffsetM)
+              .toDouble();
+      _vegBiome = (ws['vegetation_biome'] as String?) ?? _vegBiome;
+      _windStrength = ((ws['wind_strength'] as num?) ?? _windStrength)
+          .toDouble();
+      _archPreset = (ws['architecture_preset'] as String?) ?? _archPreset;
+      _archFloors = ((ws['architecture_floors'] as num?) ?? _archFloors)
+          .toInt();
+      _memoryPressure = (ws['memory_pressure'] as String?) ?? _memoryPressure;
+      _yawRad = ((cam['yaw_rad'] as num?) ?? _yawRad).toDouble();
+      _pitchRad = ((cam['pitch_rad'] as num?) ?? _pitchRad).toDouble();
+      _distanceM = ((cam['distance_m'] as num?) ?? _distanceM).toDouble();
+      _targetX = ((cam['target_x'] as num?) ?? _targetX).toDouble();
+      _targetY = ((cam['target_y'] as num?) ?? _targetY).toDouble();
+      _targetZ = ((cam['target_z'] as num?) ?? _targetZ).toDouble();
+      final sum = (ws['content_checksum_hex'] as String?) ?? '';
+      _savedWorldStatus =
+          'Restored mode=$mode (#$sum) • $_savedTerritoryCount territories';
+    }
+
+    if (silent) {
+      applyState();
+    } else if (mounted) {
+      setState(applyState);
+      _syncMeshForSeed(_effectiveSeed, forceUpload: true);
+    }
   }
 
   @override
@@ -322,7 +531,36 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       await Future<void>.delayed(const Duration(milliseconds: 120));
     }
     late final LokaraPreviewMesh mesh;
-    if (_streamMode) {
+    if (_integratedWorldMode) {
+      final rustInt = widget.controller.tryGenerateIntegratedWorldPreview(
+        seed: seed,
+        waterLevelOffsetM: _waterLevelOffsetM,
+        windStrength: _windStrength,
+        architectureFloors: _archFloors,
+      );
+      if (rustInt != null) {
+        mesh = LokaraPreviewMesh(
+          positions: ((rustInt['positions'] as List<dynamic>?) ?? const [])
+              .map((e) => (e as num).toDouble())
+              .toList(),
+          colors: ((rustInt['colors'] as List<dynamic>?) ?? const [])
+              .map((e) => (e as num).toDouble())
+              .toList(),
+          indices: ((rustInt['indices'] as List<dynamic>?) ?? const [])
+              .map((e) => (e as num).toInt())
+              .toList(),
+        );
+      } else {
+        // Unified fallback reusing our real Phase 7.4 vegetation + terrain generator
+        mesh = LokaraPreviewMesh.generateVegetation74Preview(
+          seed: seed,
+          biomeSlug: _vegBiome,
+          windStrength: _windStrength,
+          windPhase: _windPhase,
+        ).mesh;
+      }
+      _terrainDominantLayer = 'Integrated Phase 7 World';
+    } else if (_streamMode) {
       final rustStream = widget.controller.tryGenerateWorldStreamingPreview(
         seed: seed,
         camX: _streamCamX,
@@ -1511,6 +1749,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                       _waterAnimateFlow = false;
                       _vegetationMode = false;
                       _animateWind = false;
+                      _integratedWorldMode = false;
                       _streamMode = false;
                       _archMode = false;
                       _terrainProfile = slug;
@@ -1616,6 +1855,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                     _waterAnimateFlow = false;
                     _vegetationMode = false;
                     _animateWind = false;
+                    _integratedWorldMode = false;
                     _streamMode = false;
                     _archMode = false;
                     _multiTerritoryMode = false;
@@ -1636,6 +1876,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                     _waterAnimateFlow = false;
                     _vegetationMode = false;
                     _animateWind = false;
+                    _integratedWorldMode = false;
                     _streamMode = false;
                     _archMode = false;
                     _multiTerritoryMode = true;
@@ -1686,8 +1927,35 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
               ),
               ActionChip(
                 label: const Text('Save Identity'),
-                onPressed: () {
-                  setState(() => _multiTerritoryMode = true);
+                onPressed: _saveCurrentTerritoryIdentities,
+              ),
+              ActionChip(
+                label: const Text('Save World'),
+                onPressed: _saveCurrentWorldState,
+              ),
+              ActionChip(
+                label: const Text('Reopen World'),
+                onPressed: () =>
+                    _restoreSavedWorldAndTerritories(silent: false),
+              ),
+              ChoiceChip(
+                label: const Text('Integrated World (7.1–7.6)'),
+                selected: _integratedWorldMode,
+                selectedColor: c.chipSelected,
+                backgroundColor: c.chipBackground,
+                onSelected: (_) {
+                  _waterAnimTimer?.cancel();
+                  _windAnimTimer?.cancel();
+                  setState(() {
+                    _integratedWorldMode = true;
+                    _streamMode = false;
+                    _archMode = false;
+                    _vegetationMode = false;
+                    _animateWind = false;
+                    _waterMode = false;
+                    _waterAnimateFlow = false;
+                    _multiTerritoryMode = false;
+                  });
                   _syncMeshForSeed(_effectiveSeed, forceUpload: true);
                 },
               ),
@@ -1695,8 +1963,15 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
           ),
           const SizedBox(height: 6),
           Text(
+            _savedWorldStatus,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: c.textSecondary),
+          ),
+          const SizedBox(height: 4),
+          Text(
             _multiTerritoryMode
-                ? '$_territorySeamsChecked/4 seams • max Δ ${_territoryCrackErrM.toStringAsFixed(3)}m • ${_territoryCrackErrM < 1e-4 ? "CRACK-FREE" : "CHECK"} • ID $_territoryPatchId (#$_territoryChecksumHex)'
+                ? '$_territorySeamsChecked/4 seams • max Δ ${_territoryCrackErrM.toStringAsFixed(3)}m • ${_territoryCrackErrM < 1e-4 ? "CRACK-FREE" : "CHECK"} • ID $_territoryPatchId (#$_territoryChecksumHex) • $_savedTerritoryCount saved'
                 : 'Switch to 2×2 Territories (7.2) to inspect multi-biome blending & zero-crack stitching',
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.labelSmall
@@ -1731,6 +2006,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                     _waterMode = true;
                     _vegetationMode = false;
                     _animateWind = false;
+                    _integratedWorldMode = false;
                     _streamMode = false;
                     _archMode = false;
                     _multiTerritoryMode = false;
@@ -1754,6 +2030,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                     _waterAnimateFlow = false;
                     _vegetationMode = false;
                     _animateWind = false;
+                    _integratedWorldMode = false;
                     _streamMode = false;
                     _archMode = false;
                   });

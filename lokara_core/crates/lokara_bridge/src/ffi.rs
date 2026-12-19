@@ -1692,6 +1692,138 @@ pub unsafe extern "C" fn lokara_generate_world_streaming_preview(
     }
 }
 
+/// Persists durable generated-world state (`world/world_state.json`) atomically with backup & checksum.
+///
+/// # Safety
+/// `project_id` and `world_state_json` must be valid null-terminated UTF-8 C strings.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_save_world_state(
+    project_id: *const c_char,
+    world_state_json: *const c_char,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let pid = read_c_str(project_id)?;
+        let raw = read_c_str(world_state_json)?;
+        let state: lokara_engine::world_persistence::SavedWorldState =
+            serde_json::from_str(&raw).map_err(|e| format!("invalid SavedWorldState JSON: {e}"))?;
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.save_world_state(&pid, &state))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_save_world_state"),
+    }
+}
+
+/// Loads durable generated-world state (`world/world_state.json`) with `.bak` recovery.
+///
+/// # Safety
+/// `project_id` must be a valid null-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_load_world_state(project_id: *const c_char) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let pid = read_c_str(project_id)?;
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.load_world_state(&pid))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_load_world_state"),
+    }
+}
+
+/// Persists durable territory identities (`world/territories.json`) atomically with backup & checksum.
+///
+/// # Safety
+/// `project_id` and `territories_json` must be valid null-terminated UTF-8 C strings.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_save_territory_identities(
+    project_id: *const c_char,
+    territories_json: *const c_char,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let pid = read_c_str(project_id)?;
+        let raw = read_c_str(territories_json)?;
+        let records: Vec<lokara_engine::world_persistence::SavedTerritoryIdentity> =
+            serde_json::from_str(&raw)
+                .map_err(|e| format!("invalid SavedTerritoryIdentity list JSON: {e}"))?;
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.save_territory_identities(&pid, &records))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_save_territory_identities"),
+    }
+}
+
+/// Loads durable territory identities (`world/territories.json`) with `.bak` recovery.
+///
+/// # Safety
+/// `project_id` must be a valid null-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_load_territory_identities(
+    project_id: *const c_char,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let pid = read_c_str(project_id)?;
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.load_territory_identities(&pid))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_load_territory_identities"),
+    }
+}
+
+/// Builds a single coherent integrated Phase 7 world uniting terrain, biomes, river/waterfall,
+/// vegetation, boulders, and Alpine Cabin settlement in shared world coordinates.
+#[no_mangle]
+pub extern "C" fn lokara_generate_integrated_world_preview(
+    seed: u64,
+    water_level_offset_m: f32,
+    wind_strength: f32,
+    architecture_floors: u32,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let payload = lokara_engine::world_persistence::build_integrated_world_preview(
+            seed,
+            water_level_offset_m,
+            wind_strength,
+            architecture_floors,
+        );
+        Ok::<_, String>(crate::BridgeResponse::success(payload))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_generate_integrated_world_preview"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety

@@ -9,6 +9,7 @@ pub mod terrain;
 pub mod territories;
 pub mod vegetation;
 pub mod water;
+pub mod world_persistence;
 
 use animation::ArticulatedCharacter;
 use lokara_domain::geometry::{
