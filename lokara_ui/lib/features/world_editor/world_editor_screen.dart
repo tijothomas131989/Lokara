@@ -48,11 +48,13 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
   @override
   void initState() {
     super.initState();
-    // Seed immediately so frame 1 paints a real 3D mesh on laptops & web.
+    // Seed immediately so frame 1 paints a real 3D mesh on phones, laptops & web.
     final initialSeed = _effectiveSeed;
     _previewMesh = LokaraPreviewMesh.generateFallbackValley(initialSeed);
     _meshVertices = _previewMesh!.vertexCount;
     _meshTriangles = _previewMesh!.triangleCount;
+    _gpuBadge =
+        '3D Preview Rasterizer • $_meshVertices verts / $_meshTriangles tris';
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _attachAndSyncWorld();
     });

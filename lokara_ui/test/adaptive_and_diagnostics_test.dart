@@ -2176,14 +2176,20 @@ void main() {
       expect(find.textContaining('3D Preview Rasterizer'), findsOneWidget);
 
       // Toggle wireframe & reseed cleanly
-      await tester.tap(find.text('Wireframe'));
+      final wireChip = find.text('Wireframe');
+      await tester.ensureVisible(wireChip);
+      await tester.tap(wireChip);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Reseed'));
+      final reseedChip = find.text('Reseed');
+      await tester.ensureVisible(reseedChip);
+      await tester.tap(reseedChip);
       await tester.pumpAndSettle();
       expect(find.textContaining('Seed 98766'), findsOneWidget);
 
       // Open Renderer Selection comparison sheet
-      await tester.tap(find.text('Compare 6.1'));
+      final compareChip = find.text('Compare 6.1');
+      await tester.ensureVisible(compareChip);
+      await tester.tap(compareChip);
       await tester.pumpAndSettle();
       expect(
         find.text('Phase 6.1 — Renderer Selection Prototype'),
