@@ -142,6 +142,14 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
   String _terrainDominantLayer = 'Valley Meadow';
   String _groundProbeSummary = 'Tap Check Ground to inspect collision slope';
 
+  // Phase 7.2 Connected Territories state
+  bool _multiTerritoryMode = false;
+  double _biomeBlendWidthM = 6.0;
+  int _territorySeamsChecked = 4;
+  double _territoryCrackErrM = 0.0;
+  String _territoryChecksumHex = 'pending';
+  String _territoryPatchId = '';
+
   int? _textureId;
   int? _uploadedSeed;
   int _seedOffset = 0;
@@ -263,41 +271,76 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       setState(() => _isGenerating = true);
       await Future<void>.delayed(const Duration(milliseconds: 120));
     }
-    final rustTerrain = widget.controller.tryGenerateTerrainPreview(
-      seed: seed,
-      profile: _terrainProfile,
-      mountainHeightM: _mountainHeightM,
-      cliffSteps: _cliffSteps,
-    );
     late final LokaraPreviewMesh mesh;
-    if (rustTerrain != null) {
-      mesh = LokaraPreviewMesh(
-        positions: rustTerrain.positions,
-        colors: rustTerrain.colors,
-        indices: rustTerrain.indices,
-      );
-      _terrainMinH = rustTerrain.minHeightM;
-      _terrainMaxH = rustTerrain.maxHeightM;
-      _terrainMaxSlope = rustTerrain.maxSlopeDeg;
-      _terrainSeamErr = rustTerrain.boundarySeamErrorM;
-      final sorted = [...rustTerrain.layerPercentages]
-        ..sort((a, b) => b.percent.compareTo(a.percent));
-      _terrainDominantLayer = sorted.isNotEmpty
-          ? sorted.first.layer
-          : 'Valley Meadow';
+    if (_multiTerritoryMode) {
+      final rustPatch = widget.controller
+          .tryGenerateConnectedTerritoriesPreview(
+            seed: seed,
+            blendWidthM: _biomeBlendWidthM,
+          );
+      if (rustPatch != null) {
+        mesh = LokaraPreviewMesh(
+          positions: rustPatch.positions,
+          colors: rustPatch.colors,
+          indices: rustPatch.indices,
+        );
+        _terrainMinH = rustPatch.minHeightM;
+        _terrainMaxH = rustPatch.maxHeightM;
+        _territorySeamsChecked = rustPatch.seamsChecked;
+        _territoryCrackErrM = rustPatch.maxCrackErrorM;
+        _territoryChecksumHex = rustPatch.checksumHex;
+        _territoryPatchId = rustPatch.patchId;
+      } else {
+        final fb = LokaraPreviewMesh.generateConnectedTerritories72Preview(
+          seed: seed,
+          blendWidthM: _biomeBlendWidthM,
+        );
+        mesh = fb.mesh;
+        _terrainMinH = fb.minHeightM;
+        _terrainMaxH = fb.maxHeightM;
+        _territorySeamsChecked = fb.seamsChecked;
+        _territoryCrackErrM = fb.maxCrackErrorM;
+        _territoryChecksumHex = fb.checksumHex;
+        _territoryPatchId = fb.patchId;
+      }
+      _terrainDominantLayer = '4-Biome Patch';
+      _terrainSeamErr = _territoryCrackErrM;
     } else {
-      final fallback = LokaraPreviewMesh.generateTerrain71Preview(
+      final rustTerrain = widget.controller.tryGenerateTerrainPreview(
         seed: seed,
         profile: _terrainProfile,
         mountainHeightM: _mountainHeightM,
         cliffSteps: _cliffSteps,
       );
-      mesh = fallback.mesh;
-      _terrainMinH = fallback.minHeightM;
-      _terrainMaxH = fallback.maxHeightM;
-      _terrainMaxSlope = fallback.maxSlopeDeg;
-      _terrainSeamErr = fallback.seamErrorM;
-      _terrainDominantLayer = fallback.dominantLayer;
+      if (rustTerrain != null) {
+        mesh = LokaraPreviewMesh(
+          positions: rustTerrain.positions,
+          colors: rustTerrain.colors,
+          indices: rustTerrain.indices,
+        );
+        _terrainMinH = rustTerrain.minHeightM;
+        _terrainMaxH = rustTerrain.maxHeightM;
+        _terrainMaxSlope = rustTerrain.maxSlopeDeg;
+        _terrainSeamErr = rustTerrain.boundarySeamErrorM;
+        final sorted = [...rustTerrain.layerPercentages]
+          ..sort((a, b) => b.percent.compareTo(a.percent));
+        _terrainDominantLayer = sorted.isNotEmpty
+            ? sorted.first.layer
+            : 'Valley Meadow';
+      } else {
+        final fallback = LokaraPreviewMesh.generateTerrain71Preview(
+          seed: seed,
+          profile: _terrainProfile,
+          mountainHeightM: _mountainHeightM,
+          cliffSteps: _cliffSteps,
+        );
+        mesh = fallback.mesh;
+        _terrainMinH = fallback.minHeightM;
+        _terrainMaxH = fallback.maxHeightM;
+        _terrainMaxSlope = fallback.maxSlopeDeg;
+        _terrainSeamErr = fallback.seamErrorM;
+        _terrainDominantLayer = fallback.dominantLayer;
+      }
     }
 
     _uploadedSeed = seed;
@@ -360,7 +403,10 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       fogDensity: _fogDensity,
       shadowsEnabled: _shadowsEnabled,
     );
-    await LokaraPlatformChannels.setShowChunkSeam(_showChunkSeam);
+    await LokaraPlatformChannels.setShowChunkSeam(
+      _showChunkSeam,
+      isMultiTerritory: _multiTerritoryMode,
+    );
   }
 
   void _checkGroundAtTarget() {
@@ -719,6 +765,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                                       fogDensity: _fogDensity,
                                       shadowsEnabled: _shadowsEnabled,
                                       showChunkSeam: _showChunkSeam,
+                                      isMultiTerritory: _multiTerritoryMode,
                                       onFrameStats: (ms) {
                                         if ((ms - _swFrameMs.value).abs() >
                                             0.25) {
@@ -1277,7 +1324,10 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                 onSelected: (v) {
                   setState(() => _showChunkSeam = v);
                   if (_textureId != null) {
-                    LokaraPlatformChannels.setShowChunkSeam(v);
+                    LokaraPlatformChannels.setShowChunkSeam(
+                      v,
+                      isMultiTerritory: _multiTerritoryMode,
+                    );
                   }
                 },
               ),
@@ -1300,6 +1350,105 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.bodySmall
                 ?.copyWith(color: c.textMuted),
+          ),
+        ],
+      ),
+    );
+
+    final connectedTerritoriesPane = LokaraCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const LokaraSectionHeader(
+            title: 'Connected Territories (7.2)',
+            subtitle: '2×2 multi-biome world (Alpine Ridge, Canyon Terrace, Forest Valley, Meadow Basin) with blended boundaries & saved identity',
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              ChoiceChip(
+                label: const Text('Single Chunk (7.1)'),
+                selected: !_multiTerritoryMode,
+                selectedColor: c.chipSelected,
+                backgroundColor: c.chipBackground,
+                onSelected: (_) {
+                  setState(() => _multiTerritoryMode = false);
+                  _syncMeshForSeed(_effectiveSeed, forceUpload: true);
+                },
+              ),
+              ChoiceChip(
+                label: const Text('2×2 Territories (7.2)'),
+                selected: _multiTerritoryMode,
+                selectedColor: c.chipSelected,
+                backgroundColor: c.chipBackground,
+                onSelected: (_) {
+                  setState(() {
+                    _multiTerritoryMode = true;
+                    _showChunkSeam = true;
+                  });
+                  _syncMeshForSeed(_effectiveSeed, forceUpload: true);
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Biome Blend Width: ${_biomeBlendWidthM.toStringAsFixed(1)}m',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: c.textSecondary),
+          ),
+          Slider(
+            value: _biomeBlendWidthM,
+            min: 2.0,
+            max: 12.0,
+            divisions: 20,
+            onChanged: (v) => setState(() => _biomeBlendWidthM = v),
+            onChangeEnd: (_) {
+              if (_multiTerritoryMode) {
+                _syncMeshForSeed(_effectiveSeed, forceUpload: true);
+              }
+            },
+          ),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              FilterChip(
+                label: const Text('Boundary Lines'),
+                selected: _showChunkSeam,
+                selectedColor: c.chipSelected,
+                onSelected: (v) {
+                  setState(() => _showChunkSeam = v);
+                  if (_textureId != null) {
+                    LokaraPlatformChannels.setShowChunkSeam(
+                      v,
+                      isMultiTerritory: _multiTerritoryMode,
+                    );
+                  }
+                },
+              ),
+              ActionChip(
+                label: const Text('Save Identity'),
+                onPressed: () {
+                  setState(() => _multiTerritoryMode = true);
+                  _syncMeshForSeed(_effectiveSeed, forceUpload: true);
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            _multiTerritoryMode
+                ? '$_territorySeamsChecked/4 seams • max Δ ${_territoryCrackErrM.toStringAsFixed(3)}m • ${_territoryCrackErrM < 1e-4 ? "CRACK-FREE" : "CHECK"} • ID $_territoryPatchId (#$_territoryChecksumHex)'
+                : 'Switch to 2×2 Territories (7.2) to inspect multi-biome blending & zero-crack stitching',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.labelSmall
+                ?.copyWith(color: c.accentLight),
           ),
         ],
       ),
@@ -1455,6 +1604,8 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                   const SizedBox(height: 16),
                   terrainSystemPane,
                   const SizedBox(height: 16),
+                  connectedTerritoriesPane,
+                  const SizedBox(height: 16),
                   visualQualityPane,
                   const SizedBox(height: 16),
                   lightingAndLifecyclePane,
@@ -1465,6 +1616,8 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                   viewportOverlaysPane,
                   const SizedBox(height: 16),
                   terrainSystemPane,
+                  const SizedBox(height: 16),
+                  connectedTerritoriesPane,
                   const SizedBox(height: 16),
                   visualQualityPane,
                   const SizedBox(height: 16),

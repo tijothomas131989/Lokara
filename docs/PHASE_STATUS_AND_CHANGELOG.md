@@ -73,11 +73,12 @@
 | Sub-Phase | Scope | Status | Verification Evidence |
 | :--- | :--- | :--- | :--- |
 | **7.1** | Terrain (10 sub-items: heightfield, value/fBm/ridged noise, mesh generation, mountain forms, hills & valleys, cliff terraces, slope calc, collision grounding & raycast, 5 material layers & `0.000m` chunk seam boundaries live on phone & laptop) | **`DONE`** | [71_terrain.md](phase_7/71_terrain.md), `lokara_engine::terrain`, 3 FFI endpoints, Android GLES3 chunk seam overlay & `WorldEditorScreen` terrain card |
+| **7.2** | Connected Territories (8 sub-items: territory metadata, biome boundaries, blended heights & materials across borders, shared edge samples, 4/4 zero-crack seam validation, 2×2 stitched neighboring chunks & persistent FNV-1a identity record live on phone & laptop) | **`DONE`** | [72_connected_territories.md](phase_7/72_connected_territories.md), `lokara_engine::territories`, 2 FFI endpoints, internal `+` GLES3 seam highlight & `WorldEditorScreen` 2×2 territories card |
 
 ## Honest Status of Later Master Plan Phases
 
 | Gate / Scope | Honest Current State | Notes |
 | :--- | :--- | :--- |
-| **Core Rust Libraries (`lokara_domain`, `lokara_engine`, `lokara_app`, `lokara_adapters`, `lokara_renderer`)** | `BACKEND_ONLY` (Specs, Lifecycle, Phases 2–6 & 7.1 `DONE`) | Verified by Rust tests and `cargo clippy`; Phase 7.2 Connected Territories is next |
-| **Flutter UI & 20-Theme Adaptive Design System** | `CONNECTED` (`0.1`–`7.1` FFI) + `LIVE_3D_VIEWPORT` | Complete Phase 6 viewport + Phase 7.1 live procedural terrain (`Alpine Peaks`, `Terraced Canyons`, `Rolling Valley`, height slider, chunk seam highlight & ground collision probe) on Android GLES3 & laptop/web |
+| **Core Rust Libraries (`lokara_domain`, `lokara_engine`, `lokara_app`, `lokara_adapters`, `lokara_renderer`)** | `BACKEND_ONLY` (Specs, Lifecycle, Phases 2–6 & `7.1`–`7.2` `DONE`) | Verified by Rust tests and `cargo clippy`; Phase 7.3 Water is next |
+| **Flutter UI & 20-Theme Adaptive Design System** | `CONNECTED` (`0.1`–`7.2` FFI) + `LIVE_3D_VIEWPORT` | Complete Phase 6 viewport + Phase 7.1 single-chunk terrain + Phase 7.2 live 2×2 multi-biome connected territories with zero-crack `+` boundary overlay & saved identity checksum |
 | **GitHub Actions CI & Android APK Build** | `PASSING` | Compiles `liblokara_bridge.so` (`arm64-v8a`, `x86_64`) via `cargo-ndk` and packages debug-signed release APKs |

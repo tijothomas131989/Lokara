@@ -261,10 +261,14 @@ class LokaraPlatformChannels {
     }
   }
 
-  static Future<void> setShowChunkSeam(bool showChunkSeam) async {
+  static Future<void> setShowChunkSeam(
+    bool showChunkSeam, {
+    bool isMultiTerritory = false,
+  }) async {
     try {
       await _viewportChannel.invokeMethod<void>('setShowChunkSeam', {
         'showChunkSeam': showChunkSeam,
+        'isMultiTerritory': isMultiTerritory,
       });
     } on MissingPluginException {
       // Safe no-op

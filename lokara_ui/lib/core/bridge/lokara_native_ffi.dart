@@ -47,6 +47,17 @@ typedef _LokaraTerrainProbeDart = ffi.Pointer<ffi.Char> Function(
   double,
 );
 
+typedef _LokaraConnectedTerritoriesNative = ffi.Pointer<ffi.Char> Function(
+  ffi.Uint64,
+  ffi.Float,
+  ffi.Uint32,
+);
+typedef _LokaraConnectedTerritoriesDart = ffi.Pointer<ffi.Char> Function(
+  int,
+  double,
+  int,
+);
+
 typedef _LokaraOneStrNative = ffi.Pointer<ffi.Char> Function(
   ffi.Pointer<ffi.Char>,
 );
@@ -372,6 +383,15 @@ class LokaraNativeBridge {
           .lookupFunction<_LokaraTerrainProbeNative, _LokaraTerrainProbeDart>(
             'lokara_probe_terrain_ground',
           );
+      _getConnectedTerritoriesSpec = _lib!
+          .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+            'lokara_get_connected_territories_spec',
+          );
+      _genConnectedTerritories = _lib!
+          .lookupFunction<
+            _LokaraConnectedTerritoriesNative,
+            _LokaraConnectedTerritoriesDart
+          >('lokara_generate_connected_territories_preview');
       _diag = _lib!.lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
         'lokara_run_diagnostics',
       );
@@ -496,6 +516,8 @@ class LokaraNativeBridge {
   _LokaraNoArgDart? _getTerrainSpec;
   _LokaraTerrainPreviewDart? _genTerrainPreview;
   _LokaraTerrainProbeDart? _probeTerrainGround;
+  _LokaraNoArgDart? _getConnectedTerritoriesSpec;
+  _LokaraConnectedTerritoriesDart? _genConnectedTerritories;
   _LokaraOneStrDart? _diag;
   _LokaraOneStrDart? _saveUiState;
   _LokaraNoArgDart? _loadUiState;
@@ -968,6 +990,22 @@ class LokaraNativeBridge {
     } finally {
       _freeAlloc(ptr);
     }
+  }
+
+  String? tryGetConnectedTerritoriesSpec() {
+    final fn = _getConnectedTerritoriesSpec;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryGenerateConnectedTerritoriesPreview(
+    int seed,
+    double blendWidthM,
+    int perChunkRes,
+  ) {
+    final fn = _genConnectedTerritories;
+    if (fn == null) return null;
+    return _consumeUtf8(fn(seed, blendWidthM, perChunkRes));
   }
 
   String? tryRunDiagnostics(String auditedAtUtc) {

@@ -285,10 +285,11 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         lokara_clear_project_cache, lokara_commit_world_logic_markdown, lokara_create_project,
         lokara_create_project_with_tier, lokara_delete_project, lokara_duplicate_project,
         lokara_evaluate_rule_tests, lokara_execute_safe_rule_op,
-        lokara_export_world_logic_markdown, lokara_free_string, lokara_generate_rule_id,
+        lokara_export_world_logic_markdown, lokara_free_string,
+        lokara_generate_connected_territories_preview, lokara_generate_rule_id,
         lokara_generate_terrain_preview, lokara_get_architecture_decisions, lokara_get_build_info,
-        lokara_get_generator_framework_spec, lokara_get_logging_policy,
-        lokara_get_logic_storage_status, lokara_get_master_logic_spec,
+        lokara_get_connected_territories_spec, lokara_get_generator_framework_spec,
+        lokara_get_logging_policy, lokara_get_logic_storage_status, lokara_get_master_logic_spec,
         lokara_get_math_primitives_spec, lokara_get_mesh_operations_spec,
         lokara_get_mesh_representation_spec, lokara_get_probe_mesh, lokara_get_product_spec,
         lokara_get_renderer_integration_spec, lokara_get_renderer_selection_report,
@@ -644,6 +645,19 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         lokara_free_string(pg_ptr);
         assert!(pg_json.contains("\"walkable\":"));
         assert!(pg_json.contains("\"slope_deg\":"));
+
+        let ct_spec_ptr = lokara_get_connected_territories_spec();
+        let ct_spec_json = CStr::from_ptr(ct_spec_ptr).to_string_lossy().into_owned();
+        lokara_free_string(ct_spec_ptr);
+        assert!(ct_spec_json.contains("Alpine Ridge"));
+        assert!(ct_spec_json.contains("Canyon Terrace"));
+
+        let ct_ptr = lokara_generate_connected_territories_preview(98765, 6.0, 8);
+        let ct_json = CStr::from_ptr(ct_ptr).to_string_lossy().into_owned();
+        lokara_free_string(ct_ptr);
+        assert!(ct_json.contains("\"zero_cracks\":true"));
+        assert!(ct_json.contains("\"seams_checked\":4"));
+        assert!(ct_json.contains("\"identity_checksum_hex\":\""));
 
         let plan_ptr = lokara_plan_story(c_pid.as_ptr(), c_brief.as_ptr(), 4242);
         let plan_json = CStr::from_ptr(plan_ptr).to_string_lossy().into_owned();

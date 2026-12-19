@@ -76,8 +76,9 @@ class LokaraFilamentViewportPlugin(
     @Volatile private var fogEnabled: Boolean = true
     @Volatile private var fogDensity: Float = 0.20f
     @Volatile private var shadowsEnabled: Boolean = true
-    // Phase 7.1 chunk boundary seam overlay
+    // Phase 7.1 / 7.2 chunk boundary seam overlay
     @Volatile private var showChunkSeam: Boolean = false
+    @Volatile private var isMultiTerritory: Boolean = false
 
     @Volatile private var gpuVendor: String = "Probing GPU..."
     @Volatile private var gpuRenderer: String = "Pending GL context"
@@ -203,6 +204,7 @@ class LokaraFilamentViewportPlugin(
             }
             "setShowChunkSeam" -> {
                 showChunkSeam = call.argument<Boolean>("showChunkSeam") ?: false
+                isMultiTerritory = call.argument<Boolean>("isMultiTerritory") ?: isMultiTerritory
                 result.success(true)
             }
             "getGpuProbeInfo" -> {
@@ -642,20 +644,21 @@ class LokaraFilamentViewportPlugin(
                         val sPos = FloatArray(segs * 6)
                         val sCol = FloatArray(segs * 6)
                         var p = 0
+                        val seamIdx = if (isMultiTerritory) side / 2 else side - 1
                         for (iz in 0 until side - 1) {
-                            val a = (iz * side + (side - 1)) * 3
-                            val b = ((iz + 1) * side + (side - 1)) * 3
-                            sPos[p] = posSnap[a]; sPos[p + 1] = posSnap[a + 1] + 0.16f; sPos[p + 2] = posSnap[a + 2]
-                            sPos[p + 3] = posSnap[b]; sPos[p + 4] = posSnap[b + 1] + 0.16f; sPos[p + 5] = posSnap[b + 2]
+                            val a = (iz * side + seamIdx) * 3
+                            val b = ((iz + 1) * side + seamIdx) * 3
+                            sPos[p] = posSnap[a]; sPos[p + 1] = posSnap[a + 1] + 0.18f; sPos[p + 2] = posSnap[a + 2]
+                            sPos[p + 3] = posSnap[b]; sPos[p + 4] = posSnap[b + 1] + 0.18f; sPos[p + 5] = posSnap[b + 2]
                             sCol[p] = 0.25f; sCol[p + 1] = 0.92f; sCol[p + 2] = 1.0f
                             sCol[p + 3] = 0.25f; sCol[p + 4] = 0.92f; sCol[p + 5] = 1.0f
                             p += 6
                         }
                         for (ix in 0 until side - 1) {
-                            val a = ((side - 1) * side + ix) * 3
-                            val b = ((side - 1) * side + ix + 1) * 3
-                            sPos[p] = posSnap[a]; sPos[p + 1] = posSnap[a + 1] + 0.16f; sPos[p + 2] = posSnap[a + 2]
-                            sPos[p + 3] = posSnap[b]; sPos[p + 4] = posSnap[b + 1] + 0.16f; sPos[p + 5] = posSnap[b + 2]
+                            val a = (seamIdx * side + ix) * 3
+                            val b = (seamIdx * side + ix + 1) * 3
+                            sPos[p] = posSnap[a]; sPos[p + 1] = posSnap[a + 1] + 0.18f; sPos[p + 2] = posSnap[a + 2]
+                            sPos[p + 3] = posSnap[b]; sPos[p + 4] = posSnap[b + 1] + 0.18f; sPos[p + 5] = posSnap[b + 2]
                             sCol[p] = 0.25f; sCol[p + 1] = 0.92f; sCol[p + 2] = 1.0f
                             sCol[p + 3] = 0.25f; sCol[p + 4] = 0.92f; sCol[p + 5] = 1.0f
                             p += 6

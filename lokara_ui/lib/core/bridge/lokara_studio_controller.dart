@@ -662,6 +662,47 @@ class LokaraStudioController extends ChangeNotifier {
     return null;
   }
 
+  /// Phase 7.2 returns the connected territories contract.
+  LokaraConnectedTerritoriesSpec get connectedTerritoriesSpec {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryGetConnectedTerritoriesSpec(),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        return LokaraConnectedTerritoriesSpec.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+      }
+    }
+    return LokaraConnectedTerritoriesSpec.fallbackV1;
+  }
+
+  /// Phase 7.2 generates a stitched 2×2 multi-biome world via Rust FFI.
+  LokaraConnectedTerritoryPreviewData? tryGenerateConnectedTerritoriesPreview({
+    required int seed,
+    required double blendWidthM,
+    int perChunkRes = 9,
+  }) {
+    if (!_nativeConnected) return null;
+    final resp = _decodeBridgeResponse(
+      LokaraNativeBridge.instance.tryGenerateConnectedTerritoriesPreview(
+        seed,
+        blendWidthM,
+        perChunkRes,
+      ),
+    );
+    if (resp != null &&
+        resp['ok'] == true &&
+        resp['data'] is Map<String, dynamic>) {
+      return LokaraConnectedTerritoryPreviewData.fromRustJson(
+        resp['data'] as Map<String, dynamic>,
+      );
+    }
+    return null;
+  }
+
   LokaraBuildInfo get buildInfo => _buildInfo;
   LokaraLogicMasterSpec get masterLogicSpec => _masterLogicSpec;
   LokaraLogicStorageStatus get logicStorageStatus => _logicStorageStatus;

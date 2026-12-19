@@ -80,6 +80,12 @@ class LokaraNativeBridge {
     double worldX,
     double worldZ,
   ) => null;
+  String? tryGetConnectedTerritoriesSpec() => null;
+  String? tryGenerateConnectedTerritoriesPreview(
+    int seed,
+    double blendWidthM,
+    int perChunkRes,
+  ) => null;
   String? tryRunDiagnostics(String auditedAtUtc) => null;
   String? trySaveUiState(String stateJson) => null;
   String? tryLoadUiState() => null;

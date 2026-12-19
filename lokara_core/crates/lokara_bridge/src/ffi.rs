@@ -1496,6 +1496,43 @@ pub unsafe extern "C" fn lokara_probe_terrain_ground(
     }
 }
 
+/// Phase 7.2 returns the connected territories capability contract.
+#[no_mangle]
+pub extern "C" fn lokara_get_connected_territories_spec() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        Ok::<_, String>(crate::BridgeResponse::success(
+            lokara_engine::territories::ConnectedTerritoriesSpec::v1(),
+        ))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_get_connected_territories_spec"),
+    }
+}
+
+/// Phase 7.2 generates a stitched 2×2 multi-biome world with zero-crack seam audit & identity checksum.
+#[no_mangle]
+pub extern "C" fn lokara_generate_connected_territories_preview(
+    seed: u64,
+    blend_width_m: f32,
+    per_chunk_res: u32,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let payload = lokara_engine::territories::build_connected_territories_preview(
+            seed,
+            blend_width_m,
+            per_chunk_res,
+        );
+        Ok::<_, String>(crate::BridgeResponse::success(payload))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_generate_connected_territories_preview"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety

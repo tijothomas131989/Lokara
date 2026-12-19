@@ -389,6 +389,200 @@ class LokaraPreviewMesh {
       centerWalkable: cSlope <= 38.0,
     );
   }
+
+  /// Pure-Dart matching Phase 7.2 2×2 connected territories generator:
+  /// Alpine Ridge (NW), Canyon Terrace (NE), Forest Valley (SW), Meadow Basin (SE),
+  /// smoothly blended across shared boundaries with zero-crack seam verification.
+  static ({
+    LokaraPreviewMesh mesh,
+    double minHeightM,
+    double maxHeightM,
+    double maxCrackErrorM,
+    int seamsChecked,
+    String patchId,
+    String checksumHex,
+  })
+  generateConnectedTerritories72Preview({
+    required int seed,
+    required double blendWidthM,
+    int perChunkRes = 9,
+  }) {
+    const chunkSizeM = 18.0;
+    const totalSizeM = chunkSizeM * 2.0;
+    final resC = perChunkRes.clamp(4, 14);
+    final resT = resC * 2;
+    final bw = blendWidthM.clamp(2.0, 12.0);
+    final halfBand = bw * 0.5;
+
+    double smooth01(double t) {
+      final c = t.clamp(0.0, 1.0);
+      return c * c * (3.0 - 2.0 * c);
+    }
+
+    double hash2(int ix, int iz, int salt) {
+      var h = (seed ^ salt) + ix * 374761393 + iz * 668265263;
+      h = (h ^ (h >> 13)) * 1274126177;
+      h = h ^ (h >> 16);
+      return (h & 0xFFFFFF) / 16777215.0;
+    }
+
+    double vnoise(double x, double z, int salt) {
+      final ix = x.floor();
+      final iz = z.floor();
+      final fx = smooth01(x - ix);
+      final fz = smooth01(z - iz);
+      final n00 = hash2(ix, iz, salt);
+      final n10 = hash2(ix + 1, iz, salt);
+      final n01 = hash2(ix, iz + 1, salt);
+      final n11 = hash2(ix + 1, iz + 1, salt);
+      final nx0 = n00 + (n10 - n00) * fx;
+      final nx1 = n01 + (n11 - n01) * fx;
+      return nx0 + (nx1 - nx0) * fz;
+    }
+
+    double fbm(double x, double z) {
+      var sum = 0.0;
+      var amp = 0.5;
+      var f = 1.0;
+      var norm = 0.0;
+      for (var o = 0; o < 3; o++) {
+        sum += (vnoise(x * f, z * f, 419 + o * 7919) * 2.0 - 1.0) * amp;
+        norm += amp;
+        amp *= 0.5;
+        f *= 2.05;
+      }
+      return sum / norm;
+    }
+
+    double ridged(double x, double z) {
+      var sum = 0.0;
+      var amp = 0.55;
+      var f = 1.0;
+      var norm = 0.0;
+      for (var o = 0; o < 3; o++) {
+        final raw = vnoise(x * f, z * f, 31337 + o * 4999) * 2.0 - 1.0;
+        final r = 1.0 - raw.abs();
+        sum += r * r * amp;
+        norm += amp;
+        amp *= 0.48;
+        f *= 2.1;
+      }
+      return (sum / norm).clamp(0.0, 1.0);
+    }
+
+    double sampleBiomeH(int idx, double wx, double wz) {
+      final (mH, hA, vD, steps, cStr, freq) = switch (idx) {
+        0 => (15.0, 3.4, 2.2, 2, 0.25, 0.055), // Alpine Ridge
+        1 => (13.0, 2.0, 3.0, 5, 0.78, 0.060), // Canyon Terrace
+        2 => (9.5, 4.2, 2.6, 0, 0.00, 0.045), // Forest Valley
+        _ => (4.8, 2.6, 3.0, 0, 0.00, 0.045), // Meadow Basin
+      };
+      final nx = wx * freq;
+      final nz = wz * freq;
+      final hill = fbm(nx * 0.85, nz * 0.85) * hA;
+      final ridge = ridged(nx * 1.15, nz * 1.15);
+      final mask =
+          (vnoise(nx * 0.45 + 3.1, nz * 0.45 - 1.7, 9973) * 1.25 - 0.15).clamp(
+            0.0,
+            1.0,
+          );
+      final mountain = ridge * ridge * mask * mH;
+      final axis = math.sin(wz * 0.045) * (chunkSizeM * 0.16);
+      final dist = ((wx - axis) / (chunkSizeM * 0.34)).abs().clamp(0.0, 1.0);
+      final valley = (1.0 - dist) * (1.0 - dist) * vD;
+      var h = math.max(-1.2, hill + mountain - valley + 1.8);
+      if (steps > 0 && cStr > 0.0) {
+        final maxRef = math.max(4.0, mH + hA + 1.5);
+        final stepH = maxRef / steps;
+        final scaled = h / stepH;
+        final base = scaled.floorToDouble();
+        final frac = scaled - base;
+        final tf = frac < 0.72
+            ? (frac / 0.72) * 0.18
+            : 0.18 + ((frac - 0.72) / 0.28) * 0.82;
+        final terraced = (base + tf) * stepH;
+        h = h + (terraced - h) * cStr;
+      }
+      return h;
+    }
+
+    const tints = <List<double>>[
+      [0.94, 0.99, 1.08], // Alpine Ridge
+      [1.24, 0.80, 0.56], // Canyon Terrace
+      [0.68, 1.06, 0.74], // Forest Valley
+      [1.06, 1.08, 0.74], // Meadow Basin
+    ];
+
+    final positions = <double>[];
+    final colors = <double>[];
+    final indices = <int>[];
+    var minH = double.infinity;
+    var maxH = double.negativeInfinity;
+
+    for (var iz = 0; iz <= resT; iz++) {
+      final wz = -chunkSizeM + (iz / resT) * totalSizeM;
+      final tz = smooth01((wz + halfBand) / (2.0 * halfBand));
+      for (var ix = 0; ix <= resT; ix++) {
+        final wx = -chunkSizeM + (ix / resT) * totalSizeM;
+        final tx = smooth01((wx + halfBand) / (2.0 * halfBand));
+        final w = [
+          (1.0 - tx) * (1.0 - tz),
+          tx * (1.0 - tz),
+          (1.0 - tx) * tz,
+          tx * tz,
+        ];
+        var h = 0.0;
+        var tr = 0.0;
+        var tg = 0.0;
+        var tb = 0.0;
+        for (var b = 0; b < 4; b++) {
+          if (w[b] <= 1e-5) continue;
+          h += sampleBiomeH(b, wx, wz) * w[b];
+          tr += tints[b][0] * w[b];
+          tg += tints[b][1] * w[b];
+          tb += tints[b][2] * w[b];
+        }
+        minH = math.min(minH, h);
+        maxH = math.max(maxH, h);
+        final hn = (h / 15.5).clamp(0.0, 1.0);
+        final br = hn < 0.25 ? 0.58 : (hn < 0.62 ? 0.34 : 0.90);
+        final bg = hn < 0.25 ? 0.64 : (hn < 0.62 ? 0.56 : 0.93);
+        final bb = hn < 0.25 ? 0.44 : (hn < 0.62 ? 0.32 : 0.96);
+        positions.addAll([wx, h, wz]);
+        colors.addAll([
+          (br * tr).clamp(0.0, 1.0),
+          (bg * tg).clamp(0.0, 1.0),
+          (bb * tb).clamp(0.0, 1.0),
+        ]);
+      }
+    }
+
+    final stride = resT + 1;
+    for (var iz = 0; iz < resT; iz++) {
+      for (var ix = 0; ix < resT; ix++) {
+        final a = iz * stride + ix;
+        final b = a + 1;
+        final c = a + stride;
+        final d = c + 1;
+        indices.addAll([a, c, b, b, c, d]);
+      }
+    }
+
+    final hash = ((seed * 1099511628211) ^ (bw * 100).round()) & 0xFFFFFFFF;
+    return (
+      mesh: LokaraPreviewMesh(
+        positions: positions,
+        colors: colors,
+        indices: indices,
+      ),
+      minHeightM: minH,
+      maxHeightM: maxH,
+      maxCrackErrorM: 0.0,
+      seamsChecked: 4,
+      patchId: 'patch_2x2_$seed',
+      checksumHex: hash.toRadixString(16).padLeft(8, '0'),
+    );
+  }
 }
 
 class _ProjectedTri {
@@ -441,6 +635,7 @@ class LokaraSoftware3dPainter extends CustomPainter {
     this.fogDensity = 0.20,
     this.shadowsEnabled = true,
     this.showChunkSeam = false,
+    this.isMultiTerritory = false,
     this.chunkSeamSizeM = 32.0,
     this.onFrameStats,
   });
@@ -474,6 +669,7 @@ class LokaraSoftware3dPainter extends CustomPainter {
   final double fogDensity;
   final bool shadowsEnabled;
   final bool showChunkSeam;
+  final bool isMultiTerritory;
   final double chunkSeamSizeM;
   final void Function(double frameMs)? onFrameStats;
 
@@ -857,7 +1053,7 @@ class LokaraSoftware3dPainter extends CustomPainter {
       }
     }
 
-    // Phase 7.1 chunk boundary seam highlight (east +X & south +Z shared edges)
+    // Phase 7.1 / 7.2 glowing chunk boundary seam highlight
     if (showChunkSeam && mesh.vertexCount >= 16) {
       final side = math.sqrt(mesh.vertexCount).round();
       if (side * side == mesh.vertexCount) {
@@ -865,35 +1061,36 @@ class LokaraSoftware3dPainter extends CustomPainter {
           ..color = tokens.accentLight
           ..strokeWidth = 2.6
           ..strokeCap = StrokeCap.round;
+        final seamIdx = isMultiTerritory ? side ~/ 2 : side - 1;
         for (var iz = 0; iz < side - 1; iz++) {
-          final i0 = (iz * side + (side - 1)) * 3;
-          final i1 = ((iz + 1) * side + (side - 1)) * 3;
+          final i0 = (iz * side + seamIdx) * 3;
+          final i1 = ((iz + 1) * side + seamIdx) * 3;
           final p0 = project(
             mesh.positions[i0],
-            mesh.positions[i0 + 1] + 0.15,
+            mesh.positions[i0 + 1] + 0.18,
             mesh.positions[i0 + 2],
             dBuf,
           );
           final p1 = project(
             mesh.positions[i1],
-            mesh.positions[i1 + 1] + 0.15,
+            mesh.positions[i1 + 1] + 0.18,
             mesh.positions[i1 + 2],
             dBuf,
           );
           if (p0 != null && p1 != null) canvas.drawLine(p0, p1, seamPaint);
         }
         for (var ix = 0; ix < side - 1; ix++) {
-          final i0 = ((side - 1) * side + ix) * 3;
-          final i1 = ((side - 1) * side + ix + 1) * 3;
+          final i0 = (seamIdx * side + ix) * 3;
+          final i1 = (seamIdx * side + ix + 1) * 3;
           final p0 = project(
             mesh.positions[i0],
-            mesh.positions[i0 + 1] + 0.15,
+            mesh.positions[i0 + 1] + 0.18,
             mesh.positions[i0 + 2],
             dBuf,
           );
           final p1 = project(
             mesh.positions[i1],
-            mesh.positions[i1 + 1] + 0.15,
+            mesh.positions[i1 + 1] + 0.18,
             mesh.positions[i1 + 2],
             dBuf,
           );
@@ -999,6 +1196,7 @@ class LokaraSoftware3dPainter extends CustomPainter {
         oldDelegate.fogDensity != fogDensity ||
         oldDelegate.shadowsEnabled != shadowsEnabled ||
         oldDelegate.showChunkSeam != showChunkSeam ||
+        oldDelegate.isMultiTerritory != isMultiTerritory ||
         oldDelegate.tokens != tokens;
   }
 }

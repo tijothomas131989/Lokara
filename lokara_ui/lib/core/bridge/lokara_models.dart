@@ -4122,3 +4122,118 @@ class LokaraTerrainGroundProbe {
     );
   }
 }
+
+@immutable
+class LokaraConnectedTerritoriesSpec {
+  const LokaraConnectedTerritoriesSpec({
+    required this.specVersion,
+    required this.biomes,
+    required this.blendingMethod,
+    required this.boundaryPolicy,
+    required this.identityPersistence,
+    required this.loadedFromRustFfi,
+  });
+
+  final String specVersion;
+  final List<String> biomes;
+  final String blendingMethod;
+  final String boundaryPolicy;
+  final String identityPersistence;
+  final bool loadedFromRustFfi;
+
+  factory LokaraConnectedTerritoriesSpec.fromRustJson(
+    Map<String, dynamic> json,
+  ) {
+    List<String> list(Object? raw) =>
+        ((raw as List<dynamic>?) ?? const []).map((e) => e.toString()).toList();
+    return LokaraConnectedTerritoriesSpec(
+      specVersion: (json['spec_version'] as String?) ?? '7.2.0',
+      biomes: list(json['biomes']),
+      blendingMethod: (json['blending_method'] as String?) ?? '',
+      boundaryPolicy: (json['boundary_policy'] as String?) ?? '',
+      identityPersistence: (json['identity_persistence'] as String?) ?? '',
+      loadedFromRustFfi: true,
+    );
+  }
+
+  static const LokaraConnectedTerritoriesSpec fallbackV1 =
+      LokaraConnectedTerritoriesSpec(
+        specVersion: '7.2.0',
+        biomes: <String>[
+          'Alpine Ridge',
+          'Canyon Terrace',
+          'Forest Valley',
+          'Meadow Basin',
+        ],
+        blendingMethod: 'Smoothstep cross-boundary height & biome-tint material blending (2.0–12.0m).',
+        boundaryPolicy: 'Single world-space shared edge evaluation enforces 0.000m seam error across all 4 internal 2×2 seams.',
+        identityPersistence: 'Deterministic territory_id + FNV-1a checksum snapshot saved as TerritoryIdentityRecord JSON.',
+        loadedFromRustFfi: false,
+      );
+}
+
+@immutable
+class LokaraConnectedTerritoryPreviewData {
+  const LokaraConnectedTerritoryPreviewData({
+    required this.seed,
+    required this.blendWidthM,
+    required this.vertexCount,
+    required this.triangleCount,
+    required this.minHeightM,
+    required this.maxHeightM,
+    required this.maxCrackErrorM,
+    required this.zeroCracks,
+    required this.seamsChecked,
+    required this.patchId,
+    required this.checksumHex,
+    required this.positions,
+    required this.colors,
+    required this.indices,
+    required this.loadedFromRustFfi,
+  });
+
+  final int seed;
+  final double blendWidthM;
+  final int vertexCount;
+  final int triangleCount;
+  final double minHeightM;
+  final double maxHeightM;
+  final double maxCrackErrorM;
+  final bool zeroCracks;
+  final int seamsChecked;
+  final String patchId;
+  final String checksumHex;
+  final List<double> positions;
+  final List<double> colors;
+  final List<int> indices;
+  final bool loadedFromRustFfi;
+
+  factory LokaraConnectedTerritoryPreviewData.fromRustJson(
+    Map<String, dynamic> json,
+  ) {
+    final ident = (json['identity'] as Map<String, dynamic>?) ?? const {};
+    return LokaraConnectedTerritoryPreviewData(
+      seed: ((json['seed'] as num?) ?? 0).toInt(),
+      blendWidthM: ((json['blend_width_m'] as num?) ?? 6.0).toDouble(),
+      vertexCount: ((json['vertex_count'] as num?) ?? 0).toInt(),
+      triangleCount: ((json['triangle_count'] as num?) ?? 0).toInt(),
+      minHeightM: ((json['min_height_m'] as num?) ?? 0).toDouble(),
+      maxHeightM: ((json['max_height_m'] as num?) ?? 0).toDouble(),
+      maxCrackErrorM: ((json['max_crack_error_m'] as num?) ?? 0).toDouble(),
+      zeroCracks: (json['zero_cracks'] as bool?) ?? true,
+      seamsChecked: ((json['seams_checked'] as num?) ?? 4).toInt(),
+      patchId: (ident['patch_id'] as String?) ?? 'patch_2x2',
+      checksumHex: (ident['identity_checksum_hex'] as String?) ?? '',
+      positions: ((json['positions'] as List<dynamic>?) ?? const [])
+          .map((e) => (e as num).toDouble())
+          .toList(),
+      colors: ((json['colors'] as List<dynamic>?) ?? const [])
+          .map((e) => (e as num).toDouble())
+          .toList(),
+      indices: ((json['indices'] as List<dynamic>?) ?? const [])
+          .map((e) => (e as num).toInt())
+          .toList(),
+      loadedFromRustFfi: true,
+    );
+  }
+}

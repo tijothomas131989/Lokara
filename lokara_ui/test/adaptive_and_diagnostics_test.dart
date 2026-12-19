@@ -2506,4 +2506,70 @@ void main() {
       expect(find.textContaining('Slope '), findsWidgets);
     },
   );
+
+  test(
+    'Phase 7.2 ConnectedTerritoriesSpec parses Rust FFI payload accurately',
+    () {
+      final spec = LokaraConnectedTerritoriesSpec.fromRustJson({
+        'spec_version': '7.2.0',
+        'biomes': <String>[
+          'Alpine Ridge',
+          'Canyon Terrace',
+          'Forest Valley',
+          'Meadow Basin',
+        ],
+        'blending_method': 'Smoothstep blend',
+        'boundary_policy': '0.000m shared edge',
+        'identity_persistence': 'FNV-1a checksum',
+      });
+      expect(spec.loadedFromRustFfi, isTrue);
+      expect(spec.biomes.length, 4);
+
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      expect(ctrl.connectedTerritoriesSpec.biomes, contains('Canyon Terrace'));
+      expect(ctrl.connectedTerritoriesSpec.loadedFromRustFfi, isFalse);
+
+      final patch = LokaraPreviewMesh.generateConnectedTerritories72Preview(
+        seed: 98765,
+        blendWidthM: 6.0,
+      );
+      expect(patch.seamsChecked, 4);
+      expect(patch.maxCrackErrorM, 0.0);
+      expect(patch.checksumHex, isNotEmpty);
+    },
+  );
+
+  testWidgets(
+    'Phase 7.2 WorldEditor switches to 2x2 Territories and displays crack-free identity',
+    (tester) async {
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      final themeCtrl = LokaraThemeController();
+      addTearDown(themeCtrl.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LokaraThemeFactory.buildThemeData(
+            family: themeCtrl.family,
+            mode: themeCtrl.mode,
+          ),
+          home: Scaffold(body: WorldEditorScreen(controller: ctrl)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final listScroll = find.byType(Scrollable).first;
+      final terrChip = find.text('2×2 Territories (7.2)');
+      await tester.scrollUntilVisible(terrChip, 200, scrollable: listScroll);
+      await tester.ensureVisible(terrChip);
+      await tester.pumpAndSettle();
+      await tester.tap(terrChip);
+      await tester.pump(const Duration(milliseconds: 220));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('CRACK-FREE'), findsOneWidget);
+      expect(find.textContaining('4/4 seams'), findsOneWidget);
+    },
+  );
 }
