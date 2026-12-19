@@ -402,24 +402,20 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                     // MODELS BY TASK
                     const LokaraSectionTitleBar(title: 'Models by Task'),
                     const SizedBox(height: 8),
-                    SizedBox(
-                      height: 36,
-                      child: ListView(
-                        scrollDirection: Axis.horizontal,
-                        children: [
-                          for (var i = 0; i < _filters.length; i++) ...[
-                            if (i > 0) const SizedBox(width: 6),
-                            ChoiceChip(
-                              label: Text(_filters[i]),
-                              selected: _taskFilter == _filters[i],
-                              selectedColor: c.chipSelected,
-                              backgroundColor: c.chipBackground,
-                              onSelected: (_) =>
-                                  setState(() => _taskFilter = _filters[i]),
-                            ),
-                          ],
-                        ],
-                      ),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final filter in _filters)
+                          ChoiceChip(
+                            label: Text(filter),
+                            selected: _taskFilter == filter,
+                            selectedColor: c.chipSelected,
+                            backgroundColor: c.chipBackground,
+                            onSelected: (_) =>
+                                setState(() => _taskFilter = filter),
+                          ),
+                      ],
                     ),
                     const SizedBox(height: 10),
                     for (final group in visibleGroups) ...[
