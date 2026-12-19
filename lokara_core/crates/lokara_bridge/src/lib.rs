@@ -48,7 +48,7 @@ use lokara_domain::project::{
 };
 use lokara_domain::tech_investigations::TechInvestigationSpec;
 use lokara_engine::{generate_mountain_valley_terrain, sample_terrain_height, SceneGraph};
-use lokara_renderer::{FilamentRendererAdapter, FilamentViewportState};
+use lokara_renderer::{FilamentRendererAdapter, FilamentViewportState, RendererSelectionReport};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -766,6 +766,10 @@ impl LokaraRuntimeFacade {
         avail_ram_mb: u64,
     ) -> BridgeResponse<GeometryPerfReport> {
         BridgeResponse::success(run_geometry_performance_benchmark(seed, avail_ram_mb))
+    }
+
+    pub fn get_renderer_selection_report(&self) -> BridgeResponse<RendererSelectionReport> {
+        BridgeResponse::success(RendererSelectionReport::v1())
     }
 
     pub fn execute_safe_rule_op(

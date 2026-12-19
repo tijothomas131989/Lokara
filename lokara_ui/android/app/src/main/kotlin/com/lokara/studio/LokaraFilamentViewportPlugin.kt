@@ -46,6 +46,7 @@ class LokaraFilamentViewportPlugin(
     @Volatile private var pitchRad: Double = 0.45
     @Volatile private var distanceM: Double = 36.0
     @Volatile private var showGrid: Boolean = true
+    @Volatile private var showWireframe: Boolean = false
     @Volatile private var paused: Boolean = false
 
     @Volatile private var gpuVendor: String = "Probing GPU..."
@@ -53,6 +54,9 @@ class LokaraFilamentViewportPlugin(
     @Volatile private var gpuVersion: String = "OpenGL ES 3.0"
     @Volatile private var uploadedVertexCount: Int = 0
     @Volatile private var uploadedTriangleCount: Int = 0
+    @Volatile private var lastFrameTimeMs: Double = 0.0
+    @Volatile private var lastFps: Double = 0.0
+    @Volatile private var uploadedMeshBytes: Int = 0
 
     private var pendingPositions: FloatArray? = null
     private var pendingColors: FloatArray? = null
@@ -109,6 +113,7 @@ class LokaraFilamentViewportPlugin(
                     hasPendingMesh = true
                     uploadedVertexCount = posArr.size / 3
                     uploadedTriangleCount = idxArr.size / 3
+                    uploadedMeshBytes = (posArr.size + colArr.size + idxArr.size) * 4
                 }
                 result.success(true)
             }
@@ -120,6 +125,10 @@ class LokaraFilamentViewportPlugin(
             }
             "setShowGrid" -> {
                 showGrid = call.argument<Boolean>("showGrid") ?: true
+                result.success(true)
+            }
+            "setWireframe" -> {
+                showWireframe = call.argument<Boolean>("wireframe") ?: false
                 result.success(true)
             }
             "getGpuProbeInfo" -> {
@@ -136,7 +145,10 @@ class LokaraFilamentViewportPlugin(
                         "vulkanSupported" to vulkanLevel,
                         "surfaceAttached" to (surfaceEntry != null),
                         "vertexCount" to uploadedVertexCount,
-                        "triangleCount" to uploadedTriangleCount
+                        "triangleCount" to uploadedTriangleCount,
+                        "frameTimeMs" to lastFrameTimeMs,
+                        "fps" to lastFps,
+                        "meshBytes" to uploadedMeshBytes
                     )
                 )
             }
@@ -264,8 +276,16 @@ class LokaraFilamentViewportPlugin(
                 )
             )
             var indexCount = 18
+            var wireIdx = buildWireIndices(
+                intArrayOf(
+                    0, 1, 4,  1, 2, 4,  2, 3, 4,  3, 0, 4,
+                    0, 2, 1,  0, 3, 2
+                )
+            )
+            var wireIndexCount = wireIdx.capacity()
             uploadedVertexCount = 5
             uploadedTriangleCount = 6
+            uploadedMeshBytes = (15 + 15 + 18) * 4
 
             // Subtle reference ground grid lines
             val gridVerts = buildGridLines()
@@ -308,8 +328,11 @@ class LokaraFilamentViewportPlugin(
                     meshCol = toFloatBuffer(newCol!!)
                     meshIdx = toIntBuffer(newIdx!!)
                     indexCount = newIdx!!.size
+                    wireIdx = buildWireIndices(newIdx!!)
+                    wireIndexCount = wireIdx.capacity()
                 }
 
+                val frameStartNs = System.nanoTime()
                 val w = viewportWidth.coerceAtLeast(1)
                 val h = viewportHeight.coerceAtLeast(1)
                 GLES30.glViewport(0, 0, w, h)
@@ -330,15 +353,20 @@ class LokaraFilamentViewportPlugin(
                 GLES30.glUseProgram(program)
                 GLES30.glUniformMatrix4fv(uMvpLoc, 1, false, mvpMatrix, 0)
 
-                // Draw world mesh
+                // Draw world mesh (filled triangles or crisp wireframe lines)
                 meshPos.position(0)
                 meshCol.position(0)
-                meshIdx.position(0)
                 GLES30.glEnableVertexAttribArray(0)
                 GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 0, meshPos)
                 GLES30.glEnableVertexAttribArray(1)
                 GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 0, meshCol)
-                GLES30.glDrawElements(GLES30.GL_TRIANGLES, indexCount, GLES30.GL_UNSIGNED_INT, meshIdx)
+                if (showWireframe && wireIndexCount > 0) {
+                    wireIdx.position(0)
+                    GLES30.glDrawElements(GLES30.GL_LINES, wireIndexCount, GLES30.GL_UNSIGNED_INT, wireIdx)
+                } else {
+                    meshIdx.position(0)
+                    GLES30.glDrawElements(GLES30.GL_TRIANGLES, indexCount, GLES30.GL_UNSIGNED_INT, meshIdx)
+                }
 
                 // Draw floor grid
                 if (showGrid && gridVertCount > 0) {
@@ -353,6 +381,9 @@ class LokaraFilamentViewportPlugin(
                 GLES30.glDisableVertexAttribArray(1)
 
                 EGL14.eglSwapBuffers(eglDisplay, eglSurface)
+                val renderMs = (System.nanoTime() - frameStartNs) / 1_000_000.0
+                lastFrameTimeMs = if (lastFrameTimeMs == 0.0) renderMs else (lastFrameTimeMs * 0.8 + renderMs * 0.2)
+                lastFps = if (lastFrameTimeMs > 0.05) (1000.0 / lastFrameTimeMs.coerceAtLeast(16.0)) else 60.0
                 try {
                     sleep(16)
                 } catch (_: InterruptedException) {
@@ -364,6 +395,21 @@ class LokaraFilamentViewportPlugin(
             EGL14.eglDestroySurface(eglDisplay, eglSurface)
             EGL14.eglDestroyContext(eglDisplay, eglContext)
             EGL14.eglTerminate(eglDisplay)
+        }
+
+        private fun buildWireIndices(triIndices: IntArray): IntBuffer {
+            val triCount = triIndices.size / 3
+            val lines = IntArray(triCount * 6)
+            for (t in 0 until triCount) {
+                val i0 = triIndices[t * 3]
+                val i1 = triIndices[t * 3 + 1]
+                val i2 = triIndices[t * 3 + 2]
+                val o = t * 6
+                lines[o] = i0; lines[o + 1] = i1
+                lines[o + 2] = i1; lines[o + 3] = i2
+                lines[o + 4] = i2; lines[o + 5] = i0
+            }
+            return toIntBuffer(lines)
         }
 
         private fun buildGridLines(): Pair<FloatArray, FloatArray> {

@@ -23,6 +23,9 @@ class LokaraGpuProbeInfo {
     required this.surfaceAttached,
     required this.vertexCount,
     required this.triangleCount,
+    this.frameTimeMs = 0.0,
+    this.fps = 0.0,
+    this.meshBytes = 0,
   });
 
   final String vendor;
@@ -32,6 +35,9 @@ class LokaraGpuProbeInfo {
   final bool surfaceAttached;
   final int vertexCount;
   final int triangleCount;
+  final double frameTimeMs;
+  final double fps;
+  final int meshBytes;
 }
 
 class LokaraMediaCodecProbeInfo {
@@ -139,6 +145,16 @@ class LokaraPlatformChannels {
     }
   }
 
+  static Future<void> setWireframe(bool wireframe) async {
+    try {
+      await _viewportChannel.invokeMethod<void>('setWireframe', {
+        'wireframe': wireframe,
+      });
+    } on MissingPluginException {
+      // Safe no-op
+    }
+  }
+
   static Future<void> updateOrbit({
     required double yawRad,
     required double pitchRad,
@@ -193,6 +209,9 @@ class LokaraPlatformChannels {
         surfaceAttached: (raw['surfaceAttached'] as bool?) ?? false,
         vertexCount: (raw['vertexCount'] as num?)?.toInt() ?? 0,
         triangleCount: (raw['triangleCount'] as num?)?.toInt() ?? 0,
+        frameTimeMs: (raw['frameTimeMs'] as num?)?.toDouble() ?? 0.0,
+        fps: (raw['fps'] as num?)?.toDouble() ?? 0.0,
+        meshBytes: (raw['meshBytes'] as num?)?.toInt() ?? 0,
       );
     } on MissingPluginException {
       return null;

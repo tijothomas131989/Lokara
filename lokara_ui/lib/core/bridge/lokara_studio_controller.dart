@@ -519,6 +519,23 @@ class LokaraStudioController extends ChangeNotifier {
     return LokaraGeometryPerfReport.fallback(seed);
   }
 
+  /// Phase 6.1 returns the live Filament vs wgpu vs software preview selection report.
+  LokaraRendererSelectionReport get rendererSelectionReport {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryGetRendererSelectionReport(),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        return LokaraRendererSelectionReport.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+      }
+    }
+    return LokaraRendererSelectionReport.fallbackV1;
+  }
+
   LokaraBuildInfo get buildInfo => _buildInfo;
   LokaraLogicMasterSpec get masterLogicSpec => _masterLogicSpec;
   LokaraLogicStorageStatus get logicStorageStatus => _logicStorageStatus;

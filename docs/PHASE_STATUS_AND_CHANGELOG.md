@@ -59,10 +59,17 @@
 | **5.3** | Generator Framework (10 sub-items: trait interface, parameter schema & range validation, deterministic `GeneratorSeed`, output metadata, `GeneratorCancelToken`, progress events, memory estimates, 6-generator registry & bounded `SafeGeneratorCache`) | **`DONE`** | [53_generator_framework.md](phase_5/53_generator_framework.md), `lokara_domain::geometry::generator`, `lokara_get_generator_framework_spec` FFI & `SettingsScreen` modal |
 | **5.4** | Performance (5 sub-items: static batching, 80B/inst GPU instancing prototype, deterministic LOD chain, RAM-tier mesh cache limits, elapsed/peak benchmark & seed reproducibility) | **`DONE`** | [54_geometry_performance.md](phase_5/54_geometry_performance.md), `lokara_domain::geometry::performance`, `lokara_run_geometry_perf_benchmark` FFI & live Settings benchmark UI |
 
+## Phase 6 — Renderer and Interactive 3D Viewport
+
+| Sub-Phase | Scope | Status | Verification Evidence |
+| :--- | :--- | :--- | :--- |
+| **6.1** | Renderer Selection Prototype (8 sub-items: live Android GLES3/Filament prototype + FPS/wireframe, `wgpu` evaluation, GPU support, memory/frame time, Flutter surface integration, lighting, decision & licences, plus real laptop/web interactive 3D rasterizer!) | **`DONE`** | [61_renderer_selection_prototype.md](phase_6/61_renderer_selection_prototype.md), `lokara_renderer::selection`, `LokaraFilamentViewportPlugin.kt` FPS/wireframe, `LokaraSoftware3dPainter` & **Compare 6.1** modal |
+| **6.2** | Renderer Integration (scene/camera, mesh uploads, materials, directional/point/spot lights, resize, pause/resume, recreation, zero unnecessary CPU copies) | `NEXT` | Next incremental step after user reviews `6.1` |
+
 ## Honest Status of Later Master Plan Phases
 
 | Gate / Scope | Honest Current State | Notes |
 | :--- | :--- | :--- |
-| **Core Rust Libraries (`lokara_domain`, `lokara_engine`, `lokara_app`, `lokara_adapters`)** | `BACKEND_ONLY` (Specs, Lifecycle, Phase 2, Phase 3 `3.1`–`3.8`, Phase 4 `4.1`–`4.4` & Phase 5 `5.1`–`5.4` `DONE`) | Verified by Rust tests and `cargo clippy`; Phase 6 renderer & interactive 3D viewport is next |
-| **Flutter UI & 20-Theme Adaptive Design System** | `CONNECTED` (`0.1`–`5.4` FFI) + `UI_STAGED` (Workflow) | Project lifecycle + structure/integrity audit + Phase 3 Master World Logic (`3.1`–`3.8`) + Phase 4 Math & Spatial (`4.1`–`4.4`) + complete Phase 5 Procedural Geometry Core (`5.1`–`5.4`) connected end-to-end |
+| **Core Rust Libraries (`lokara_domain`, `lokara_engine`, `lokara_app`, `lokara_adapters`, `lokara_renderer`)** | `BACKEND_ONLY` (Specs, Lifecycle, Phases 2–5 & `6.1` `DONE`) | Verified by Rust tests and `cargo clippy`; Phase `6.2` renderer integration is next |
+| **Flutter UI & 20-Theme Adaptive Design System** | `CONNECTED` (`0.1`–`6.1` FFI) + `LIVE_3D_VIEWPORT` | Live Android GLES3 `SurfaceTexture` + real cross-platform interactive 3D rasterizer (orbit/pinch/scroll/wireframe/reseed) + **Compare 6.1** modal |
 | **GitHub Actions CI & Android APK Build** | `PASSING` | Compiles `liblokara_bridge.so` (`arm64-v8a`, `x86_64`) via `cargo-ndk` and packages debug-signed release APKs |

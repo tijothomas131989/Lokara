@@ -3599,3 +3599,165 @@ class LokaraGeometryPerfReport {
         loadedFromRustFfi: false,
       );
 }
+
+@immutable
+class LokaraRendererCandidateEvaluation {
+  const LokaraRendererCandidateEvaluation({
+    required this.backendId,
+    required this.displayName,
+    required this.prototypeStatus,
+    required this.androidGpuSupport,
+    required this.memoryAndFrameTime,
+    required this.flutterSurfaceIntegration,
+    required this.materialAndLighting,
+    required this.licenceSpdx,
+    required this.licenceCompatible,
+    required this.strengths,
+    required this.tradeOffs,
+  });
+
+  final String backendId;
+  final String displayName;
+  final String prototypeStatus;
+  final String androidGpuSupport;
+  final String memoryAndFrameTime;
+  final String flutterSurfaceIntegration;
+  final String materialAndLighting;
+  final String licenceSpdx;
+  final bool licenceCompatible;
+  final List<String> strengths;
+  final List<String> tradeOffs;
+
+  factory LokaraRendererCandidateEvaluation.fromRustJson(
+    Map<String, dynamic> json,
+  ) {
+    List<String> list(Object? raw) =>
+        ((raw as List<dynamic>?) ?? const []).map((e) => e.toString()).toList();
+    return LokaraRendererCandidateEvaluation(
+      backendId: (json['backend_id'] as String?) ?? '',
+      displayName: (json['display_name'] as String?) ?? '',
+      prototypeStatus: (json['prototype_status'] as String?) ?? '',
+      androidGpuSupport: (json['android_gpu_support'] as String?) ?? '',
+      memoryAndFrameTime: (json['memory_and_frame_time'] as String?) ?? '',
+      flutterSurfaceIntegration:
+          (json['flutter_surface_integration'] as String?) ?? '',
+      materialAndLighting: (json['material_and_lighting'] as String?) ?? '',
+      licenceSpdx: (json['licence_spdx'] as String?) ?? '',
+      licenceCompatible: (json['licence_compatible'] as bool?) ?? true,
+      strengths: list(json['strengths']),
+      tradeOffs: list(json['trade_offs']),
+    );
+  }
+}
+
+@immutable
+class LokaraRendererSelectionReport {
+  const LokaraRendererSelectionReport({
+    required this.specVersion,
+    required this.selectedPrimaryBackend,
+    required this.activeMobilePrototype,
+    required this.activeDesktopWebFallback,
+    required this.decisionRationale,
+    required this.candidates,
+    required this.loadedFromRustFfi,
+  });
+
+  final String specVersion;
+  final String selectedPrimaryBackend;
+  final String activeMobilePrototype;
+  final String activeDesktopWebFallback;
+  final String decisionRationale;
+  final List<LokaraRendererCandidateEvaluation> candidates;
+  final bool loadedFromRustFfi;
+
+  factory LokaraRendererSelectionReport.fromRustJson(
+    Map<String, dynamic> json,
+  ) {
+    return LokaraRendererSelectionReport(
+      specVersion: (json['spec_version'] as String?) ?? '6.1.0',
+      selectedPrimaryBackend:
+          (json['selected_primary_backend'] as String?) ??
+          'google_filament_pbr',
+      activeMobilePrototype:
+          (json['active_mobile_prototype'] as String?) ??
+          'android_egl14_gles3_surfacetexture',
+      activeDesktopWebFallback:
+          (json['active_desktop_web_fallback'] as String?) ??
+          'flutter_perspective_software_rasterizer',
+      decisionRationale: (json['decision_rationale'] as String?) ?? '',
+      candidates: ((json['candidates'] as List<dynamic>?) ?? const [])
+          .whereType<Map<String, dynamic>>()
+          .map(LokaraRendererCandidateEvaluation.fromRustJson)
+          .toList(),
+      loadedFromRustFfi: true,
+    );
+  }
+
+  static const LokaraRendererSelectionReport
+  fallbackV1 = LokaraRendererSelectionReport(
+    specVersion: '6.1.0',
+    selectedPrimaryBackend: 'google_filament_pbr',
+    activeMobilePrototype: 'android_egl14_gles3_surfacetexture',
+    activeDesktopWebFallback: 'flutter_perspective_software_rasterizer',
+    decisionRationale: 'Google Filament (Apache-2.0) provides mobile PBR, shadows, IBL, and zero-copy Android SurfaceTexture integration behind RendererPort. Laptops, desktops, and web render a live interactive 3D preview mesh rasterizer.',
+    candidates: <LokaraRendererCandidateEvaluation>[
+      LokaraRendererCandidateEvaluation(
+        backendId: 'google_filament_pbr',
+        displayName: 'Google Filament (GLES3 / Vulkan PBR)',
+        prototypeStatus: 'selected_primary (live GLES3 SurfaceTexture prototype active on Android)',
+        androidGpuSupport:
+            'Adreno, Mali, PowerVR & Xclipse via Vulkan-with-GLES3 fallback.',
+        memoryAndFrameTime:
+            '~25-45 MB engine overhead; target <= 16.6 ms (60 fps).',
+        flutterSurfaceIntegration:
+            'Low complexity via zero-copy Android SurfaceTexture.',
+        materialAndLighting:
+            'Built-in PBR, cascaded shadows, ACES tone mapping, IBL & fog.',
+        licenceSpdx: 'Apache-2.0',
+        licenceCompatible: true,
+        strengths: <String>[
+          'Production-proven mobile PBR',
+          'GLES3 fallback for older GPUs',
+        ],
+        tradeOffs: <String>['NDK material compiler complexity'],
+      ),
+      LokaraRendererCandidateEvaluation(
+        backendId: 'wgpu_rust',
+        displayName: 'wgpu (Rust WebGPU / Vulkan / Metal / DX12)',
+        prototypeStatus: 'evaluated_deferred (not embedded to protect APK size & shader scope)',
+        androidGpuSupport: 'Strong on Vulkan 1.1+; GLES3 fallback quirks on older Mali/PowerVR.',
+        memoryAndFrameTime: '~35-60 MB runtime with pipeline caches.',
+        flutterSurfaceIntegration:
+            'Higher complexity requiring custom per-platform texture bridges.',
+        materialAndLighting:
+            'Custom WGSL PBR/shadow/IBL shaders must be written from scratch.',
+        licenceSpdx: 'Apache-2.0 OR MIT',
+        licenceCompatible: true,
+        strengths: <String>[
+          'Pure Rust API & WGSL across desktop/web',
+          'Future compute shaders',
+        ],
+        tradeOffs: <String>[
+          'High custom shader cost',
+          'Larger Android native binary size',
+        ],
+      ),
+      LokaraRendererCandidateEvaluation(
+        backendId: 'flutter_software_raster',
+        displayName: 'Flutter Interactive 3D Preview Rasterizer',
+        prototypeStatus:
+            'active_cross_platform_fallback (laptop, desktop, web & tests)',
+        androidGpuSupport:
+            'Skia/Impeller Canvas2D — runs everywhere with zero drivers.',
+        memoryAndFrameTime: '< 4 MB memory; interactive orbit/zoom/wireframe.',
+        flutterSurfaceIntegration: 'Zero platform glue (native CustomPainter).',
+        materialAndLighting: 'Directional Lambertian sun shading, grid & wireframe (preview tier).',
+        licenceSpdx: 'Apache-2.0 (first-party LOKARA)',
+        licenceCompatible: true,
+        strengths: <String>['Instant real 3D preview on phones, laptops & web'],
+        tradeOffs: <String>['CPU-bound preview tier (no PBR/shadows)'],
+      ),
+    ],
+    loadedFromRustFfi: false,
+  );
+}

@@ -1,0 +1,425 @@
+import 'dart:math' as math;
+
+import 'package:flutter/material.dart';
+
+import '../../core/design_system/theme/lokara_color_tokens.dart';
+
+/// Pure-Dart 3D mesh buffer used by the cross-platform software preview rasterizer
+/// (laptop, desktop, web, and Android fallback when native GLES3/Filament Texture is absent).
+class LokaraPreviewMesh {
+  const LokaraPreviewMesh({
+    required this.positions,
+    required this.colors,
+    required this.indices,
+  });
+
+  /// Flat `[x0, y0, z0, x1, y1, z1, ...]` vertices in metres (`+Y` up).
+  final List<double> positions;
+
+  /// Flat `[r0, g0, b0, ...]` linear RGB values in `[0.0..1.0]`.
+  final List<double> colors;
+
+  /// Triangle list indices (`length % 3 == 0`).
+  final List<int> indices;
+
+  int get vertexCount => positions.length ~/ 3;
+  int get triangleCount => indices.length ~/ 3;
+
+  /// Builds a deterministic miniature Mountain Valley + golden marker cube when
+  /// Rust FFI (`lokara_get_probe_mesh`) is unavailable on pure-Dart/Web hosts.
+  factory LokaraPreviewMesh.generateFallbackValley(
+    int seed, {
+    int subdivisions = 16,
+    double sizeM = 28.0,
+  }) {
+    final sx = subdivisions.clamp(4, 24);
+    final phaseX = (seed & 0xFFFF) * 0.017;
+    final phaseZ = ((seed >> 16) & 0xFFFF) * 0.019;
+
+    double sampleH(double x, double z) {
+      final nx = x / (sizeM * 0.5);
+      final nz = z / (sizeM * 0.5);
+      final valley = (nx * nx) * 5.2;
+      final ridge =
+          math.sin(nx * 2.6 + phaseX) * math.cos(nz * 2.4 + phaseZ) * 2.6;
+      final detail =
+          math.cos(nx * 5.2 - phaseZ) * math.sin(nz * 4.8 + phaseX) * 0.85;
+      final slope = (-nz) * 2.0;
+      return math.max(-0.2, valley + ridge + detail + slope);
+    }
+
+    final positions = <double>[];
+    final colors = <double>[];
+    final indices = <int>[];
+
+    for (var iz = 0; iz <= sx; iz++) {
+      final v = iz / sx;
+      final z = (v - 0.5) * sizeM;
+      for (var ix = 0; ix <= sx; ix++) {
+        final u = ix / sx;
+        final x = (u - 0.5) * sizeM;
+        final y = sampleH(x, z);
+        positions.addAll([x, y, z]);
+        if (y < 0.45) {
+          colors.addAll([0.16, 0.64, 0.90]); // river & pool
+        } else if (y < 4.2) {
+          colors.addAll([0.18, 0.62, 0.34]); // mountain forest
+        } else if (y < 7.8) {
+          colors.addAll([0.48, 0.50, 0.56]); // granite cliff
+        } else {
+          colors.addAll([0.92, 0.95, 0.98]); // peak ridge
+        }
+      }
+    }
+
+    final stride = sx + 1;
+    for (var iz = 0; iz < sx; iz++) {
+      for (var ix = 0; ix < sx; ix++) {
+        final a = iz * stride + ix;
+        final b = a + 1;
+        final c = a + stride;
+        final d = c + 1;
+        indices.addAll([a, c, b, b, c, d]);
+      }
+    }
+
+    // Add golden marker cube at valley center (matching Rust build_probe_mesh).
+    final baseIdx = positions.length ~/ 3;
+    final cy = sampleH(0.0, 0.0) + 1.1;
+    const h = 0.9;
+    final cubeCorners = <List<double>>[
+      [-h, -h, h],
+      [h, -h, h],
+      [h, h, h],
+      [-h, h, h],
+      [-h, -h, -h],
+      [h, -h, -h],
+      [h, h, -h],
+      [-h, h, -h],
+    ];
+    for (final pt in cubeCorners) {
+      positions.addAll([pt[0], pt[1] + cy, pt[2]]);
+      colors.addAll([0.96, 0.72, 0.18]);
+    }
+    const cubeFaces = <int>[
+      0,
+      1,
+      2,
+      0,
+      2,
+      3,
+      5,
+      4,
+      7,
+      5,
+      7,
+      6,
+      1,
+      5,
+      6,
+      1,
+      6,
+      2,
+      4,
+      0,
+      3,
+      4,
+      3,
+      7,
+      3,
+      2,
+      6,
+      3,
+      6,
+      7,
+      4,
+      5,
+      1,
+      4,
+      1,
+      0,
+    ];
+    for (final idx in cubeFaces) {
+      indices.add(baseIdx + idx);
+    }
+
+    return LokaraPreviewMesh(
+      positions: positions,
+      colors: colors,
+      indices: indices,
+    );
+  }
+}
+
+class _ProjectedTri {
+  _ProjectedTri({
+    required this.p0,
+    required this.p1,
+    required this.p2,
+    required this.depth,
+    required this.color,
+  });
+
+  final Offset p0;
+  final Offset p1;
+  final Offset p2;
+  final double depth;
+  final Color color;
+}
+
+/// Real interactive 3D perspective software rasterizer for laptops, desktops,
+/// web browsers, and fallback Android hosts. Uses strictly theme-token colors.
+class LokaraSoftware3dPainter extends CustomPainter {
+  LokaraSoftware3dPainter({
+    required this.mesh,
+    required this.yawRad,
+    required this.pitchRad,
+    required this.distanceM,
+    required this.showGrid,
+    required this.wireframe,
+    required this.tokens,
+    this.onFrameStats,
+  });
+
+  final LokaraPreviewMesh mesh;
+  final double yawRad;
+  final double pitchRad;
+  final double distanceM;
+  final bool showGrid;
+  final bool wireframe;
+  final LokaraColorTokens tokens;
+  final void Function(double frameMs)? onFrameStats;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final sw = Stopwatch()..start();
+
+    // Theme-driven atmospheric backdrop
+    final bgRect = Offset.zero & size;
+    final bgPaint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [tokens.backgroundStart, tokens.backgroundEnd],
+      ).createShader(bgRect);
+    canvas.drawRect(bgRect, bgPaint);
+
+    if (size.width <= 1 || size.height <= 1) return;
+
+    // Camera basis in right-handed +Y up coordinates looking at (0, 2.5, 0)
+    final dist = distanceM.clamp(8.0, 120.0);
+    final camX = dist * math.cos(pitchRad) * math.sin(yawRad);
+    final camY = (dist * math.sin(pitchRad)).clamp(1.8, 120.0);
+    final camZ = dist * math.cos(pitchRad) * math.cos(yawRad);
+    const tgtX = 0.0;
+    const tgtY = 2.5;
+    const tgtZ = 0.0;
+
+    var fx = tgtX - camX;
+    var fy = tgtY - camY;
+    var fz = tgtZ - camZ;
+    final fLen = math.sqrt(fx * fx + fy * fy + fz * fz);
+    if (fLen < 1e-6) return;
+    fx /= fLen;
+    fy /= fLen;
+    fz /= fLen;
+
+    // right = normalize(forward x up(0,1,0)) = (-fz, 0, fx)
+    var rx = -fz;
+    var rz = fx;
+    final rLen = math.sqrt(rx * rx + rz * rz);
+    if (rLen < 1e-6) {
+      rx = 1.0;
+      rz = 0.0;
+    } else {
+      rx /= rLen;
+      rz /= rLen;
+    }
+
+    // up = right x forward
+    final ux = -rz * fy;
+    final uy = rz * fx - rx * fz;
+    final uz = rx * fy;
+
+    final focal = math.min(size.width, size.height) * 0.92;
+    final cx = size.width * 0.5;
+    final cy = size.height * 0.52;
+
+    Offset? project(double x, double y, double z, List<double> outDepth) {
+      final dx = x - camX;
+      final dy = y - camY;
+      final dz = z - camZ;
+      final zCam = dx * fx + dy * fy + dz * fz;
+      if (zCam <= 0.3) return null;
+      final xCam = dx * rx + dz * rz;
+      final yCam = dx * ux + dy * uy + dz * uz;
+      outDepth[0] = zCam;
+      final inv = focal / zCam;
+      return Offset(cx + xCam * inv, cy - yCam * inv);
+    }
+
+    final dBuf = [0.0];
+
+    // Optional reference ground grid
+    if (showGrid) {
+      final gridPaint = Paint()
+        ..color = tokens.divider.withValues(alpha: 0.45)
+        ..strokeWidth = 1.0;
+      final axisPaint = Paint()
+        ..color = tokens.accentLight.withValues(alpha: 0.72)
+        ..strokeWidth = 1.3;
+      const half = 16.0;
+      for (var i = -16; i <= 16; i += 4) {
+        final f = i.toDouble();
+        final p = i == 0 ? axisPaint : gridPaint;
+        final a1 = project(f, -0.05, -half, dBuf);
+        final a2 = project(f, -0.05, half, dBuf);
+        if (a1 != null && a2 != null) canvas.drawLine(a1, a2, p);
+        final b1 = project(-half, -0.05, f, dBuf);
+        final b2 = project(half, -0.05, f, dBuf);
+        if (b1 != null && b2 != null) canvas.drawLine(b1, b2, p);
+      }
+    }
+
+    // Sun light direction (normalized golden-hour angled key light)
+    const lx = 0.48;
+    const ly = 0.76;
+    const lz = 0.44;
+
+    final positions = mesh.positions;
+    final colors = mesh.colors;
+    final indices = mesh.indices;
+    final triCount = indices.length ~/ 3;
+    final projected = <_ProjectedTri>[];
+    final d0 = [0.0];
+    final d1 = [0.0];
+    final d2 = [0.0];
+
+    for (var t = 0; t < triCount; t++) {
+      final i0 = indices[t * 3] * 3;
+      final i1 = indices[t * 3 + 1] * 3;
+      final i2 = indices[t * 3 + 2] * 3;
+      if (i0 + 2 >= positions.length ||
+          i1 + 2 >= positions.length ||
+          i2 + 2 >= positions.length) {
+        continue;
+      }
+
+      final x0 = positions[i0];
+      final y0 = positions[i0 + 1];
+      final z0 = positions[i0 + 2];
+      final x1 = positions[i1];
+      final y1 = positions[i1 + 1];
+      final z1 = positions[i1 + 2];
+      final x2 = positions[i2];
+      final y2 = positions[i2 + 1];
+      final z2 = positions[i2 + 2];
+
+      final p0 = project(x0, y0, z0, d0);
+      final p1 = project(x1, y1, z1, d1);
+      final p2 = project(x2, y2, z2, d2);
+      if (p0 == null || p1 == null || p2 == null) continue;
+
+      // Face normal & Lambertian diffuse lighting
+      final ex1 = x1 - x0;
+      final ey1 = y1 - y0;
+      final ez1 = z1 - z0;
+      final ex2 = x2 - x0;
+      final ey2 = y2 - y0;
+      final ez2 = z2 - z0;
+      var nx = ey1 * ez2 - ez1 * ey2;
+      var ny = ez1 * ex2 - ex1 * ez2;
+      var nz = ex1 * ey2 - ey1 * ex2;
+      final nLen = math.sqrt(nx * nx + ny * ny + nz * nz);
+      var shade = 0.72;
+      if (nLen > 1e-6) {
+        nx /= nLen;
+        ny /= nLen;
+        nz /= nLen;
+        final ndl = (nx * lx + ny * ly + nz * lz).abs();
+        shade = 0.38 + 0.62 * ndl;
+      }
+
+      // Map linear mesh RGB to semantic theme tokens so zero literal colors exist
+      final r = i0 + 2 < colors.length
+          ? (colors[i0] + colors[i1] + colors[i2]) / 3.0
+          : 0.5;
+      final g = i0 + 2 < colors.length
+          ? (colors[i0 + 1] + colors[i1 + 1] + colors[i2 + 1]) / 3.0
+          : 0.6;
+      final b = i0 + 2 < colors.length
+          ? (colors[i0 + 2] + colors[i1 + 2] + colors[i2 + 2]) / 3.0
+          : 0.5;
+
+      Color baseColor;
+      if (r > 0.8 && g > 0.6 && b < 0.35) {
+        baseColor = tokens.warning; // golden marker cube
+      } else if (b > g && b > r) {
+        baseColor = tokens.info; // river / pool water
+      } else if (g > r && g >= b) {
+        baseColor = tokens.success; // mountain forest slope
+      } else if (r > 0.8 && g > 0.8 && b > 0.8) {
+        baseColor = tokens.heading; // snow ridge highlight
+      } else {
+        baseColor = tokens.textMuted; // granite cliff rock
+      }
+
+      final litColor = Color.lerp(
+        tokens.backgroundEnd,
+        baseColor,
+        shade.clamp(0.28, 1.0),
+      )!;
+
+      projected.add(
+        _ProjectedTri(
+          p0: p0,
+          p1: p1,
+          p2: p2,
+          depth: (d0[0] + d1[0] + d2[0]) / 3.0,
+          color: litColor,
+        ),
+      );
+    }
+
+    // Painter's algorithm: farthest triangles first
+    projected.sort((a, b) => b.depth.compareTo(a.depth));
+
+    final fillPaint = Paint()..style = PaintingStyle.fill;
+    final wirePaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = wireframe ? 1.0 : 0.45;
+
+    final path = Path();
+    for (final tri in projected) {
+      path
+        ..reset()
+        ..moveTo(tri.p0.dx, tri.p0.dy)
+        ..lineTo(tri.p1.dx, tri.p1.dy)
+        ..lineTo(tri.p2.dx, tri.p2.dy)
+        ..close();
+      if (wireframe) {
+        wirePaint.color = tri.color;
+        canvas.drawPath(path, wirePaint);
+      } else {
+        fillPaint.color = tri.color;
+        canvas.drawPath(path, fillPaint);
+        wirePaint.color = tri.color.withValues(alpha: 0.35);
+        canvas.drawPath(path, wirePaint);
+      }
+    }
+
+    sw.stop();
+    onFrameStats?.call(sw.elapsedMicroseconds / 1000.0);
+  }
+
+  @override
+  bool shouldRepaint(covariant LokaraSoftware3dPainter oldDelegate) {
+    return oldDelegate.mesh != mesh ||
+        oldDelegate.yawRad != yawRad ||
+        oldDelegate.pitchRad != pitchRad ||
+        oldDelegate.distanceM != distanceM ||
+        oldDelegate.showGrid != showGrid ||
+        oldDelegate.wireframe != wireframe ||
+        oldDelegate.tokens != tokens;
+  }
+}

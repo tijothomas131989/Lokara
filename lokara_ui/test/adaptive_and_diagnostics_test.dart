@@ -9,6 +9,7 @@ import 'package:lokara_ui/core/design_system/widgets/lokara_feedback.dart';
 import 'package:lokara_ui/features/diagnostics/diagnostics_screen.dart';
 import 'package:lokara_ui/features/projects/projects_screen.dart';
 import 'package:lokara_ui/features/settings/settings_screen.dart';
+import 'package:lokara_ui/features/world_editor/world_editor_screen.dart';
 import 'package:lokara_ui/features/world_logic/world_logic_screen.dart';
 
 void main() {
@@ -2111,6 +2112,84 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.textContaining('seed_reproducible=true'), findsOneWidget);
+    },
+  );
+
+  test(
+    'Phase 6.1 RendererSelectionReport parses Rust FFI payload accurately',
+    () {
+      final rep = LokaraRendererSelectionReport.fromRustJson({
+        'spec_version': '6.1.0',
+        'selected_primary_backend': 'google_filament_pbr',
+        'active_mobile_prototype': 'android_egl14_gles3_surfacetexture',
+        'active_desktop_web_fallback':
+            'flutter_perspective_software_rasterizer',
+        'decision_rationale': 'Filament chosen for Apache-2.0 mobile PBR.',
+        'candidates': <Map<String, dynamic>>[
+          {
+            'backend_id': 'google_filament_pbr',
+            'display_name': 'Google Filament',
+            'prototype_status': 'selected_primary',
+            'android_gpu_support': 'Adreno/Mali/PowerVR',
+            'memory_and_frame_time': '60 fps',
+            'flutter_surface_integration': 'SurfaceTexture',
+            'material_and_lighting': 'PBR + shadows',
+            'licence_spdx': 'Apache-2.0',
+            'licence_compatible': true,
+            'strengths': <String>['Mobile PBR'],
+            'trade_offs': <String>['NDK build'],
+          },
+        ],
+      });
+      expect(rep.loadedFromRustFfi, isTrue);
+      expect(rep.selectedPrimaryBackend, 'google_filament_pbr');
+      expect(rep.candidates.single.licenceCompatible, isTrue);
+
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      expect(ctrl.rendererSelectionReport.candidates.length, 3);
+      expect(ctrl.rendererSelectionReport.loadedFromRustFfi, isFalse);
+    },
+  );
+
+  testWidgets(
+    'Phase 6.1 WorldEditor renders interactive 3D preview and opens Compare 6.1 modal',
+    (tester) async {
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      final themeCtrl = LokaraThemeController();
+      addTearDown(themeCtrl.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LokaraThemeFactory.buildThemeData(
+            family: themeCtrl.family,
+            mode: themeCtrl.mode,
+          ),
+          home: Scaffold(body: WorldEditorScreen(controller: ctrl)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Verify live 3D software rasterizer canvas renders on non-Android host
+      expect(find.byType(CustomPaint), findsWidgets);
+      expect(find.textContaining('3D Preview Rasterizer'), findsOneWidget);
+
+      // Toggle wireframe & reseed cleanly
+      await tester.tap(find.text('Wireframe'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Reseed'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Seed 98766'), findsOneWidget);
+
+      // Open Renderer Selection comparison sheet
+      await tester.tap(find.text('Compare 6.1'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Phase 6.1 — Renderer Selection Prototype'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Google Filament'), findsWidgets);
     },
   );
 }

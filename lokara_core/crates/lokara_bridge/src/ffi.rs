@@ -1353,6 +1353,21 @@ pub extern "C" fn lokara_run_geometry_perf_benchmark(seed: u64) -> *mut c_char {
     }
 }
 
+/// Phase 6.1 returns the Filament vs wgpu vs software preview renderer selection prototype report.
+#[no_mangle]
+pub extern "C" fn lokara_get_renderer_selection_report() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        Ok::<_, String>(crate::BridgeResponse::success(
+            lokara_renderer::RendererSelectionReport::v1(),
+        ))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_get_renderer_selection_report"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety
