@@ -100,18 +100,10 @@ void main() {
     final phase01Header = find.text(
       'Phase 0.1 — Product Scope & Native Bridge',
     );
-    final specBtn = find.text('Inspect Phase 0.1 Spec');
-    await tester.scrollUntilVisible(
-      phase01Header,
-      320,
-      scrollable: find.byType(Scrollable).first,
-    );
     expect(phase01Header, findsOneWidget);
-    await tester.scrollUntilVisible(
-      specBtn,
-      160,
-      scrollable: find.byType(Scrollable).first,
-    );
+    final specBtn = find.text('Inspect Phase 0.1 Spec');
+    await tester.ensureVisible(specBtn);
+    await tester.pumpAndSettle();
     await tester.tap(specBtn);
     await tester.pumpAndSettle();
 
