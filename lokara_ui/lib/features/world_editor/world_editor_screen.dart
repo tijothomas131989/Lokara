@@ -380,7 +380,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
         ty: _targetY + delta.dy * scale,
       );
     } else if (_cameraMode == 'Free-Fly') {
-      final step = 0.08;
+      const step = 0.08;
       final fwdX = -math.sin(_yawRad);
       final fwdZ = -math.cos(_yawRad);
       _updateCamera(
