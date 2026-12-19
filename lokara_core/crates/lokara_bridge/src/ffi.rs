@@ -1413,6 +1413,89 @@ pub extern "C" fn lokara_get_visual_quality_spec() -> *mut c_char {
     }
 }
 
+/// Phase 7.1 returns the deterministic terrain system capability contract.
+#[no_mangle]
+pub extern "C" fn lokara_get_terrain_system_spec() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        Ok::<_, String>(crate::BridgeResponse::success(
+            lokara_engine::terrain::TerrainSystemSpec::v1(),
+        ))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_get_terrain_system_spec"),
+    }
+}
+
+/// Phase 7.1 generates a deterministic chunk mesh with material-layer colors and seam audit stats.
+///
+/// # Safety
+/// `profile_slug` must be a valid, null-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_generate_terrain_preview(
+    seed: u64,
+    profile_slug: *const c_char,
+    mountain_height_m: f32,
+    cliff_steps: u32,
+    resolution: u32,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let slug = read_c_str(profile_slug)?;
+        let payload = lokara_engine::terrain::build_terrain_preview_payload(
+            seed,
+            &slug,
+            mountain_height_m,
+            cliff_steps,
+            resolution,
+        );
+        Ok::<_, String>(crate::BridgeResponse::success(payload))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_generate_terrain_preview"),
+    }
+}
+
+/// Phase 7.1 queries the terrain collision field at `(world_x, world_z)`.
+///
+/// # Safety
+/// `profile_slug` must be a valid, null-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_probe_terrain_ground(
+    seed: u64,
+    profile_slug: *const c_char,
+    mountain_height_m: f32,
+    cliff_steps: u32,
+    world_x: f32,
+    world_z: f32,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let slug = read_c_str(profile_slug)?;
+        let profile = lokara_engine::terrain::TerrainProfileId::from_slug(&slug);
+        let mut cfg = lokara_engine::terrain::TerrainProfileConfig::from_profile(profile);
+        cfg.mountain_height_m = mountain_height_m;
+        cfg.cliff_steps = cliff_steps;
+        cfg.cliff_strength = if cliff_steps == 0 {
+            0.0
+        } else if profile == lokara_engine::terrain::TerrainProfileId::TerracedCanyons {
+            0.78
+        } else {
+            0.42
+        };
+        let collider = lokara_engine::terrain::TerrainCollisionField::new(seed, cfg, 38.0);
+        Ok::<_, String>(crate::BridgeResponse::success(
+            collider.probe(world_x, world_z),
+        ))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_probe_terrain_ground"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety

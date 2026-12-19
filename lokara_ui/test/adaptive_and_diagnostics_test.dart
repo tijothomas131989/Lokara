@@ -9,6 +9,7 @@ import 'package:lokara_ui/core/design_system/widgets/lokara_feedback.dart';
 import 'package:lokara_ui/features/diagnostics/diagnostics_screen.dart';
 import 'package:lokara_ui/features/projects/projects_screen.dart';
 import 'package:lokara_ui/features/settings/settings_screen.dart';
+import 'package:lokara_ui/features/world_editor/software_viewport_painter.dart';
 import 'package:lokara_ui/features/world_editor/world_editor_screen.dart';
 import 'package:lokara_ui/features/world_logic/world_logic_screen.dart';
 
@@ -2411,6 +2412,98 @@ void main() {
       await tester.tap(fogChip);
       await tester.pumpAndSettle();
       expect(find.textContaining('Fog Density'), findsNothing);
+    },
+  );
+
+  test('Phase 7.1 TerrainSystemSpec parses Rust FFI payload accurately', () {
+    final spec = LokaraTerrainSystemSpec.fromRustJson({
+      'spec_version': '7.1.0',
+      'noise_models': <String>['value_noise_2d', 'fbm_2d', 'ridged_fbm_2d'],
+      'landform_profiles': <String>[
+        'alpine_peaks',
+        'terraced_canyons',
+        'rolling_valley',
+      ],
+      'material_layers': <String>[
+        'Basin Sand',
+        'Valley Meadow',
+        'Alpine Grass',
+        'Cliff Rock',
+        'Snow Peak',
+      ],
+      'collision_queries': <String>[
+        'probe_height_normal_slope',
+        'walkability_check',
+        'raycast_step',
+      ],
+      'chunk_boundary_guarantee': '0.000m shared edge delta',
+    });
+    expect(spec.loadedFromRustFfi, isTrue);
+    expect(spec.materialLayers.length, 5);
+    expect(spec.landformProfiles, contains('terraced_canyons'));
+
+    final ctrl = LokaraStudioController();
+    addTearDown(ctrl.dispose);
+    expect(ctrl.terrainSystemSpec.noiseModels, contains('ridged_fbm_2d'));
+    expect(ctrl.terrainSystemSpec.loadedFromRustFfi, isFalse);
+
+    final canyon = LokaraPreviewMesh.generateTerrain71Preview(
+      seed: 98765,
+      profile: 'terraced_canyons',
+      mountainHeightM: 13.0,
+      cliffSteps: 5,
+    );
+    final valley = LokaraPreviewMesh.generateTerrain71Preview(
+      seed: 98765,
+      profile: 'rolling_valley',
+      mountainHeightM: 6.5,
+      cliffSteps: 0,
+    );
+    expect(canyon.seamErrorM, 0.0);
+    expect(canyon.maxSlopeDeg, greaterThan(valley.maxSlopeDeg));
+  });
+
+  testWidgets(
+    'Phase 7.1 WorldEditor switches terrain profiles, seam overlay & ground probe live',
+    (tester) async {
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      final themeCtrl = LokaraThemeController();
+      addTearDown(themeCtrl.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LokaraThemeFactory.buildThemeData(
+            family: themeCtrl.family,
+            mode: themeCtrl.mode,
+          ),
+          home: Scaffold(body: WorldEditorScreen(controller: ctrl)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final listScroll = find.byType(Scrollable).first;
+      final canyonChip = find.text('Terraced Canyons');
+      await tester.scrollUntilVisible(canyonChip, 180, scrollable: listScroll);
+      await tester.ensureVisible(canyonChip);
+      await tester.pumpAndSettle();
+      await tester.tap(canyonChip);
+      await tester.pump(const Duration(milliseconds: 220));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Cliff Terraces: 5'), findsOneWidget);
+
+      final seamChip = find.text('Chunk Seam');
+      await tester.ensureVisible(seamChip);
+      await tester.pumpAndSettle();
+      await tester.tap(seamChip);
+      await tester.pumpAndSettle();
+
+      final probeChip = find.text('Check Ground');
+      await tester.ensureVisible(probeChip);
+      await tester.pumpAndSettle();
+      await tester.tap(probeChip);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Slope '), findsWidgets);
     },
   );
 }

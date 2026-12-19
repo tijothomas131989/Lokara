@@ -64,6 +64,22 @@ class LokaraNativeBridge {
   String? tryGetRendererIntegrationSpec() => null;
   String? tryGetViewportControlsSpec() => null;
   String? tryGetVisualQualitySpec() => null;
+  String? tryGetTerrainSystemSpec() => null;
+  String? tryGenerateTerrainPreview(
+    int seed,
+    String profileSlug,
+    double mountainHeightM,
+    int cliffSteps,
+    int resolution,
+  ) => null;
+  String? tryProbeTerrainGround(
+    int seed,
+    String profileSlug,
+    double mountainHeightM,
+    int cliffSteps,
+    double worldX,
+    double worldZ,
+  ) => null;
   String? tryRunDiagnostics(String auditedAtUtc) => null;
   String? trySaveUiState(String stateJson) => null;
   String? tryLoadUiState() => null;

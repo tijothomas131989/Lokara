@@ -3,6 +3,7 @@
 
 pub mod animation;
 pub mod audio;
+pub mod terrain;
 
 use animation::ArticulatedCharacter;
 use lokara_domain::geometry::{

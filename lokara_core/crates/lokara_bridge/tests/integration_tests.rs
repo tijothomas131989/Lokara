@@ -286,7 +286,7 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         lokara_create_project_with_tier, lokara_delete_project, lokara_duplicate_project,
         lokara_evaluate_rule_tests, lokara_execute_safe_rule_op,
         lokara_export_world_logic_markdown, lokara_free_string, lokara_generate_rule_id,
-        lokara_get_architecture_decisions, lokara_get_build_info,
+        lokara_generate_terrain_preview, lokara_get_architecture_decisions, lokara_get_build_info,
         lokara_get_generator_framework_spec, lokara_get_logging_policy,
         lokara_get_logic_storage_status, lokara_get_master_logic_spec,
         lokara_get_math_primitives_spec, lokara_get_mesh_operations_spec,
@@ -294,11 +294,12 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         lokara_get_renderer_integration_spec, lokara_get_renderer_selection_report,
         lokara_get_safe_execution_spec, lokara_get_spatial_coordinate_spec,
         lokara_get_spatial_queries_spec, lokara_get_tech_investigations,
-        lokara_get_viewport_controls_spec, lokara_get_visual_quality_spec, lokara_init,
-        lokara_inspect_project_structure, lokara_list_logic_revisions, lokara_list_projects,
-        lokara_list_world_rules, lokara_load_ui_state, lokara_lookup_rule_dependencies,
-        lokara_notify_lifecycle_event, lokara_open_project, lokara_ping, lokara_plan_story,
-        lokara_poll_task_progress, lokara_query_world_logic_registry,
+        lokara_get_terrain_system_spec, lokara_get_viewport_controls_spec,
+        lokara_get_visual_quality_spec, lokara_init, lokara_inspect_project_structure,
+        lokara_list_logic_revisions, lokara_list_projects, lokara_list_world_rules,
+        lokara_load_ui_state, lokara_lookup_rule_dependencies, lokara_notify_lifecycle_event,
+        lokara_open_project, lokara_ping, lokara_plan_story, lokara_poll_task_progress,
+        lokara_probe_terrain_ground, lokara_query_world_logic_registry,
         lokara_read_active_world_logic_markdown, lokara_rebuild_world_logic_index,
         lokara_recover_project, lokara_recover_world_logic_if_malformed, lokara_rename_project,
         lokara_restore_default_world_logic, lokara_rollback_world_logic_recovery,
@@ -622,6 +623,27 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         vq_settings.fog_density = 2.0;
         vq_settings.clamp_rules();
         assert!((vq_settings.fog_density - 0.55).abs() < 1e-6);
+
+        let ts_ptr = lokara_get_terrain_system_spec();
+        let ts_json = CStr::from_ptr(ts_ptr).to_string_lossy().into_owned();
+        lokara_free_string(ts_ptr);
+        assert!(ts_json.contains("ridged_fbm_2d"));
+        assert!(ts_json.contains("Snow Peak"));
+        assert!(ts_json.contains("0.000m shared edge delta"));
+
+        let c_profile = CString::new("terraced_canyons").unwrap();
+        let tp_ptr = lokara_generate_terrain_preview(98765, c_profile.as_ptr(), 16.0, 4, 16);
+        let tp_json = CStr::from_ptr(tp_ptr).to_string_lossy().into_owned();
+        lokara_free_string(tp_ptr);
+        assert!(tp_json.contains("\"vertex_count\":289"));
+        assert!(tp_json.contains("\"triangle_count\":512"));
+        assert!(tp_json.contains("\"boundary_seam_error_m\":0.0"));
+
+        let pg_ptr = lokara_probe_terrain_ground(98765, c_profile.as_ptr(), 16.0, 4, 0.0, 0.0);
+        let pg_json = CStr::from_ptr(pg_ptr).to_string_lossy().into_owned();
+        lokara_free_string(pg_ptr);
+        assert!(pg_json.contains("\"walkable\":"));
+        assert!(pg_json.contains("\"slope_deg\":"));
 
         let plan_ptr = lokara_plan_story(c_pid.as_ptr(), c_brief.as_ptr(), 4242);
         let plan_json = CStr::from_ptr(plan_ptr).to_string_lossy().into_owned();

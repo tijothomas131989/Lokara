@@ -3940,3 +3940,185 @@ class LokaraVisualQualitySpec {
     loadedFromRustFfi: false,
   );
 }
+
+@immutable
+class LokaraTerrainSystemSpec {
+  const LokaraTerrainSystemSpec({
+    required this.specVersion,
+    required this.noiseModels,
+    required this.landformProfiles,
+    required this.materialLayers,
+    required this.collisionQueries,
+    required this.chunkBoundaryGuarantee,
+    required this.loadedFromRustFfi,
+  });
+
+  final String specVersion;
+  final List<String> noiseModels;
+  final List<String> landformProfiles;
+  final List<String> materialLayers;
+  final List<String> collisionQueries;
+  final String chunkBoundaryGuarantee;
+  final bool loadedFromRustFfi;
+
+  factory LokaraTerrainSystemSpec.fromRustJson(Map<String, dynamic> json) {
+    List<String> list(Object? raw) =>
+        ((raw as List<dynamic>?) ?? const []).map((e) => e.toString()).toList();
+    return LokaraTerrainSystemSpec(
+      specVersion: (json['spec_version'] as String?) ?? '7.1.0',
+      noiseModels: list(json['noise_models']),
+      landformProfiles: list(json['landform_profiles']),
+      materialLayers: list(json['material_layers']),
+      collisionQueries: list(json['collision_queries']),
+      chunkBoundaryGuarantee:
+          (json['chunk_boundary_guarantee'] as String?) ?? '',
+      loadedFromRustFfi: true,
+    );
+  }
+
+  static const LokaraTerrainSystemSpec fallbackV1 = LokaraTerrainSystemSpec(
+    specVersion: '7.1.0',
+    noiseModels: <String>['value_noise_2d', 'fbm_2d', 'ridged_fbm_2d'],
+    landformProfiles: <String>[
+      'alpine_peaks',
+      'terraced_canyons',
+      'rolling_valley',
+    ],
+    materialLayers: <String>[
+      'Basin Sand',
+      'Valley Meadow',
+      'Alpine Grass',
+      'Cliff Rock',
+      'Snow Peak',
+    ],
+    collisionQueries: <String>[
+      'probe_height_normal_slope',
+      'walkability_check',
+      'raycast_step',
+    ],
+    chunkBoundaryGuarantee: 'World-space deterministic lattice sampling ensures 0.000m shared edge delta across adjacent terrain chunks.',
+    loadedFromRustFfi: false,
+  );
+}
+
+@immutable
+class LokaraTerrainLayerCoverage {
+  const LokaraTerrainLayerCoverage({
+    required this.layer,
+    required this.percent,
+  });
+
+  final String layer;
+  final double percent;
+
+  factory LokaraTerrainLayerCoverage.fromRustJson(Map<String, dynamic> json) {
+    return LokaraTerrainLayerCoverage(
+      layer: (json['layer'] as String?) ?? '',
+      percent: ((json['percent'] as num?) ?? 0).toDouble(),
+    );
+  }
+}
+
+@immutable
+class LokaraTerrainPreviewData {
+  const LokaraTerrainPreviewData({
+    required this.seed,
+    required this.profile,
+    required this.chunkSizeM,
+    required this.resolution,
+    required this.vertexCount,
+    required this.triangleCount,
+    required this.minHeightM,
+    required this.maxHeightM,
+    required this.maxSlopeDeg,
+    required this.boundarySeamErrorM,
+    required this.positions,
+    required this.colors,
+    required this.indices,
+    required this.layerPercentages,
+    required this.loadedFromRustFfi,
+  });
+
+  final int seed;
+  final String profile;
+  final double chunkSizeM;
+  final int resolution;
+  final int vertexCount;
+  final int triangleCount;
+  final double minHeightM;
+  final double maxHeightM;
+  final double maxSlopeDeg;
+  final double boundarySeamErrorM;
+  final List<double> positions;
+  final List<double> colors;
+  final List<int> indices;
+  final List<LokaraTerrainLayerCoverage> layerPercentages;
+  final bool loadedFromRustFfi;
+
+  factory LokaraTerrainPreviewData.fromRustJson(Map<String, dynamic> json) {
+    return LokaraTerrainPreviewData(
+      seed: ((json['seed'] as num?) ?? 0).toInt(),
+      profile: (json['profile'] as String?) ?? 'alpine_peaks',
+      chunkSizeM: ((json['chunk_size_m'] as num?) ?? 32.0).toDouble(),
+      resolution: ((json['resolution'] as num?) ?? 20).toInt(),
+      vertexCount: ((json['vertex_count'] as num?) ?? 0).toInt(),
+      triangleCount: ((json['triangle_count'] as num?) ?? 0).toInt(),
+      minHeightM: ((json['min_height_m'] as num?) ?? 0).toDouble(),
+      maxHeightM: ((json['max_height_m'] as num?) ?? 0).toDouble(),
+      maxSlopeDeg: ((json['max_slope_deg'] as num?) ?? 0).toDouble(),
+      boundarySeamErrorM: ((json['boundary_seam_error_m'] as num?) ?? 0)
+          .toDouble(),
+      positions: ((json['positions'] as List<dynamic>?) ?? const [])
+          .map((e) => (e as num).toDouble())
+          .toList(),
+      colors: ((json['colors'] as List<dynamic>?) ?? const [])
+          .map((e) => (e as num).toDouble())
+          .toList(),
+      indices: ((json['indices'] as List<dynamic>?) ?? const [])
+          .map((e) => (e as num).toInt())
+          .toList(),
+      layerPercentages:
+          ((json['layer_percentages'] as List<dynamic>?) ?? const [])
+              .map(
+                (e) => LokaraTerrainLayerCoverage.fromRustJson(
+                  e as Map<String, dynamic>,
+                ),
+              )
+              .toList(),
+      loadedFromRustFfi: true,
+    );
+  }
+}
+
+@immutable
+class LokaraTerrainGroundProbe {
+  const LokaraTerrainGroundProbe({
+    required this.worldX,
+    required this.worldZ,
+    required this.heightY,
+    required this.slopeDeg,
+    required this.materialLayer,
+    required this.walkable,
+    required this.loadedFromRustFfi,
+  });
+
+  final double worldX;
+  final double worldZ;
+  final double heightY;
+  final double slopeDeg;
+  final String materialLayer;
+  final bool walkable;
+  final bool loadedFromRustFfi;
+
+  factory LokaraTerrainGroundProbe.fromRustJson(Map<String, dynamic> json) {
+    return LokaraTerrainGroundProbe(
+      worldX: ((json['world_x'] as num?) ?? 0).toDouble(),
+      worldZ: ((json['world_z'] as num?) ?? 0).toDouble(),
+      heightY: ((json['height_y'] as num?) ?? 0).toDouble(),
+      slopeDeg: ((json['slope_deg'] as num?) ?? 0).toDouble(),
+      materialLayer: (json['material_layer'] as String?) ?? 'Valley Meadow',
+      walkable: (json['walkable'] as bool?) ?? true,
+      loadedFromRustFfi: true,
+    );
+  }
+}

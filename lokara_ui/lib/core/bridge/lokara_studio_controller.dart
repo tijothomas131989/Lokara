@@ -587,6 +587,81 @@ class LokaraStudioController extends ChangeNotifier {
     return LokaraVisualQualitySpec.fallbackV1;
   }
 
+  /// Phase 7.1 returns the deterministic terrain system contract.
+  LokaraTerrainSystemSpec get terrainSystemSpec {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryGetTerrainSystemSpec(),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        return LokaraTerrainSystemSpec.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+      }
+    }
+    return LokaraTerrainSystemSpec.fallbackV1;
+  }
+
+  /// Phase 7.1 generates a deterministic chunk mesh with material-layer colors via Rust FFI.
+  LokaraTerrainPreviewData? tryGenerateTerrainPreview({
+    required int seed,
+    required String profile,
+    required double mountainHeightM,
+    required int cliffSteps,
+    int resolution = 18,
+  }) {
+    if (!_nativeConnected) return null;
+    final resp = _decodeBridgeResponse(
+      LokaraNativeBridge.instance.tryGenerateTerrainPreview(
+        seed,
+        profile,
+        mountainHeightM,
+        cliffSteps,
+        resolution,
+      ),
+    );
+    if (resp != null &&
+        resp['ok'] == true &&
+        resp['data'] is Map<String, dynamic>) {
+      return LokaraTerrainPreviewData.fromRustJson(
+        resp['data'] as Map<String, dynamic>,
+      );
+    }
+    return null;
+  }
+
+  /// Phase 7.1 queries the terrain collision grounding field via Rust FFI.
+  LokaraTerrainGroundProbe? tryProbeTerrainGround({
+    required int seed,
+    required String profile,
+    required double mountainHeightM,
+    required int cliffSteps,
+    required double worldX,
+    required double worldZ,
+  }) {
+    if (!_nativeConnected) return null;
+    final resp = _decodeBridgeResponse(
+      LokaraNativeBridge.instance.tryProbeTerrainGround(
+        seed,
+        profile,
+        mountainHeightM,
+        cliffSteps,
+        worldX,
+        worldZ,
+      ),
+    );
+    if (resp != null &&
+        resp['ok'] == true &&
+        resp['data'] is Map<String, dynamic>) {
+      return LokaraTerrainGroundProbe.fromRustJson(
+        resp['data'] as Map<String, dynamic>,
+      );
+    }
+    return null;
+  }
+
   LokaraBuildInfo get buildInfo => _buildInfo;
   LokaraLogicMasterSpec get masterLogicSpec => _masterLogicSpec;
   LokaraLogicStorageStatus get logicStorageStatus => _logicStorageStatus;

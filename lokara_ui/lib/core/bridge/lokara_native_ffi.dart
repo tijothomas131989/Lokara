@@ -15,6 +15,38 @@ typedef _LokaraInitDart = ffi.Pointer<ffi.Char> Function(
 typedef _LokaraNoArgNative = ffi.Pointer<ffi.Char> Function();
 typedef _LokaraNoArgDart = ffi.Pointer<ffi.Char> Function();
 
+typedef _LokaraTerrainPreviewNative = ffi.Pointer<ffi.Char> Function(
+  ffi.Uint64,
+  ffi.Pointer<ffi.Char>,
+  ffi.Float,
+  ffi.Uint32,
+  ffi.Uint32,
+);
+typedef _LokaraTerrainPreviewDart = ffi.Pointer<ffi.Char> Function(
+  int,
+  ffi.Pointer<ffi.Char>,
+  double,
+  int,
+  int,
+);
+
+typedef _LokaraTerrainProbeNative = ffi.Pointer<ffi.Char> Function(
+  ffi.Uint64,
+  ffi.Pointer<ffi.Char>,
+  ffi.Float,
+  ffi.Uint32,
+  ffi.Float,
+  ffi.Float,
+);
+typedef _LokaraTerrainProbeDart = ffi.Pointer<ffi.Char> Function(
+  int,
+  ffi.Pointer<ffi.Char>,
+  double,
+  int,
+  double,
+  double,
+);
+
 typedef _LokaraOneStrNative = ffi.Pointer<ffi.Char> Function(
   ffi.Pointer<ffi.Char>,
 );
@@ -327,6 +359,19 @@ class LokaraNativeBridge {
           .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
             'lokara_get_visual_quality_spec',
           );
+      _getTerrainSpec = _lib!
+          .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+            'lokara_get_terrain_system_spec',
+          );
+      _genTerrainPreview = _lib!
+          .lookupFunction<
+            _LokaraTerrainPreviewNative,
+            _LokaraTerrainPreviewDart
+          >('lokara_generate_terrain_preview');
+      _probeTerrainGround = _lib!
+          .lookupFunction<_LokaraTerrainProbeNative, _LokaraTerrainProbeDart>(
+            'lokara_probe_terrain_ground',
+          );
       _diag = _lib!.lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
         'lokara_run_diagnostics',
       );
@@ -448,6 +493,9 @@ class LokaraNativeBridge {
   _LokaraNoArgDart? _getRendererIntegration;
   _LokaraNoArgDart? _getViewportControls;
   _LokaraNoArgDart? _getVisualQuality;
+  _LokaraNoArgDart? _getTerrainSpec;
+  _LokaraTerrainPreviewDart? _genTerrainPreview;
+  _LokaraTerrainProbeDart? _probeTerrainGround;
   _LokaraOneStrDart? _diag;
   _LokaraOneStrDart? _saveUiState;
   _LokaraNoArgDart? _loadUiState;
@@ -875,6 +923,51 @@ class LokaraNativeBridge {
     final fn = _getVisualQuality;
     if (fn == null) return null;
     return _consumeUtf8(fn());
+  }
+
+  String? tryGetTerrainSystemSpec() {
+    final fn = _getTerrainSpec;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryGenerateTerrainPreview(
+    int seed,
+    String profileSlug,
+    double mountainHeightM,
+    int cliffSteps,
+    int resolution,
+  ) {
+    final fn = _genTerrainPreview;
+    if (fn == null) return null;
+    final ptr = _allocUtf8(profileSlug);
+    try {
+      return _consumeUtf8(
+        fn(seed, ptr, mountainHeightM, cliffSteps, resolution),
+      );
+    } finally {
+      _freeAlloc(ptr);
+    }
+  }
+
+  String? tryProbeTerrainGround(
+    int seed,
+    String profileSlug,
+    double mountainHeightM,
+    int cliffSteps,
+    double worldX,
+    double worldZ,
+  ) {
+    final fn = _probeTerrainGround;
+    if (fn == null) return null;
+    final ptr = _allocUtf8(profileSlug);
+    try {
+      return _consumeUtf8(
+        fn(seed, ptr, mountainHeightM, cliffSteps, worldX, worldZ),
+      );
+    } finally {
+      _freeAlloc(ptr);
+    }
   }
 
   String? tryRunDiagnostics(String auditedAtUtc) {

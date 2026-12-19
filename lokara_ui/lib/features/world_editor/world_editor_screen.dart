@@ -129,6 +129,19 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
   double _fogDensity = 0.20;
   bool _shadowsEnabled = true;
 
+  // Phase 7.1 Procedural Terrain state
+  String _terrainProfile =
+      'alpine_peaks'; // alpine_peaks, terraced_canyons, rolling_valley
+  double _mountainHeightM = 15.0;
+  int _cliffSteps = 2;
+  bool _showChunkSeam = false;
+  double _terrainMinH = 0.0;
+  double _terrainMaxH = 0.0;
+  double _terrainMaxSlope = 0.0;
+  double _terrainSeamErr = 0.0;
+  String _terrainDominantLayer = 'Valley Meadow';
+  String _groundProbeSummary = 'Tap Check Ground to inspect collision slope';
+
   int? _textureId;
   int? _uploadedSeed;
   int _seedOffset = 0;
@@ -153,7 +166,18 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
   void initState() {
     super.initState();
     final initialSeed = _effectiveSeed;
-    _previewMesh = LokaraPreviewMesh.generateFallbackValley(initialSeed);
+    final initTerrain = LokaraPreviewMesh.generateTerrain71Preview(
+      seed: initialSeed,
+      profile: _terrainProfile,
+      mountainHeightM: _mountainHeightM,
+      cliffSteps: _cliffSteps,
+    );
+    _previewMesh = initTerrain.mesh;
+    _terrainMinH = initTerrain.minHeightM;
+    _terrainMaxH = initTerrain.maxHeightM;
+    _terrainMaxSlope = initTerrain.maxSlopeDeg;
+    _terrainSeamErr = initTerrain.seamErrorM;
+    _terrainDominantLayer = initTerrain.dominantLayer;
     _meshVertices = _previewMesh!.vertexCount;
     _meshTriangles = _previewMesh!.triangleCount;
     _meshBytes =
@@ -239,14 +263,42 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       setState(() => _isGenerating = true);
       await Future<void>.delayed(const Duration(milliseconds: 120));
     }
-    final probe = widget.controller.fetchProbeMesh(seed);
-    final mesh = probe != null
-        ? LokaraPreviewMesh(
-            positions: probe.positions,
-            colors: probe.colors,
-            indices: probe.indices,
-          )
-        : LokaraPreviewMesh.generateFallbackValley(seed);
+    final rustTerrain = widget.controller.tryGenerateTerrainPreview(
+      seed: seed,
+      profile: _terrainProfile,
+      mountainHeightM: _mountainHeightM,
+      cliffSteps: _cliffSteps,
+    );
+    late final LokaraPreviewMesh mesh;
+    if (rustTerrain != null) {
+      mesh = LokaraPreviewMesh(
+        positions: rustTerrain.positions,
+        colors: rustTerrain.colors,
+        indices: rustTerrain.indices,
+      );
+      _terrainMinH = rustTerrain.minHeightM;
+      _terrainMaxH = rustTerrain.maxHeightM;
+      _terrainMaxSlope = rustTerrain.maxSlopeDeg;
+      _terrainSeamErr = rustTerrain.boundarySeamErrorM;
+      final sorted = [...rustTerrain.layerPercentages]
+        ..sort((a, b) => b.percent.compareTo(a.percent));
+      _terrainDominantLayer = sorted.isNotEmpty
+          ? sorted.first.layer
+          : 'Valley Meadow';
+    } else {
+      final fallback = LokaraPreviewMesh.generateTerrain71Preview(
+        seed: seed,
+        profile: _terrainProfile,
+        mountainHeightM: _mountainHeightM,
+        cliffSteps: _cliffSteps,
+      );
+      mesh = fallback.mesh;
+      _terrainMinH = fallback.minHeightM;
+      _terrainMaxH = fallback.maxHeightM;
+      _terrainMaxSlope = fallback.maxSlopeDeg;
+      _terrainSeamErr = fallback.seamErrorM;
+      _terrainDominantLayer = fallback.dominantLayer;
+    }
 
     _uploadedSeed = seed;
     _previewMesh = mesh;
@@ -308,6 +360,37 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       fogDensity: _fogDensity,
       shadowsEnabled: _shadowsEnabled,
     );
+    await LokaraPlatformChannels.setShowChunkSeam(_showChunkSeam);
+  }
+
+  void _checkGroundAtTarget() {
+    final probe = widget.controller.tryProbeTerrainGround(
+      seed: _effectiveSeed,
+      profile: _terrainProfile,
+      mountainHeightM: _mountainHeightM,
+      cliffSteps: _cliffSteps,
+      worldX: _targetX,
+      worldZ: _targetZ,
+    );
+    if (probe != null) {
+      setState(() {
+        final w = probe.walkable ? 'Walkable' : 'Too Steep';
+        _groundProbeSummary =
+            '(${probe.worldX.toStringAsFixed(1)}, ${probe.worldZ.toStringAsFixed(1)}) -> Y=${probe.heightY.toStringAsFixed(1)}m • Slope ${probe.slopeDeg.toStringAsFixed(1)}° • ${probe.materialLayer} • $w';
+      });
+      return;
+    }
+    final fallback = LokaraPreviewMesh.generateTerrain71Preview(
+      seed: _effectiveSeed,
+      profile: _terrainProfile,
+      mountainHeightM: _mountainHeightM,
+      cliffSteps: _cliffSteps,
+    );
+    setState(() {
+      final w = fallback.centerWalkable ? 'Walkable' : 'Too Steep';
+      _groundProbeSummary =
+          '(0.0, 0.0) -> Y=${fallback.centerHeightY.toStringAsFixed(1)}m • Slope ${fallback.centerSlopeDeg.toStringAsFixed(1)}° • ${fallback.dominantLayer} • $w';
+    });
   }
 
   void _pushQualityToNative() {
@@ -635,6 +718,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                                       fogEnabled: _fogEnabled,
                                       fogDensity: _fogDensity,
                                       shadowsEnabled: _shadowsEnabled,
+                                      showChunkSeam: _showChunkSeam,
                                       onFrameStats: (ms) {
                                         if ((ms - _swFrameMs.value).abs() >
                                             0.25) {
@@ -1122,6 +1206,105 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       ),
     );
 
+    final terrainSystemPane = LokaraCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const LokaraSectionHeader(
+            title: 'Procedural Terrain System (7.1)',
+            subtitle: 'Ridged peaks, rolling hills, valley carving, cliff terraces, 5-layer material splats & crack-free chunk seams',
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final (slug, label) in const [
+                ('alpine_peaks', 'Alpine Peaks'),
+                ('terraced_canyons', 'Terraced Canyons'),
+                ('rolling_valley', 'Rolling Valley'),
+              ])
+                ChoiceChip(
+                  label: Text(label),
+                  selected: _terrainProfile == slug,
+                  selectedColor: c.chipSelected,
+                  backgroundColor: c.chipBackground,
+                  onSelected: (_) {
+                    setState(() {
+                      _terrainProfile = slug;
+                      if (slug == 'terraced_canyons') {
+                        _cliffSteps = 5;
+                        _mountainHeightM = 13.0;
+                      } else if (slug == 'rolling_valley') {
+                        _cliffSteps = 0;
+                        _mountainHeightM = 6.5;
+                      } else {
+                        _cliffSteps = 2;
+                        _mountainHeightM = 15.0;
+                      }
+                    });
+                    _syncMeshForSeed(_effectiveSeed, forceUpload: true);
+                  },
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Mountain Height: ${_mountainHeightM.toStringAsFixed(1)}m • Cliff Terraces: $_cliffSteps',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: c.textSecondary),
+          ),
+          Slider(
+            value: _mountainHeightM,
+            min: 6.0,
+            max: 28.0,
+            divisions: 22,
+            onChanged: (v) => setState(() => _mountainHeightM = v),
+            onChangeEnd: (_) =>
+                _syncMeshForSeed(_effectiveSeed, forceUpload: true),
+          ),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              FilterChip(
+                label: const Text('Chunk Seam'),
+                selected: _showChunkSeam,
+                selectedColor: c.chipSelected,
+                onSelected: (v) {
+                  setState(() => _showChunkSeam = v);
+                  if (_textureId != null) {
+                    LokaraPlatformChannels.setShowChunkSeam(v);
+                  }
+                },
+              ),
+              ActionChip(
+                label: const Text('Check Ground'),
+                onPressed: _checkGroundAtTarget,
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Range ${_terrainMinH.toStringAsFixed(1)}m..${_terrainMaxH.toStringAsFixed(1)}m • Max Slope ${_terrainMaxSlope.toStringAsFixed(1)}° • $_terrainDominantLayer • Seam Δ ${_terrainSeamErr.toStringAsFixed(3)}m',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.labelSmall
+                ?.copyWith(color: c.accentLight),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            _groundProbeSummary,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: c.textMuted),
+          ),
+        ],
+      ),
+    );
+
     final visualQualityPane = LokaraCard(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1270,6 +1453,8 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                   const SizedBox(height: 16),
                   viewportOverlaysPane,
                   const SizedBox(height: 16),
+                  terrainSystemPane,
+                  const SizedBox(height: 16),
                   visualQualityPane,
                   const SizedBox(height: 16),
                   lightingAndLifecyclePane,
@@ -1278,6 +1463,8 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                   viewportPane,
                   const SizedBox(height: 16),
                   viewportOverlaysPane,
+                  const SizedBox(height: 16),
+                  terrainSystemPane,
                   const SizedBox(height: 16),
                   visualQualityPane,
                   const SizedBox(height: 16),

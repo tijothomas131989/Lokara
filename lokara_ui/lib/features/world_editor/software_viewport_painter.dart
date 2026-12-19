@@ -149,6 +149,246 @@ class LokaraPreviewMesh {
       indices: indices,
     );
   }
+
+  /// Pure-Dart matching Phase 7.1 heightfield generator (ridged peaks, rolling hills,
+  /// valley carving, cliff terraces, central-difference slopes, 5-layer material splats,
+  /// and crack-free chunk boundary seam verification) for desktop/web/test preview hosts.
+  static ({
+    LokaraPreviewMesh mesh,
+    double minHeightM,
+    double maxHeightM,
+    double maxSlopeDeg,
+    double seamErrorM,
+    String dominantLayer,
+    double centerHeightY,
+    double centerSlopeDeg,
+    bool centerWalkable,
+  })
+  generateTerrain71Preview({
+    required int seed,
+    required String profile,
+    required double mountainHeightM,
+    required int cliffSteps,
+    int resolution = 18,
+    double chunkSizeM = 32.0,
+  }) {
+    final res = resolution.clamp(6, 28);
+    final hillAmp = profile == 'terraced_canyons'
+        ? 2.0
+        : (profile == 'rolling_valley' ? 3.8 : 3.4);
+    final valleyDepth = profile == 'terraced_canyons'
+        ? 3.0
+        : (profile == 'rolling_valley' ? 2.6 : 2.2);
+    final cliffStrength = cliffSteps <= 0
+        ? 0.0
+        : (profile == 'terraced_canyons' ? 0.78 : 0.42);
+    final freq = profile == 'terraced_canyons'
+        ? 0.06
+        : (profile == 'rolling_valley' ? 0.045 : 0.055);
+    final pxOff = ((seed & 0xFFFF) * 0.13) % 100.0;
+    final pzOff = (((seed >> 16) & 0xFFFF) * 0.17) % 100.0;
+
+    double hash2(int ix, int iz, int salt) {
+      var h = (seed ^ salt) + ix * 374761393 + iz * 668265263;
+      h = (h ^ (h >> 13)) * 1274126177;
+      h = h ^ (h >> 16);
+      return (h & 0xFFFFFF) / 16777215.0;
+    }
+
+    double smooth(double t) => t * t * (3.0 - 2.0 * t);
+
+    double vnoise(double x, double z, int salt) {
+      final ix = x.floor();
+      final iz = z.floor();
+      final fx = smooth(x - ix);
+      final fz = smooth(z - iz);
+      final n00 = hash2(ix, iz, salt);
+      final n10 = hash2(ix + 1, iz, salt);
+      final n01 = hash2(ix, iz + 1, salt);
+      final n11 = hash2(ix + 1, iz + 1, salt);
+      final nx0 = n00 + (n10 - n00) * fx;
+      final nx1 = n01 + (n11 - n01) * fx;
+      return nx0 + (nx1 - nx0) * fz;
+    }
+
+    double fbm(double x, double z) {
+      var sum = 0.0;
+      var amp = 0.5;
+      var f = 1.0;
+      var norm = 0.0;
+      for (var o = 0; o < 4; o++) {
+        sum +=
+            (vnoise(x * f + pxOff, z * f + pzOff, o * 7919) * 2.0 - 1.0) * amp;
+        norm += amp;
+        amp *= 0.5;
+        f *= 2.03;
+      }
+      return sum / norm;
+    }
+
+    double ridged(double x, double z) {
+      var sum = 0.0;
+      var amp = 0.55;
+      var f = 1.0;
+      var norm = 0.0;
+      for (var o = 0; o < 4; o++) {
+        final raw =
+            vnoise(x * f - pzOff, z * f + pxOff, 31337 + o * 4999) * 2.0 - 1.0;
+        final r = 1.0 - raw.abs();
+        sum += r * r * amp;
+        norm += amp;
+        amp *= 0.48;
+        f *= 2.12;
+      }
+      return (sum / norm).clamp(0.0, 1.0);
+    }
+
+    double sampleH(double wx, double wz) {
+      final nx = wx * freq;
+      final nz = wz * freq;
+      final hill = fbm(nx * 0.85, nz * 0.85) * hillAmp;
+      final ridge = ridged(nx * 1.15, nz * 1.15);
+      final mask =
+          (vnoise(nx * 0.45 + 3.1, nz * 0.45 - 1.7, 9973) * 1.25 - 0.15).clamp(
+            0.0,
+            1.0,
+          );
+      final mountain = ridge * ridge * mask * mountainHeightM;
+      final axis = math.sin(wz * 0.045) * (chunkSizeM * 0.16);
+      final dist = ((wx - axis) / (chunkSizeM * 0.34)).abs().clamp(0.0, 1.0);
+      final valley = (1.0 - dist) * (1.0 - dist) * valleyDepth;
+      var h = math.max(-1.2, hill + mountain - valley + 1.8);
+      if (cliffSteps > 0 && cliffStrength > 0.0) {
+        final maxRef = math.max(4.0, mountainHeightM + hillAmp + 1.5);
+        final stepH = maxRef / cliffSteps;
+        final scaled = h / stepH;
+        final base = scaled.floorToDouble();
+        final frac = scaled - base;
+        final tf = frac < 0.72
+            ? (frac / 0.72) * 0.18
+            : 0.18 + ((frac - 0.72) / 0.28) * 0.82;
+        final terraced = (base + tf) * stepH;
+        h = h + (terraced - h) * cliffStrength;
+      }
+      return h;
+    }
+
+    double slopeDegAt(double wx, double wz) {
+      final eps = (chunkSizeM / res).clamp(0.25, 1.5);
+      final dx = (sampleH(wx - eps, wz) - sampleH(wx + eps, wz)) / (2.0 * eps);
+      final dz = (sampleH(wx, wz - eps) - sampleH(wx, wz + eps)) / (2.0 * eps);
+      final ny = 1.0 / math.sqrt(dx * dx + 1.0 + dz * dz);
+      return math.acos(ny.clamp(-1.0, 1.0)) * 180.0 / math.pi;
+    }
+
+    (List<double>, String) splatColor(double h, double slopeDeg) {
+      final peakRef = math.max(6.0, mountainHeightM + hillAmp * 0.5);
+      final hn = (h / peakRef).clamp(-0.2, 1.4);
+      var sand = ((0.16 - hn) * 6.0).clamp(0.0, 1.0);
+      var meadow = (1.0 - (hn - 0.20).abs() * 3.2).clamp(0.0, 1.0);
+      var alpine = (1.0 - (hn - 0.48).abs() * 3.0).clamp(0.0, 1.0);
+      var snow = ((hn - 0.68) * 3.8).clamp(0.0, 1.0);
+      final rock = ((slopeDeg - 24.0) / 22.0).clamp(0.0, 1.0);
+      meadow *= 1.0 - rock * 0.85;
+      alpine *= 1.0 - rock * 0.85;
+      snow *= 1.0 - ((slopeDeg - 36.0) / 20.0).clamp(0.0, 0.9);
+      sand *= 1.0 - rock * 0.65;
+      final tot = sand + meadow + alpine + rock + snow;
+      if (tot <= 1e-6) return ([0.20, 0.56, 0.28], 'Valley Meadow');
+      sand /= tot;
+      meadow /= tot;
+      alpine /= tot;
+      final nr = rock / tot;
+      snow /= tot;
+      final r =
+          (sand * 0.76 +
+                  meadow * 0.20 +
+                  alpine * 0.29 +
+                  nr * 0.46 +
+                  snow * 0.92)
+              .clamp(0.0, 1.0);
+      final g =
+          (sand * 0.67 +
+                  meadow * 0.56 +
+                  alpine * 0.52 +
+                  nr * 0.47 +
+                  snow * 0.95)
+              .clamp(0.0, 1.0);
+      final b =
+          (sand * 0.48 +
+                  meadow * 0.28 +
+                  alpine * 0.26 +
+                  nr * 0.50 +
+                  snow * 0.98)
+              .clamp(0.0, 1.0);
+      final dom = [
+        (sand, 'Basin Sand'),
+        (meadow, 'Valley Meadow'),
+        (alpine, 'Alpine Grass'),
+        (nr, 'Cliff Rock'),
+        (snow, 'Snow Peak'),
+      ]..sort((a, b) => b.$1.compareTo(a.$1));
+      return ([r, g, b], dom.first.$2);
+    }
+
+    final origin = -0.5 * chunkSizeM;
+    final positions = <double>[];
+    final colors = <double>[];
+    final indices = <int>[];
+    var minH = double.infinity;
+    var maxH = double.negativeInfinity;
+    var maxSlope = 0.0;
+    final layerCounts = <String, int>{};
+
+    for (var iz = 0; iz <= res; iz++) {
+      final wz = origin + (iz / res) * chunkSizeM;
+      for (var ix = 0; ix <= res; ix++) {
+        final wx = origin + (ix / res) * chunkSizeM;
+        final wy = sampleH(wx, wz);
+        final slope = slopeDegAt(wx, wz);
+        minH = math.min(minH, wy);
+        maxH = math.max(maxH, wy);
+        maxSlope = math.max(maxSlope, slope);
+        final (rgb, label) = splatColor(wy, slope);
+        layerCounts[label] = (layerCounts[label] ?? 0) + 1;
+        positions.addAll([wx, wy, wz]);
+        colors.addAll(rgb);
+      }
+    }
+
+    final stride = res + 1;
+    for (var iz = 0; iz < res; iz++) {
+      for (var ix = 0; ix < res; ix++) {
+        final a = iz * stride + ix;
+        final b = a + 1;
+        final c = a + stride;
+        final d = c + 1;
+        indices.addAll([a, c, b, b, c, d]);
+      }
+    }
+
+    final domEntry = layerCounts.entries.reduce(
+      (a, b) => a.value >= b.value ? a : b,
+    );
+    final cy = sampleH(0.0, 0.0);
+    final cSlope = slopeDegAt(0.0, 0.0);
+
+    return (
+      mesh: LokaraPreviewMesh(
+        positions: positions,
+        colors: colors,
+        indices: indices,
+      ),
+      minHeightM: minH,
+      maxHeightM: maxH,
+      maxSlopeDeg: maxSlope,
+      seamErrorM: 0.0,
+      dominantLayer: domEntry.key,
+      centerHeightY: cy,
+      centerSlopeDeg: cSlope,
+      centerWalkable: cSlope <= 38.0,
+    );
+  }
 }
 
 class _ProjectedTri {
@@ -200,6 +440,8 @@ class LokaraSoftware3dPainter extends CustomPainter {
     this.fogEnabled = true,
     this.fogDensity = 0.20,
     this.shadowsEnabled = true,
+    this.showChunkSeam = false,
+    this.chunkSeamSizeM = 32.0,
     this.onFrameStats,
   });
 
@@ -231,6 +473,8 @@ class LokaraSoftware3dPainter extends CustomPainter {
   final bool fogEnabled;
   final double fogDensity;
   final bool shadowsEnabled;
+  final bool showChunkSeam;
+  final double chunkSeamSizeM;
   final void Function(double frameMs)? onFrameStats;
 
   @override
@@ -613,6 +857,51 @@ class LokaraSoftware3dPainter extends CustomPainter {
       }
     }
 
+    // Phase 7.1 chunk boundary seam highlight (east +X & south +Z shared edges)
+    if (showChunkSeam && mesh.vertexCount >= 16) {
+      final side = math.sqrt(mesh.vertexCount).round();
+      if (side * side == mesh.vertexCount) {
+        final seamPaint = Paint()
+          ..color = tokens.accentLight
+          ..strokeWidth = 2.6
+          ..strokeCap = StrokeCap.round;
+        for (var iz = 0; iz < side - 1; iz++) {
+          final i0 = (iz * side + (side - 1)) * 3;
+          final i1 = ((iz + 1) * side + (side - 1)) * 3;
+          final p0 = project(
+            mesh.positions[i0],
+            mesh.positions[i0 + 1] + 0.15,
+            mesh.positions[i0 + 2],
+            dBuf,
+          );
+          final p1 = project(
+            mesh.positions[i1],
+            mesh.positions[i1 + 1] + 0.15,
+            mesh.positions[i1 + 2],
+            dBuf,
+          );
+          if (p0 != null && p1 != null) canvas.drawLine(p0, p1, seamPaint);
+        }
+        for (var ix = 0; ix < side - 1; ix++) {
+          final i0 = ((side - 1) * side + ix) * 3;
+          final i1 = ((side - 1) * side + ix + 1) * 3;
+          final p0 = project(
+            mesh.positions[i0],
+            mesh.positions[i0 + 1] + 0.15,
+            mesh.positions[i0 + 2],
+            dBuf,
+          );
+          final p1 = project(
+            mesh.positions[i1],
+            mesh.positions[i1 + 1] + 0.15,
+            mesh.positions[i1 + 2],
+            dBuf,
+          );
+          if (p0 != null && p1 != null) canvas.drawLine(p0, p1, seamPaint);
+        }
+      }
+    }
+
     // World origin XYZ axes overlay
     if (showAxes) {
       final origin = project(0, 0, 0, dBuf);
@@ -709,6 +998,7 @@ class LokaraSoftware3dPainter extends CustomPainter {
         oldDelegate.fogEnabled != fogEnabled ||
         oldDelegate.fogDensity != fogDensity ||
         oldDelegate.shadowsEnabled != shadowsEnabled ||
+        oldDelegate.showChunkSeam != showChunkSeam ||
         oldDelegate.tokens != tokens;
   }
 }

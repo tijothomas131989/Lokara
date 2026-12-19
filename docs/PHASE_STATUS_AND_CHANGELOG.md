@@ -68,10 +68,16 @@
 | **6.3** | Viewport Controls (12 sub-items: Orbit/Pan/Free-Fly/Zoom/Focus/Reset, object selection, 3D RGB Move/Rotate/Scale gizmo, Grid & XYZ Axes toggles, Shaded/Wireframe/Normals debug views, generation progress overlay & Dev Perf HUD) | **`DONE`** | [63_viewport_controls.md](phase_6/63_viewport_controls.md), `lokara_renderer::controls`, Android GLES3 gizmo/axes/normals & `WorldEditorScreen` controls |
 | **6.4** | Visual Quality (8 sub-items: PBR/Blinn-Phong baseline, valley shadow AO, ACES Filmic/Reinhard/Linear tone mapping, AA strategy, hemispheric env lighting, WEAT-001 distance fog & Preview/Final presets live on phone & laptop) | **`DONE`** | [64_visual_quality.md](phase_6/64_visual_quality.md), `lokara_renderer::quality`, Android GLES3 ACES/fog shader & `WorldEditorScreen` quality card |
 
+## Phase 7 — Procedural World Generation
+
+| Sub-Phase | Scope | Status | Verification Evidence |
+| :--- | :--- | :--- | :--- |
+| **7.1** | Terrain (10 sub-items: heightfield, value/fBm/ridged noise, mesh generation, mountain forms, hills & valleys, cliff terraces, slope calc, collision grounding & raycast, 5 material layers & `0.000m` chunk seam boundaries live on phone & laptop) | **`DONE`** | [71_terrain.md](phase_7/71_terrain.md), `lokara_engine::terrain`, 3 FFI endpoints, Android GLES3 chunk seam overlay & `WorldEditorScreen` terrain card |
+
 ## Honest Status of Later Master Plan Phases
 
 | Gate / Scope | Honest Current State | Notes |
 | :--- | :--- | :--- |
-| **Core Rust Libraries (`lokara_domain`, `lokara_engine`, `lokara_app`, `lokara_adapters`, `lokara_renderer`)** | `BACKEND_ONLY` (Specs, Lifecycle, Phases 2–6 `DONE`) | Verified by Rust tests and `cargo clippy`; Phase 7 procedural world generation is next |
-| **Flutter UI & 20-Theme Adaptive Design System** | `CONNECTED` (`0.1`–`6.4` FFI) + `LIVE_3D_VIEWPORT` | Complete Phase 6 live 3D viewport on Android GLES3 & laptop/web (Orbit/Pan/Free-Fly, Focus/Reset, Gizmo, Axes, Normals, Dev HUD, Lights, Moods, Materials, ACES, Fog & Preview/Final presets) |
+| **Core Rust Libraries (`lokara_domain`, `lokara_engine`, `lokara_app`, `lokara_adapters`, `lokara_renderer`)** | `BACKEND_ONLY` (Specs, Lifecycle, Phases 2–6 & 7.1 `DONE`) | Verified by Rust tests and `cargo clippy`; Phase 7.2 Connected Territories is next |
+| **Flutter UI & 20-Theme Adaptive Design System** | `CONNECTED` (`0.1`–`7.1` FFI) + `LIVE_3D_VIEWPORT` | Complete Phase 6 viewport + Phase 7.1 live procedural terrain (`Alpine Peaks`, `Terraced Canyons`, `Rolling Valley`, height slider, chunk seam highlight & ground collision probe) on Android GLES3 & laptop/web |
 | **GitHub Actions CI & Android APK Build** | `PASSING` | Compiles `liblokara_bridge.so` (`arm64-v8a`, `x86_64`) via `cargo-ndk` and packages debug-signed release APKs |

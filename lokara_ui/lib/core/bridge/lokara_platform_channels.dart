@@ -261,6 +261,16 @@ class LokaraPlatformChannels {
     }
   }
 
+  static Future<void> setShowChunkSeam(bool showChunkSeam) async {
+    try {
+      await _viewportChannel.invokeMethod<void>('setShowChunkSeam', {
+        'showChunkSeam': showChunkSeam,
+      });
+    } on MissingPluginException {
+      // Safe no-op
+    }
+  }
+
   static Future<void> updateOrbit({
     required double yawRad,
     required double pitchRad,
