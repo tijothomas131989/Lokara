@@ -5,9 +5,11 @@
 
 pub mod controls;
 pub mod integration;
+pub mod quality;
 pub mod selection;
 pub use controls::*;
 pub use integration::*;
+pub use quality::*;
 pub use selection::*;
 
 use lokara_app::{AppError, RendererPort};

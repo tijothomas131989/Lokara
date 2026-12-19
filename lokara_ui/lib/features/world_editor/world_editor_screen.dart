@@ -122,6 +122,13 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
   int _lastSurfaceWidth = 0;
   int _lastSurfaceHeight = 0;
 
+  // Phase 6.4 Visual Quality state
+  String _qualityPreset = 'final'; // preview, final
+  String _toneMappingMode = 'aces_filmic'; // aces_filmic, reinhard, linear
+  bool _fogEnabled = true;
+  double _fogDensity = 0.20;
+  bool _shadowsEnabled = true;
+
   int? _textureId;
   int? _uploadedSeed;
   int _seedOffset = 0;
@@ -295,6 +302,40 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       environmentMood: _environmentMood,
       materialPreset: _materialPreset,
     );
+    await LokaraPlatformChannels.setVisualQuality(
+      toneMapping: _toneMappingMode,
+      fogEnabled: _fogEnabled,
+      fogDensity: _fogDensity,
+      shadowsEnabled: _shadowsEnabled,
+    );
+  }
+
+  void _pushQualityToNative() {
+    if (_textureId == null) return;
+    LokaraPlatformChannels.setVisualQuality(
+      toneMapping: _toneMappingMode,
+      fogEnabled: _fogEnabled,
+      fogDensity: _fogDensity,
+      shadowsEnabled: _shadowsEnabled,
+    );
+  }
+
+  void _applyQualityPreset(String preset) {
+    setState(() {
+      _qualityPreset = preset;
+      if (preset == 'preview') {
+        _toneMappingMode = 'reinhard';
+        _shadowsEnabled = false;
+        _fogEnabled = true;
+        _fogDensity = 0.14;
+      } else {
+        _toneMappingMode = 'aces_filmic';
+        _shadowsEnabled = true;
+        _fogEnabled = true;
+        _fogDensity = 0.22;
+      }
+    });
+    _pushQualityToNative();
   }
 
   void _pushLightingToNative() {
@@ -589,6 +630,11 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                                       spotLightEnabled: _spotLightEnabled,
                                       environmentMood: _environmentMood,
                                       materialPreset: _materialPreset,
+                                      qualityPreset: _qualityPreset,
+                                      toneMappingMode: _toneMappingMode,
+                                      fogEnabled: _fogEnabled,
+                                      fogDensity: _fogDensity,
+                                      shadowsEnabled: _shadowsEnabled,
                                       onFrameStats: (ms) {
                                         if ((ms - _swFrameMs.value).abs() >
                                             0.25) {
@@ -1076,6 +1122,97 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       ),
     );
 
+    final visualQualityPane = LokaraCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const LokaraSectionHeader(
+            title: 'Visual Quality, Tone Mapping & Fog (6.4)',
+            subtitle: 'Preview vs Final presets, ACES Filmic/Reinhard tone mapping, valley shadows & distance fog',
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final (key, label) in [
+                ('preview', 'Preview Quality'),
+                ('final', 'Final Quality'),
+              ])
+                ChoiceChip(
+                  label: Text(label),
+                  selected: _qualityPreset == key,
+                  selectedColor: c.chipSelected,
+                  backgroundColor: c.chipBackground,
+                  onSelected: (_) => _applyQualityPreset(key),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final (key, label) in [
+                ('aces_filmic', 'ACES Filmic'),
+                ('reinhard', 'Reinhard'),
+                ('linear', 'Linear'),
+              ])
+                ChoiceChip(
+                  label: Text(label),
+                  selected: _toneMappingMode == key,
+                  selectedColor: c.chipSelected,
+                  backgroundColor: c.chipBackground,
+                  onSelected: (_) {
+                    setState(() => _toneMappingMode = key);
+                    _pushQualityToNative();
+                  },
+                ),
+              FilterChip(
+                label: const Text('Shadows'),
+                selected: _shadowsEnabled,
+                selectedColor: c.chipSelected,
+                onSelected: (v) {
+                  setState(() => _shadowsEnabled = v);
+                  _pushQualityToNative();
+                },
+              ),
+              FilterChip(
+                label: const Text('Distance Fog'),
+                selected: _fogEnabled,
+                selectedColor: c.chipSelected,
+                onSelected: (v) {
+                  setState(() => _fogEnabled = v);
+                  _pushQualityToNative();
+                },
+              ),
+            ],
+          ),
+          if (_fogEnabled) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Fog Density (WEAT-001 0.05–0.55): ${_fogDensity.toStringAsFixed(2)}',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: c.textSecondary),
+            ),
+            Slider(
+              value: _fogDensity,
+              min: 0.05,
+              max: 0.55,
+              divisions: 50,
+              onChanged: (v) {
+                setState(() => _fogDensity = v);
+                _pushQualityToNative();
+              },
+            ),
+          ],
+        ],
+      ),
+    );
+
     final hierarchyPane = LokaraCard(
       child: Column(
         children: [
@@ -1133,12 +1270,16 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                   const SizedBox(height: 16),
                   viewportOverlaysPane,
                   const SizedBox(height: 16),
+                  visualQualityPane,
+                  const SizedBox(height: 16),
                   lightingAndLifecyclePane,
                 ]
               : [
                   viewportPane,
                   const SizedBox(height: 16),
                   viewportOverlaysPane,
+                  const SizedBox(height: 16),
+                  visualQualityPane,
                   const SizedBox(height: 16),
                   lightingAndLifecyclePane,
                   const SizedBox(height: 16),

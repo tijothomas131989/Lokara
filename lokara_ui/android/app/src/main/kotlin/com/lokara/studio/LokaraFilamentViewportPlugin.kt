@@ -71,6 +71,11 @@ class LokaraFilamentViewportPlugin(
     @Volatile private var spotLightEnabled: Boolean = false
     @Volatile private var environmentMood: String = "golden_hour"
     @Volatile private var materialPreset: String = "terrain_pbr"
+    // Phase 6.4 Visual Quality state
+    @Volatile private var toneMappingMode: String = "aces_filmic"
+    @Volatile private var fogEnabled: Boolean = true
+    @Volatile private var fogDensity: Float = 0.20f
+    @Volatile private var shadowsEnabled: Boolean = true
 
     @Volatile private var gpuVendor: String = "Probing GPU..."
     @Volatile private var gpuRenderer: String = "Pending GL context"
@@ -185,6 +190,13 @@ class LokaraFilamentViewportPlugin(
                 spotLightEnabled = call.argument<Boolean>("spotLightEnabled") ?: spotLightEnabled
                 environmentMood = call.argument<String>("environmentMood") ?: environmentMood
                 materialPreset = call.argument<String>("materialPreset") ?: materialPreset
+                result.success(true)
+            }
+            "setVisualQuality" -> {
+                toneMappingMode = call.argument<String>("toneMapping") ?: toneMappingMode
+                fogEnabled = call.argument<Boolean>("fogEnabled") ?: fogEnabled
+                fogDensity = ((call.argument<Double>("fogDensity"))?.toFloat() ?: fogDensity).coerceIn(0.05f, 0.55f)
+                shadowsEnabled = call.argument<Boolean>("shadowsEnabled") ?: shadowsEnabled
                 result.success(true)
             }
             "getGpuProbeInfo" -> {
@@ -374,6 +386,11 @@ class LokaraFilamentViewportPlugin(
             val uMaterialModeLoc = GLES30.glGetUniformLocation(program, "uMaterialMode")
             val uUnlitLoc = GLES30.glGetUniformLocation(program, "uUnlit")
             val uNormalDebugLoc = GLES30.glGetUniformLocation(program, "uNormalDebug")
+            val uFogColorLoc = GLES30.glGetUniformLocation(program, "uFogColor")
+            val uFogEnabledLoc = GLES30.glGetUniformLocation(program, "uFogEnabled")
+            val uFogDensityLoc = GLES30.glGetUniformLocation(program, "uFogDensity")
+            val uToneMapLoc = GLES30.glGetUniformLocation(program, "uToneMap")
+            val uShadowsEnabledLoc = GLES30.glGetUniformLocation(program, "uShadowsEnabled")
 
             // Default fallback mountain pyramid so viewport paints immediately on frame 1
             val defaultPos = floatArrayOf(
@@ -472,26 +489,39 @@ class LokaraFilamentViewportPlugin(
                         GLES30.glUseProgram(program)
                         GLES30.glUniform3f(uSunColorLoc, 1.0f, 0.98f, 0.92f)
                         GLES30.glUniform3f(uAmbientLoc, 0.28f, 0.34f, 0.42f)
+                        GLES30.glUniform3f(uFogColorLoc, 0.16f, 0.28f, 0.44f)
                     }
                     "dusk" -> {
                         GLES30.glClearColor(0.08f, 0.06f, 0.16f, 1.0f)
                         GLES30.glUseProgram(program)
                         GLES30.glUniform3f(uSunColorLoc, 0.92f, 0.46f, 0.52f)
                         GLES30.glUniform3f(uAmbientLoc, 0.16f, 0.14f, 0.28f)
+                        GLES30.glUniform3f(uFogColorLoc, 0.08f, 0.06f, 0.16f)
                     }
                     "alpine_mist" -> {
                         GLES30.glClearColor(0.18f, 0.24f, 0.29f, 1.0f)
                         GLES30.glUseProgram(program)
                         GLES30.glUniform3f(uSunColorLoc, 0.86f, 0.92f, 0.96f)
                         GLES30.glUniform3f(uAmbientLoc, 0.34f, 0.38f, 0.42f)
+                        GLES30.glUniform3f(uFogColorLoc, 0.18f, 0.24f, 0.29f)
                     }
                     else -> { // golden_hour
                         GLES30.glClearColor(0.07f, 0.09f, 0.16f, 1.0f)
                         GLES30.glUseProgram(program)
                         GLES30.glUniform3f(uSunColorLoc, 1.0f, 0.84f, 0.58f)
                         GLES30.glUniform3f(uAmbientLoc, 0.18f, 0.22f, 0.30f)
+                        GLES30.glUniform3f(uFogColorLoc, 0.07f, 0.09f, 0.16f)
                     }
                 }
+                GLES30.glUniform1f(uFogEnabledLoc, if (fogEnabled) 1f else 0f)
+                GLES30.glUniform1f(uFogDensityLoc, fogDensity)
+                GLES30.glUniform1f(uShadowsEnabledLoc, if (shadowsEnabled) 1f else 0f)
+                val tmMode = when (toneMappingMode) {
+                    "reinhard" -> 1f
+                    "linear" -> 2f
+                    else -> 0f // aces_filmic
+                }
+                GLES30.glUniform1f(uToneMapLoc, tmMode)
                 GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
 
                 val aspect = w.toFloat() / h.toFloat()
@@ -685,9 +715,17 @@ class LokaraFilamentViewportPlugin(
                 uniform float uMaterialMode;
                 uniform float uUnlit;
                 uniform float uNormalDebug;
+                uniform vec3 uFogColor;
+                uniform float uFogEnabled;
+                uniform float uFogDensity;
+                uniform float uToneMap;
+                uniform float uShadowsEnabled;
                 varying vec3 vColor;
                 varying vec3 vNormal;
                 varying vec3 vWorldPos;
+                vec3 acesFilm(vec3 x) {
+                    return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+                }
                 void main() {
                     if (uNormalDebug > 0.5) {
                         vec3 nn = normalize(vNormal) * 0.5 + 0.5;
@@ -706,10 +744,17 @@ class LokaraFilamentViewportPlugin(
                     } else if (uMaterialMode >= 1.5) {
                         albedo = mix(vColor, vec3(0.84, 0.88, 0.94), 0.55); // metallic sheen
                     }
-                    // Directional key sun light
+                    // Directional key sun light + hemispheric environment bounce
                     vec3 L = normalize(uSunDir);
                     float ndl = max(dot(N, L), 0.0);
-                    vec3 lit = albedo * (uAmbient + uSunColor * ndl * 0.95);
+                    float hemi = N.y * 0.5 + 0.5;
+                    vec3 envBounce = mix(uAmbient * 0.65, uAmbient * 1.35, hemi);
+                    float shadowFactor = 1.0;
+                    if (uShadowsEnabled > 0.5) {
+                        float valleyAo = clamp(0.62 + vWorldPos.y * 0.055, 0.62, 1.0);
+                        shadowFactor = mix(0.72, 1.0, ndl) * valleyAo;
+                    }
+                    vec3 lit = albedo * (envBounce + uSunColor * ndl * 1.15 * shadowFactor);
                     if (uMaterialMode >= 1.5) {
                         vec3 H = normalize(L + V);
                         float spec = pow(max(dot(N, H), 0.0), 32.0);
@@ -733,6 +778,18 @@ class LokaraFilamentViewportPlugin(
                         float cone = smoothstep(0.82, 0.94, cosAng);
                         float sNdl = max(dot(N, -toFrag), 0.0);
                         lit += albedo * vec3(0.65, 0.92, 1.0) * sNdl * cone * 1.8;
+                    }
+                    // Distance exponential fog baseline (WEAT-001)
+                    if (uFogEnabled > 0.5) {
+                        float camDist = length(uCamPos - vWorldPos);
+                        float fogAmt = 1.0 - exp(-pow(camDist * uFogDensity * 0.08, 1.6));
+                        lit = mix(lit, uFogColor, clamp(fogAmt, 0.0, 0.85));
+                    }
+                    // Display tone mapping (ACES Filmic / Reinhard / Linear)
+                    if (uToneMap < 0.5) {
+                        lit = acesFilm(lit * 1.12);
+                    } else if (uToneMap < 1.5) {
+                        lit = lit / (lit + vec3(1.0));
                     }
                     gl_FragColor = vec4(clamp(lit, 0.0, 1.0), 1.0);
                 }

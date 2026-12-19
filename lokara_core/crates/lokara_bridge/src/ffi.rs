@@ -1398,6 +1398,21 @@ pub extern "C" fn lokara_get_viewport_controls_spec() -> *mut c_char {
     }
 }
 
+/// Phase 6.4 returns the visual quality contract (PBR, shadows, ACES/Reinhard tone mapping, AA, fog, presets).
+#[no_mangle]
+pub extern "C" fn lokara_get_visual_quality_spec() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        Ok::<_, String>(crate::BridgeResponse::success(
+            lokara_renderer::VisualQualitySpec::v1(),
+        ))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_get_visual_quality_spec"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety

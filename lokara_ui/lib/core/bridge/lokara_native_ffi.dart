@@ -323,6 +323,10 @@ class LokaraNativeBridge {
           .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
             'lokara_get_viewport_controls_spec',
           );
+      _getVisualQuality = _lib!
+          .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+            'lokara_get_visual_quality_spec',
+          );
       _diag = _lib!.lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
         'lokara_run_diagnostics',
       );
@@ -443,6 +447,7 @@ class LokaraNativeBridge {
   _LokaraNoArgDart? _getRendererSelection;
   _LokaraNoArgDart? _getRendererIntegration;
   _LokaraNoArgDart? _getViewportControls;
+  _LokaraNoArgDart? _getVisualQuality;
   _LokaraOneStrDart? _diag;
   _LokaraOneStrDart? _saveUiState;
   _LokaraNoArgDart? _loadUiState;
@@ -862,6 +867,12 @@ class LokaraNativeBridge {
 
   String? tryGetViewportControlsSpec() {
     final fn = _getViewportControls;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryGetVisualQualitySpec() {
+    final fn = _getVisualQuality;
     if (fn == null) return null;
     return _consumeUtf8(fn());
   }

@@ -3884,3 +3884,59 @@ class LokaraViewportControlsSpec {
         loadedFromRustFfi: false,
       );
 }
+
+@immutable
+class LokaraVisualQualitySpec {
+  const LokaraVisualQualitySpec({
+    required this.specVersion,
+    required this.pbrBaseline,
+    required this.shadowBaseline,
+    required this.toneMappingModes,
+    required this.antiAliasingStrategies,
+    required this.environmentLighting,
+    required this.fogBaseline,
+    required this.qualityPresets,
+    required this.loadedFromRustFfi,
+  });
+
+  final String specVersion;
+  final String pbrBaseline;
+  final String shadowBaseline;
+  final List<String> toneMappingModes;
+  final List<String> antiAliasingStrategies;
+  final String environmentLighting;
+  final String fogBaseline;
+  final List<String> qualityPresets;
+  final bool loadedFromRustFfi;
+
+  factory LokaraVisualQualitySpec.fromRustJson(Map<String, dynamic> json) {
+    List<String> list(Object? raw) =>
+        ((raw as List<dynamic>?) ?? const []).map((e) => e.toString()).toList();
+    return LokaraVisualQualitySpec(
+      specVersion: (json['spec_version'] as String?) ?? '6.4.0',
+      pbrBaseline: (json['pbr_baseline'] as String?) ?? '',
+      shadowBaseline: (json['shadow_baseline'] as String?) ?? '',
+      toneMappingModes: list(json['tone_mapping_modes']),
+      antiAliasingStrategies: list(json['anti_aliasing_strategies']),
+      environmentLighting: (json['environment_lighting'] as String?) ?? '',
+      fogBaseline: (json['fog_baseline'] as String?) ?? '',
+      qualityPresets: list(json['quality_presets']),
+      loadedFromRustFfi: true,
+    );
+  }
+
+  static const LokaraVisualQualitySpec fallbackV1 = LokaraVisualQualitySpec(
+    specVersion: '6.4.0',
+    pbrBaseline: 'Metallic-roughness + Blinn-Phong mobile specular baseline with smooth vertex normals.',
+    shadowBaseline: 'Soft height & slope ambient-occlusion shadow attenuation grounding valleys.',
+    toneMappingModes: <String>['aces_filmic', 'reinhard', 'linear'],
+    antiAliasingStrategies: <String>['none', 'fxaa', 'msaa_4x'],
+    environmentLighting: 'Hemispheric sky-zenith + ground-bounce ambient lighting matched to active mood.',
+    fogBaseline: 'Exponential distance haze blended into mood sky color (density clamped 0.05–0.55 per WEAT-001).',
+    qualityPresets: <String>[
+      'preview (fast interactive editing)',
+      'final (ACES Filmic + shadows + AA + full fog)',
+    ],
+    loadedFromRustFfi: false,
+  );
+}

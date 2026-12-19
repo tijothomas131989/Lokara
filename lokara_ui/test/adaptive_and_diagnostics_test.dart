@@ -2342,4 +2342,66 @@ void main() {
       expect(find.textContaining('View: normals'), findsOneWidget);
     },
   );
+
+  test('Phase 6.4 VisualQualitySpec parses Rust FFI payload accurately', () {
+    final spec = LokaraVisualQualitySpec.fromRustJson({
+      'spec_version': '6.4.0',
+      'pbr_baseline': 'Blinn-Phong + metallic',
+      'shadow_baseline': 'Valley AO baseline',
+      'tone_mapping_modes': <String>['aces_filmic', 'reinhard', 'linear'],
+      'anti_aliasing_strategies': <String>['none', 'fxaa', 'msaa_4x'],
+      'environment_lighting': 'Hemispheric bounce',
+      'fog_baseline': 'Exponential distance haze',
+      'quality_presets': <String>['preview', 'final'],
+    });
+    expect(spec.loadedFromRustFfi, isTrue);
+    expect(spec.toneMappingModes, contains('aces_filmic'));
+    expect(spec.antiAliasingStrategies, contains('msaa_4x'));
+
+    final ctrl = LokaraStudioController();
+    addTearDown(ctrl.dispose);
+    expect(ctrl.visualQualitySpec.qualityPresets.length, 2);
+    expect(ctrl.visualQualitySpec.loadedFromRustFfi, isFalse);
+  });
+
+  testWidgets(
+    'Phase 6.4 WorldEditor switches Preview/Final quality, tone mapping & fog live',
+    (tester) async {
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      final themeCtrl = LokaraThemeController();
+      addTearDown(themeCtrl.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LokaraThemeFactory.buildThemeData(
+            family: themeCtrl.family,
+            mode: themeCtrl.mode,
+          ),
+          home: Scaffold(body: WorldEditorScreen(controller: ctrl)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final listScroll = find.byType(Scrollable).first;
+      final previewChip = find.text('Preview Quality');
+      await tester.scrollUntilVisible(previewChip, 180, scrollable: listScroll);
+      await tester.ensureVisible(previewChip);
+      await tester.tap(previewChip);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('0.14'), findsOneWidget);
+
+      final finalChip = find.text('Final Quality');
+      await tester.ensureVisible(finalChip);
+      await tester.tap(finalChip);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('0.22'), findsOneWidget);
+
+      final fogChip = find.text('Distance Fog');
+      await tester.ensureVisible(fogChip);
+      await tester.tap(fogChip);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('Fog Density'), findsNothing);
+    },
+  );
 }

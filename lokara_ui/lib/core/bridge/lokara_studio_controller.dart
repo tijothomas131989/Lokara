@@ -570,6 +570,23 @@ class LokaraStudioController extends ChangeNotifier {
     return LokaraViewportControlsSpec.fallbackV1;
   }
 
+  /// Phase 6.4 returns the visual quality contract (PBR, shadows, ACES/Reinhard tone mapping, AA, fog, presets).
+  LokaraVisualQualitySpec get visualQualitySpec {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryGetVisualQualitySpec(),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        return LokaraVisualQualitySpec.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+      }
+    }
+    return LokaraVisualQualitySpec.fallbackV1;
+  }
+
   LokaraBuildInfo get buildInfo => _buildInfo;
   LokaraLogicMasterSpec get masterLogicSpec => _masterLogicSpec;
   LokaraLogicStorageStatus get logicStorageStatus => _logicStorageStatus;

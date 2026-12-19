@@ -243,6 +243,24 @@ class LokaraPlatformChannels {
     }
   }
 
+  static Future<void> setVisualQuality({
+    required String toneMapping,
+    required bool fogEnabled,
+    required double fogDensity,
+    required bool shadowsEnabled,
+  }) async {
+    try {
+      await _viewportChannel.invokeMethod<void>('setVisualQuality', {
+        'toneMapping': toneMapping,
+        'fogEnabled': fogEnabled,
+        'fogDensity': fogDensity,
+        'shadowsEnabled': shadowsEnabled,
+      });
+    } on MissingPluginException {
+      // Safe no-op
+    }
+  }
+
   static Future<void> updateOrbit({
     required double yawRad,
     required double pitchRad,

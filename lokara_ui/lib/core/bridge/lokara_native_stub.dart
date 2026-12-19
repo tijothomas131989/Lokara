@@ -63,6 +63,7 @@ class LokaraNativeBridge {
   String? tryGetRendererSelectionReport() => null;
   String? tryGetRendererIntegrationSpec() => null;
   String? tryGetViewportControlsSpec() => null;
+  String? tryGetVisualQualitySpec() => null;
   String? tryRunDiagnostics(String auditedAtUtc) => null;
   String? trySaveUiState(String stateJson) => null;
   String? tryLoadUiState() => null;

@@ -195,6 +195,11 @@ class LokaraSoftware3dPainter extends CustomPainter {
     this.spotLightEnabled = false,
     this.environmentMood = 'golden_hour',
     this.materialPreset = 'terrain_pbr',
+    this.qualityPreset = 'final',
+    this.toneMappingMode = 'aces_filmic',
+    this.fogEnabled = true,
+    this.fogDensity = 0.20,
+    this.shadowsEnabled = true,
     this.onFrameStats,
   });
 
@@ -221,6 +226,11 @@ class LokaraSoftware3dPainter extends CustomPainter {
   final bool spotLightEnabled;
   final String environmentMood;
   final String materialPreset;
+  final String qualityPreset;
+  final String toneMappingMode;
+  final bool fogEnabled;
+  final double fogDensity;
+  final bool shadowsEnabled;
   final void Function(double frameMs)? onFrameStats;
 
   @override
@@ -524,6 +534,42 @@ class LokaraSoftware3dPainter extends CustomPainter {
         if (specBoost > 0.01) {
           litColor = Color.lerp(litColor, sunTint, specBoost.clamp(0.0, 0.65))!;
         }
+        // Soft valley shadow attenuation baseline (6.4.2)
+        if (shadowsEnabled) {
+          final valleyAo = (0.64 + midY * 0.055).clamp(0.64, 1.0);
+          litColor = Color.lerp(bottomSky, litColor, valleyAo)!;
+        }
+        // Distance exponential fog baseline (6.4.6 / WEAT-001)
+        final avgDepth = (d0[0] + d1[0] + d2[0]) / 3.0;
+        if (fogEnabled) {
+          final fogArg = avgDepth * fogDensity * 0.09;
+          final fogAmt = (1.0 - math.exp(-math.pow(fogArg, 1.55))).clamp(
+            0.0,
+            0.82,
+          );
+          litColor = Color.lerp(litColor, bottomSky, fogAmt)!;
+        }
+        // Display tone-mapping curve (6.4.3)
+        double mapChannel(double v) {
+          if (toneMappingMode == 'aces_filmic') {
+            final x = v * 1.15;
+            return ((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14))
+                .clamp(0.0, 1.0);
+          } else if (toneMappingMode == 'reinhard') {
+            final x = v * 1.10;
+            return (x / (x + 1.0)).clamp(0.0, 1.0);
+          }
+          return v.clamp(0.0, 1.0);
+        }
+
+        if (toneMappingMode != 'linear') {
+          litColor = Color.fromARGB(
+            255,
+            (mapChannel(litColor.r) * 255).round(),
+            (mapChannel(litColor.g) * 255).round(),
+            (mapChannel(litColor.b) * 255).round(),
+          );
+        }
       }
 
       projected.add(
@@ -539,9 +585,13 @@ class LokaraSoftware3dPainter extends CustomPainter {
 
     projected.sort((a, b) => b.depth.compareTo(a.depth));
 
-    final fillPaint = Paint()..style = PaintingStyle.fill;
+    final isFinal = qualityPreset == 'final';
+    final fillPaint = Paint()
+      ..style = PaintingStyle.fill
+      ..isAntiAlias = isFinal;
     final wirePaint = Paint()
       ..style = PaintingStyle.stroke
+      ..isAntiAlias = isFinal
       ..strokeWidth = wireframe ? 1.0 : 0.45;
 
     final path = Path();
@@ -654,6 +704,11 @@ class LokaraSoftware3dPainter extends CustomPainter {
         oldDelegate.spotLightEnabled != spotLightEnabled ||
         oldDelegate.environmentMood != environmentMood ||
         oldDelegate.materialPreset != materialPreset ||
+        oldDelegate.qualityPreset != qualityPreset ||
+        oldDelegate.toneMappingMode != toneMappingMode ||
+        oldDelegate.fogEnabled != fogEnabled ||
+        oldDelegate.fogDensity != fogDensity ||
+        oldDelegate.shadowsEnabled != shadowsEnabled ||
         oldDelegate.tokens != tokens;
   }
 }
