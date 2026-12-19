@@ -2047,7 +2047,6 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                     setState(() {
                       _streamMode = true;
                       _memoryPressure = slug;
-                      _streamMode = false;
                       _archMode = false;
                       _vegetationMode = false;
                       _animateWind = false;
