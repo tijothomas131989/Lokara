@@ -22,6 +22,7 @@ class StudioProductionScreen extends StatefulWidget {
     this.onOpenAiDirector,
     this.onOpenCharacterStudio,
     this.onOpenCameraStudio,
+    this.onOpenTimelineEditor,
   });
 
   final LokaraStudioController controller;
@@ -32,6 +33,7 @@ class StudioProductionScreen extends StatefulWidget {
   final VoidCallback? onOpenAiDirector;
   final VoidCallback? onOpenCharacterStudio;
   final VoidCallback? onOpenCameraStudio;
+  final VoidCallback? onOpenTimelineEditor;
 
   @override
   State<StudioProductionScreen> createState() => _StudioProductionScreenState();
@@ -555,7 +557,9 @@ class _StudioProductionScreenState extends State<StudioProductionScreen> {
                           child: _StudioToolCard(
                             title: 'Timeline Editor',
                             desc: 'Tracks, audio, transitions',
-                            onTap: () => _openTimelineSheet(context),
+                            onTap:
+                                widget.onOpenTimelineEditor ??
+                                () => _openTimelineSheet(context),
                             media: const _MiniTimelineGraphic(),
                           ),
                         ),

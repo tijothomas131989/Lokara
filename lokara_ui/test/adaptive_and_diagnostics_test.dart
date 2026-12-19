@@ -18,6 +18,7 @@ import 'package:lokara_ui/features/studio_hub/ai_director_screen.dart';
 import 'package:lokara_ui/features/studio_hub/camera_studio_screen.dart';
 import 'package:lokara_ui/features/studio_hub/character_studio_screen.dart';
 import 'package:lokara_ui/features/studio_hub/studio_hub_screens.dart';
+import 'package:lokara_ui/features/studio_hub/timeline_editor_screen.dart';
 import 'package:lokara_ui/features/world_editor/software_viewport_painter.dart';
 import 'package:lokara_ui/features/world_editor/world_editor_screen.dart';
 import 'package:lokara_ui/features/world_logic/world_logic_screen.dart';
@@ -3944,6 +3945,97 @@ void main() {
       await tester.tap(closeUpBtn);
       await tester.pump();
       expect(find.text('85 mm'), findsWidgets);
+    },
+  );
+
+  testWidgets(
+    'Concept TimelineEditor page renders TimelineEditor.dc.html sections, playback/keyframe controls, and all 20 themes',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final ctrl = LokaraStudioController();
+      final themeCtrl = LokaraThemeController();
+      addTearDown(ctrl.dispose);
+      addTearDown(themeCtrl.dispose);
+
+      var backCalls = 0;
+
+      for (final family in LokaraThemeFamily.values) {
+        for (final mode in LokaraThemeMode.values) {
+          themeCtrl.setFamily(family);
+          themeCtrl.setMode(mode);
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: LokaraThemeFactory.buildThemeData(
+                family: themeCtrl.family,
+                mode: themeCtrl.mode,
+              ),
+              home: Scaffold(
+                body: ListenableBuilder(
+                  listenable: Listenable.merge([ctrl, themeCtrl]),
+                  builder: (context, _) => TimelineEditorScreen(
+                    controller: ctrl,
+                    onBack: () => backCalls++,
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(find.text('Timeline Editor'), findsOneWidget);
+        }
+      }
+
+      // Header Back works at top of list
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pump();
+      expect(backCalls, 1);
+
+      for (final label in const [
+        'Arrange shots, motion and sound',
+        '30 fps',
+        'Play',
+        'Scene Timeline',
+        'Duration 0:18',
+        '4 shots',
+        '7 tracks',
+        'Split',
+        'Copy',
+        'Transition',
+        'Delete',
+        'Selected Clip',
+        'Shot 2 · Ark Arrives',
+        'Easing',
+        'Linear',
+        'Ease In-Out',
+        'Bounce',
+        'Keyframes',
+        '+ Key',
+        'Transitions',
+        'Cut',
+        'Fade',
+        'Dissolve',
+        'Wipe',
+        'Audio Tracks',
+        'Music · Epic Rain Theme',
+        'Effects',
+        'Add Music',
+        'Add Sound',
+        'Preview Scene',
+        'Send to Render',
+      ]) {
+        expect(find.text(label), findsWidgets);
+      }
+
+      // Toggle Play -> Pause
+      final playBtn = find.text('Play');
+      await tester.ensureVisible(playBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(playBtn);
+      await tester.pump();
+      expect(find.text('Pause'), findsOneWidget);
     },
   );
 }
