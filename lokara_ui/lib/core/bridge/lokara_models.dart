@@ -3825,3 +3825,62 @@ class LokaraRendererIntegrationSpec {
         loadedFromRustFfi: false,
       );
 }
+
+@immutable
+class LokaraViewportControlsSpec {
+  const LokaraViewportControlsSpec({
+    required this.specVersion,
+    required this.cameraModes,
+    required this.gizmoModes,
+    required this.debugViews,
+    required this.overlays,
+    required this.defaultTargetsCount,
+    required this.loadedFromRustFfi,
+  });
+
+  final String specVersion;
+  final List<String> cameraModes;
+  final List<String> gizmoModes;
+  final List<String> debugViews;
+  final List<String> overlays;
+  final int defaultTargetsCount;
+  final bool loadedFromRustFfi;
+
+  factory LokaraViewportControlsSpec.fromRustJson(Map<String, dynamic> json) {
+    List<String> list(Object? raw) =>
+        ((raw as List<dynamic>?) ?? const []).map((e) => e.toString()).toList();
+    return LokaraViewportControlsSpec(
+      specVersion: (json['spec_version'] as String?) ?? '6.3.0',
+      cameraModes: list(json['camera_modes']),
+      gizmoModes: list(json['gizmo_modes']),
+      debugViews: list(json['debug_views']),
+      overlays: list(json['overlays']),
+      defaultTargetsCount:
+          (json['default_targets_count'] as num?)?.toInt() ?? 5,
+      loadedFromRustFfi: true,
+    );
+  }
+
+  static const LokaraViewportControlsSpec fallbackV1 =
+      LokaraViewportControlsSpec(
+        specVersion: '6.3.0',
+        cameraModes: <String>[
+          'orbit',
+          'pan',
+          'free_fly',
+          'focus_selected',
+          'reset_view',
+        ],
+        gizmoModes: <String>['move', 'rotate', 'scale'],
+        debugViews: <String>['shaded', 'wireframe', 'normals'],
+        overlays: <String>[
+          'world_grid',
+          'xyz_axes',
+          'transform_gizmo',
+          'generation_progress',
+          'developer_perf_hud',
+        ],
+        defaultTargetsCount: 5,
+        loadedFromRustFfi: false,
+      );
+}

@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -12,6 +13,26 @@ import '../../core/design_system/widgets/center_aligned_sections.dart';
 import '../../core/design_system/widgets/lokara_cards.dart';
 import 'software_viewport_painter.dart';
 
+class _SceneNodeAnchor {
+  const _SceneNodeAnchor(
+    this.id,
+    this.label,
+    this.icon,
+    this.x,
+    this.y,
+    this.z,
+    this.focusDistance,
+  );
+
+  final String id;
+  final String label;
+  final IconData icon;
+  final double x;
+  final double y;
+  final double z;
+  final double focusDistance;
+}
+
 class WorldEditorScreen extends StatefulWidget {
   const WorldEditorScreen({super.key, required this.controller});
 
@@ -22,14 +43,72 @@ class WorldEditorScreen extends StatefulWidget {
 }
 
 class _WorldEditorScreenState extends State<WorldEditorScreen> {
-  String _cameraMode = 'Orbit';
+  static const List<_SceneNodeAnchor> _sceneNodes = [
+    _SceneNodeAnchor(
+      'terrain_main',
+      'Mountain Valley Terrain',
+      Icons.terrain_rounded,
+      0.0,
+      2.5,
+      0.0,
+      38.0,
+    ),
+    _SceneNodeAnchor(
+      'waterfall_main',
+      'Valley Waterfall & River',
+      Icons.water_rounded,
+      0.0,
+      4.2,
+      0.0,
+      20.0,
+    ),
+    _SceneNodeAnchor(
+      'traveller_01',
+      'Traveller (Marker Cube)',
+      Icons.directions_walk_rounded,
+      0.0,
+      3.0,
+      0.0,
+      14.0,
+    ),
+    _SceneNodeAnchor(
+      'tree_cluster',
+      'Pine Forest (East Ridge)',
+      Icons.park_rounded,
+      7.5,
+      3.6,
+      -4.5,
+      18.0,
+    ),
+    _SceneNodeAnchor(
+      'camera_shot_1',
+      'Shot 1: Establishing Orbit',
+      Icons.videocam_rounded,
+      -6.0,
+      4.5,
+      6.0,
+      28.0,
+    ),
+  ];
+
+  // Phase 6.3 Camera, Gizmo & Debug View state
+  String _cameraMode = 'Orbit'; // Orbit, Pan, Free-Fly
   String _selectedNodeId = 'waterfall_main';
+  String _debugView = 'shaded'; // shaded, wireframe, normals
+  String _gizmoMode = 'move'; // move, rotate, scale
   bool _showGrid = true;
-  bool _wireframe = false;
+  bool _showAxes = true;
+  bool _showGizmo = true;
+  bool _showDevHud = false;
+  bool _isGenerating = false;
+
   double _yawRad = 0.6;
   double _pitchRad = 0.45;
   double _distanceM = 36.0;
   double _scaleStartDistance = 36.0;
+  double _targetX = 0.0;
+  double _targetY = 2.5;
+  double _targetZ = 0.0;
 
   // Phase 6.2 Lighting, Environment, Material & Surface Lifecycle state
   double _sunElevationDeg = 32.0;
@@ -49,6 +128,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
   LokaraPreviewMesh? _previewMesh;
   int _meshVertices = 0;
   int _meshTriangles = 0;
+  int _meshBytes = 0;
   double _nativeFps = 0.0;
   double _nativeFrameMs = 0.0;
   final ValueNotifier<double> _swFrameMs = ValueNotifier<double>(0.0);
@@ -57,14 +137,23 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
 
   int get _effectiveSeed => widget.controller.activeProject.seed + _seedOffset;
 
+  _SceneNodeAnchor get _selectedNode => _sceneNodes.firstWhere(
+    (n) => n.id == _selectedNodeId,
+    orElse: () => _sceneNodes.first,
+  );
+
   @override
   void initState() {
     super.initState();
-    // Seed immediately so frame 1 paints a real 3D mesh on phones, laptops & web.
     final initialSeed = _effectiveSeed;
     _previewMesh = LokaraPreviewMesh.generateFallbackValley(initialSeed);
     _meshVertices = _previewMesh!.vertexCount;
     _meshTriangles = _previewMesh!.triangleCount;
+    _meshBytes =
+        (_previewMesh!.positions.length +
+            _previewMesh!.colors.length +
+            _previewMesh!.indices.length) *
+        4;
     _gpuBadge =
         '3D Preview Rasterizer • $_meshVertices verts / $_meshTriangles tris';
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -125,6 +214,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       setState(() {
         _nativeFps = gpu.fps;
         _nativeFrameMs = gpu.frameTimeMs;
+        if (gpu.meshBytes > 0) _meshBytes = gpu.meshBytes;
         final fpsStr = _nativeFps > 0
             ? ' • ${_nativeFps.toStringAsFixed(0)} fps (${_nativeFrameMs.toStringAsFixed(1)} ms)'
             : '';
@@ -135,9 +225,12 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
   }
 
   Future<void> _syncMeshForSeed(int seed, {bool forceUpload = false}) async {
-    // Dirty-version guard: avoid redundant CPU-to-GPU buffer copies when seed is unchanged
     if (!forceUpload && _uploadedSeed == seed && _previewMesh != null) {
       return;
+    }
+    if (forceUpload && mounted) {
+      setState(() => _isGenerating = true);
+      await Future<void>.delayed(const Duration(milliseconds: 120));
     }
     final probe = widget.controller.fetchProbeMesh(seed);
     final mesh = probe != null
@@ -152,6 +245,8 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
     _previewMesh = mesh;
     _meshVertices = mesh.vertexCount;
     _meshTriangles = mesh.triangleCount;
+    _meshBytes =
+        (mesh.positions.length + mesh.colors.length + mesh.indices.length) * 4;
 
     if (_textureId != null) {
       await LokaraPlatformChannels.uploadSceneMesh(
@@ -159,11 +254,12 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
         colors: mesh.colors,
         indices: mesh.indices,
       );
-      await _pushCameraAndStateToNative();
+      await _pushAllStateToNative();
     }
 
     if (mounted) {
       setState(() {
+        _isGenerating = false;
         _gpuBadge = _textureId != null
             ? 'GLES3 SurfaceTexture • $_meshVertices verts / $_meshTriangles tris'
             : '3D Preview Rasterizer • $_meshVertices verts / $_meshTriangles tris';
@@ -171,15 +267,26 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
     }
   }
 
-  Future<void> _pushCameraAndStateToNative() async {
+  Future<void> _pushAllStateToNative() async {
     if (_textureId == null) return;
     await LokaraPlatformChannels.updateOrbit(
       yawRad: _yawRad,
       pitchRad: _pitchRad,
       distanceMeters: _distanceM,
+      targetX: _targetX,
+      targetY: _targetY,
+      targetZ: _targetZ,
     );
     await LokaraPlatformChannels.setShowGrid(_showGrid);
-    await LokaraPlatformChannels.setWireframe(_wireframe);
+    await LokaraPlatformChannels.setShowAxes(_showAxes);
+    await LokaraPlatformChannels.setDebugView(_debugView);
+    final node = _selectedNode;
+    await LokaraPlatformChannels.setGizmoState(
+      showGizmo: _showGizmo,
+      x: node.x,
+      y: node.y,
+      z: node.z,
+    );
     await LokaraPlatformChannels.setSceneLighting(
       sunElevationDeg: _sunElevationDeg,
       sunAzimuthDeg: _sunAzimuthDeg,
@@ -202,17 +309,89 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
     );
   }
 
-  void _updateCamera({double? yaw, double? pitch, double? distance}) {
+  void _pushGizmoToNative() {
+    if (_textureId == null) return;
+    final node = _selectedNode;
+    LokaraPlatformChannels.setGizmoState(
+      showGizmo: _showGizmo,
+      x: node.x,
+      y: node.y,
+      z: node.z,
+    );
+  }
+
+  void _updateCamera({
+    double? yaw,
+    double? pitch,
+    double? distance,
+    double? tx,
+    double? ty,
+    double? tz,
+  }) {
     setState(() {
       if (yaw != null) _yawRad = yaw;
       if (pitch != null) _pitchRad = pitch.clamp(0.08, 1.42);
       if (distance != null) _distanceM = distance.clamp(10.0, 90.0);
+      if (tx != null) _targetX = tx.clamp(-24.0, 24.0);
+      if (ty != null) _targetY = ty.clamp(0.0, 18.0);
+      if (tz != null) _targetZ = tz.clamp(-24.0, 24.0);
     });
     if (_textureId != null) {
       LokaraPlatformChannels.updateOrbit(
         yawRad: _yawRad,
         pitchRad: _pitchRad,
         distanceMeters: _distanceM,
+        targetX: _targetX,
+        targetY: _targetY,
+        targetZ: _targetZ,
+      );
+    }
+  }
+
+  void _focusSelectedObject() {
+    final node = _selectedNode;
+    _updateCamera(
+      tx: node.x,
+      ty: node.y,
+      tz: node.z,
+      distance: node.focusDistance,
+    );
+  }
+
+  void _resetView() {
+    _updateCamera(
+      yaw: 0.6,
+      pitch: 0.45,
+      distance: 36.0,
+      tx: 0.0,
+      ty: 2.5,
+      tz: 0.0,
+    );
+  }
+
+  void _handleGestureDrag(Offset delta) {
+    if (_cameraMode == 'Pan') {
+      final scale = _distanceM * 0.0022;
+      final rightX = math.cos(_yawRad);
+      final rightZ = -math.sin(_yawRad);
+      _updateCamera(
+        tx: _targetX - delta.dx * rightX * scale,
+        tz: _targetZ - delta.dx * rightZ * scale,
+        ty: _targetY + delta.dy * scale,
+      );
+    } else if (_cameraMode == 'Free-Fly') {
+      final step = 0.08;
+      final fwdX = -math.sin(_yawRad);
+      final fwdZ = -math.cos(_yawRad);
+      _updateCamera(
+        yaw: _yawRad + delta.dx * 0.008,
+        tx: _targetX - delta.dy * fwdX * step,
+        tz: _targetZ - delta.dy * fwdZ * step,
+      );
+    } else {
+      _updateCamera(
+        yaw: _yawRad + delta.dx * 0.012,
+        pitch: _pitchRad + delta.dy * 0.012,
       );
     }
   }
@@ -241,7 +420,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       );
       if (mounted && newTexId != null) {
         setState(() => _textureId = newTexId);
-        await _pushCameraAndStateToNative();
+        await _pushAllStateToNative();
       }
     }
   }
@@ -249,6 +428,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
   void _openRendererComparisonSheet(BuildContext context) {
     final report = widget.controller.rendererSelectionReport;
     final integ = widget.controller.rendererIntegrationSpec;
+    final ctrlSpec = widget.controller.viewportControlsSpec;
     final c = LokaraColors.of(context);
     showModalBottomSheet<void>(
       context: context,
@@ -288,12 +468,15 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
             LokaraCard(
               type: LokaraCardType.blueprint,
               child: Text(
-                'Phase 6.2 Integration Contract (v${integ.specVersion}):\n'
+                'Phase 6.2 Integration (v${integ.specVersion}):\n'
                 'Lights: ${integ.lightTypes.join(" • ")}\n'
                 'Moods: ${integ.environmentMoods.join(", ")}\n'
-                'Materials: ${integ.materialPresets.join(", ")}\n'
-                'Lifecycle: ${integ.lifecycleEvents.join(", ")}\n\n'
-                '${integ.cpuCopyPolicy}',
+                'Materials: ${integ.materialPresets.join(", ")}\n\n'
+                'Phase 6.3 Viewport Controls (v${ctrlSpec.specVersion}):\n'
+                'Cameras: ${ctrlSpec.cameraModes.join(", ")}\n'
+                'Gizmos: ${ctrlSpec.gizmoModes.join(", ")}\n'
+                'Debug Views: ${ctrlSpec.debugViews.join(", ")}\n'
+                'Overlays: ${ctrlSpec.overlays.join(", ")}',
                 style: Theme.of(sheetCtx).textTheme.bodySmall
                     ?.copyWith(color: c.textSecondary, height: 1.4),
               ),
@@ -341,6 +524,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
     final metrics = LokaraAdaptiveMetrics.fromContext(context);
     final project = widget.controller.activeProject;
     final activeMesh = _previewMesh;
+    final selectedNode = _selectedNode;
     final dpr = MediaQuery.devicePixelRatioOf(context);
 
     if (_uploadedSeed != null && _uploadedSeed != _effectiveSeed) {
@@ -353,7 +537,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       type: LokaraCardType.highlight,
       padding: EdgeInsets.zero,
       child: SizedBox(
-        height: metrics.isMultiPane ? 500 : 370,
+        height: metrics.isMultiPane ? 500 : 390,
         child: LayoutBuilder(
           builder: (ctx, constraints) {
             final pxW = (constraints.maxWidth * dpr).round().clamp(64, 4096);
@@ -386,8 +570,18 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                                       yawRad: _yawRad,
                                       pitchRad: _pitchRad,
                                       distanceM: _distanceM,
+                                      targetX: _targetX,
+                                      targetY: _targetY,
+                                      targetZ: _targetZ,
                                       showGrid: _showGrid,
-                                      wireframe: _wireframe,
+                                      showAxes: _showAxes,
+                                      showGizmo: _showGizmo,
+                                      gizmoMode: _gizmoMode,
+                                      gizmoX: selectedNode.x,
+                                      gizmoY: selectedNode.y,
+                                      gizmoZ: selectedNode.z,
+                                      wireframe: _debugView == 'wireframe',
+                                      debugView: _debugView,
                                       tokens: c,
                                       sunElevationDeg: _sunElevationDeg,
                                       sunAzimuthDeg: _sunAzimuthDeg,
@@ -416,7 +610,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                                 )),
                   ),
 
-                  // Unified Drag-Orbit, Pinch-Zoom & Mouse-Wheel Zoom surface
+                  // Unified Drag (Orbit/Pan/Free-Fly), Pinch-Zoom & Mouse-Wheel Zoom
                   Positioned.fill(
                     child: Listener(
                       onPointerSignal: (event) {
@@ -432,20 +626,53 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                           _scaleStartDistance = _distanceM;
                         },
                         onScaleUpdate: (details) {
-                          final nextDist = details.pointerCount >= 2
-                              ? _scaleStartDistance /
-                                    details.scale.clamp(0.3, 4.0)
-                              : _distanceM;
-                          _updateCamera(
-                            yaw: _yawRad + details.focalPointDelta.dx * 0.012,
-                            pitch:
-                                _pitchRad + details.focalPointDelta.dy * 0.012,
-                            distance: nextDist,
-                          );
+                          if (details.pointerCount >= 2) {
+                            _updateCamera(
+                              distance:
+                                  _scaleStartDistance /
+                                  details.scale.clamp(0.3, 4.0),
+                            );
+                          } else {
+                            _handleGestureDrag(details.focalPointDelta);
+                          }
                         },
                       ),
                     ),
                   ),
+
+                  // Generation Progress Overlay
+                  if (_isGenerating)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: ColoredBox(
+                          color: c.backgroundEnd.withValues(alpha: 0.35),
+                          child: Center(
+                            child: LokaraCard(
+                              type: LokaraCardType.hudGlass,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2.2,
+                                      color: c.accent,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Text(
+                                    'Generating seed $_effectiveSeed...',
+                                    style: Theme.of(ctx).textTheme.labelLarge
+                                        ?.copyWith(color: c.textPrimary),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
 
                   // Paused overlay badge
                   if (_surfacePaused)
@@ -500,63 +727,86 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                     ),
                   ),
 
+                  // Developer Performance & Memory Overlay (6.3.12)
+                  if (_showDevHud)
+                    Positioned(
+                      top: 46,
+                      left: 10,
+                      child: IgnorePointer(
+                        child: LokaraCard(
+                          type: LokaraCardType.hudGlass,
+                          padding: const EdgeInsets.all(8),
+                          borderRadius: 12,
+                          child: ValueListenableBuilder<double>(
+                            valueListenable: _swFrameMs,
+                            builder: (devCtx, swMs, _) {
+                              final kb = (_meshBytes / 1024.0).toStringAsFixed(
+                                1,
+                              );
+                              final frameText = _textureId != null
+                                  ? '${_nativeFps.toStringAsFixed(0)} fps (${_nativeFrameMs.toStringAsFixed(1)} ms)'
+                                  : '${swMs.toStringAsFixed(1)} ms (SW)';
+                              return Text(
+                                'DEV PERF HUD\n'
+                                'Frame: $frameText\n'
+                                'Mesh: $_meshVertices v / $_meshTriangles t ($kb KB)\n'
+                                'Mode: $_cameraMode • View: $_debugView\n'
+                                'Target: (${_targetX.toStringAsFixed(1)}, ${_targetY.toStringAsFixed(1)}, ${_targetZ.toStringAsFixed(1)})\n'
+                                'Selected: ${selectedNode.id} • Recreates: $_recreationCount',
+                                style: Theme.of(devCtx).textTheme.labelSmall
+                                    ?.copyWith(
+                                      color: c.textPrimary,
+                                      fontFamily: 'monospace',
+                                      height: 1.3,
+                                    ),
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                    ),
+
                   // Type C HUD Glass Overlay Control Bar
                   Positioned(
-                    left: 12,
-                    right: 12,
-                    bottom: 12,
+                    left: 10,
+                    right: 10,
+                    bottom: 10,
                     child: LokaraCard(
                       type: LokaraCardType.hudGlass,
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 8,
+                        horizontal: 8,
+                        vertical: 6,
                       ),
                       borderRadius: 16,
                       child: Wrap(
                         alignment: WrapAlignment.center,
                         spacing: 6,
-                        runSpacing: 6,
+                        runSpacing: 4,
                         children: [
-                          for (final mode in ['Orbit', 'Focus'])
+                          for (final mode in ['Orbit', 'Pan', 'Free-Fly'])
                             ChoiceChip(
                               label: Text(mode),
                               selected: _cameraMode == mode,
                               selectedColor: c.chipSelected,
                               backgroundColor: c.chipBackground,
-                              onSelected: (_) {
-                                _cameraMode = mode;
-                                if (mode == 'Focus') {
-                                  _updateCamera(
-                                    yaw: 0.6,
-                                    pitch: 0.45,
-                                    distance: 26.0,
-                                  );
-                                } else {
-                                  _updateCamera(distance: 36.0);
-                                }
-                              },
+                              onSelected: (_) =>
+                                  setState(() => _cameraMode = mode),
                             ),
-                          FilterChip(
-                            label: const Text('Grid'),
-                            selected: _showGrid,
-                            selectedColor: c.chipSelected,
-                            onSelected: (v) {
-                              setState(() => _showGrid = v);
-                              if (_textureId != null) {
-                                LokaraPlatformChannels.setShowGrid(v);
-                              }
-                            },
+                          ActionChip(
+                            avatar: const Icon(
+                              Icons.center_focus_strong_outlined,
+                              size: 16,
+                            ),
+                            label: const Text('Focus'),
+                            onPressed: _focusSelectedObject,
                           ),
-                          FilterChip(
-                            label: const Text('Wireframe'),
-                            selected: _wireframe,
-                            selectedColor: c.chipSelected,
-                            onSelected: (v) {
-                              setState(() => _wireframe = v);
-                              if (_textureId != null) {
-                                LokaraPlatformChannels.setWireframe(v);
-                              }
-                            },
+                          ActionChip(
+                            avatar: const Icon(
+                              Icons.restart_alt_rounded,
+                              size: 16,
+                            ),
+                            label: const Text('Reset'),
+                            onPressed: _resetView,
                           ),
                           ActionChip(
                             avatar: const Icon(Icons.casino_outlined, size: 16),
@@ -587,6 +837,110 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
             );
           },
         ),
+      ),
+    );
+
+    final viewportOverlaysPane = LokaraCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const LokaraSectionHeader(
+            title: 'Overlays, Gizmo & Debug Views (6.3)',
+            subtitle: 'Toggle grid, XYZ axes, transform gizmo, debug shading & developer performance HUD',
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final (key, label) in [
+                ('shaded', 'Shaded'),
+                ('wireframe', 'Wireframe'),
+                ('normals', 'Normals'),
+              ])
+                ChoiceChip(
+                  label: Text(label),
+                  selected: _debugView == key,
+                  selectedColor: c.chipSelected,
+                  backgroundColor: c.chipBackground,
+                  onSelected: (_) {
+                    setState(() => _debugView = key);
+                    if (_textureId != null) {
+                      LokaraPlatformChannels.setDebugView(key);
+                    }
+                  },
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              FilterChip(
+                label: const Text('Grid'),
+                selected: _showGrid,
+                selectedColor: c.chipSelected,
+                onSelected: (v) {
+                  setState(() => _showGrid = v);
+                  if (_textureId != null) {
+                    LokaraPlatformChannels.setShowGrid(v);
+                  }
+                },
+              ),
+              FilterChip(
+                label: const Text('Axes'),
+                selected: _showAxes,
+                selectedColor: c.chipSelected,
+                onSelected: (v) {
+                  setState(() => _showAxes = v);
+                  if (_textureId != null) {
+                    LokaraPlatformChannels.setShowAxes(v);
+                  }
+                },
+              ),
+              FilterChip(
+                label: const Text('Gizmo'),
+                selected: _showGizmo,
+                selectedColor: c.chipSelected,
+                onSelected: (v) {
+                  setState(() => _showGizmo = v);
+                  _pushGizmoToNative();
+                },
+              ),
+              FilterChip(
+                label: const Text('Dev HUD'),
+                selected: _showDevHud,
+                selectedColor: c.chipSelected,
+                onSelected: (v) => setState(() => _showDevHud = v),
+              ),
+            ],
+          ),
+          if (_showGizmo) ...[
+            const SizedBox(height: 8),
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final (key, label) in [
+                  ('move', 'Move Gizmo'),
+                  ('rotate', 'Rotate Gizmo'),
+                  ('scale', 'Scale Gizmo'),
+                ])
+                  ChoiceChip(
+                    label: Text(label),
+                    selected: _gizmoMode == key,
+                    selectedColor: c.chipSelected,
+                    backgroundColor: c.chipBackground,
+                    onSelected: (_) => setState(() => _gizmoMode = key),
+                  ),
+              ],
+            ),
+          ],
+        ],
       ),
     );
 
@@ -722,29 +1076,16 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       ),
     );
 
-    final hierarchyNodes = [
-      ('terrain_main', 'Mountain Valley Terrain', Icons.terrain_rounded),
-      ('waterfall_main', 'Valley Waterfall & River', Icons.water_rounded),
-      (
-        'traveller_01',
-        'Traveller (Rigged Placeholder)',
-        Icons.directions_walk_rounded,
-      ),
-      ('tree_cluster', 'Pine Forest (Instanced LOD)', Icons.park_rounded),
-      ('camera_shot_1', 'Shot 1: Establishing Orbit', Icons.videocam_rounded),
-    ];
-
     final hierarchyPane = LokaraCard(
       child: Column(
         children: [
           const LokaraSectionHeader(
             title: 'Scene Hierarchy & Inspector',
-            subtitle: 'Drag to orbit • Pinch or scroll to zoom • Tap Reseed for live regeneration',
+            subtitle: 'Select an object to move the 3D gizmo, then tap Focus',
           ),
           const SizedBox(height: 8),
-          ...hierarchyNodes.map((entry) {
-            final (id, label, icon) = entry;
-            final selected = _selectedNodeId == id;
+          ..._sceneNodes.map((node) {
+            final selected = _selectedNodeId == node.id;
             return ListTile(
               dense: true,
               shape: RoundedRectangleBorder(
@@ -753,18 +1094,21 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
               selected: selected,
               selectedTileColor: c.navigationSelected,
               leading: Icon(
-                icon,
+                node.icon,
                 color: selected ? c.iconSelected : c.iconPrimary,
               ),
               title: Text(
-                label,
+                node.label,
                 textAlign: TextAlign.start,
                 style: Theme.of(context).textTheme.bodyMedium?.copyWith(
                   color: c.textPrimary,
                   fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                 ),
               ),
-              onTap: () => setState(() => _selectedNodeId = id),
+              onTap: () {
+                setState(() => _selectedNodeId = node.id);
+                _pushGizmoToNative();
+              },
             );
           }),
         ],
@@ -787,10 +1131,14 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                     ],
                   ),
                   const SizedBox(height: 16),
+                  viewportOverlaysPane,
+                  const SizedBox(height: 16),
                   lightingAndLifecyclePane,
                 ]
               : [
                   viewportPane,
+                  const SizedBox(height: 16),
+                  viewportOverlaysPane,
                   const SizedBox(height: 16),
                   lightingAndLifecyclePane,
                   const SizedBox(height: 16),

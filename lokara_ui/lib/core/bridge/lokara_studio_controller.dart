@@ -553,6 +553,23 @@ class LokaraStudioController extends ChangeNotifier {
     return LokaraRendererIntegrationSpec.fallbackV1;
   }
 
+  /// Phase 6.3 returns the viewport controls contract (orbit, pan, free-fly, gizmo, axes, debug views, overlays).
+  LokaraViewportControlsSpec get viewportControlsSpec {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryGetViewportControlsSpec(),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        return LokaraViewportControlsSpec.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+      }
+    }
+    return LokaraViewportControlsSpec.fallbackV1;
+  }
+
   LokaraBuildInfo get buildInfo => _buildInfo;
   LokaraLogicMasterSpec get masterLogicSpec => _masterLogicSpec;
   LokaraLogicStorageStatus get logicStorageStatus => _logicStorageStatus;

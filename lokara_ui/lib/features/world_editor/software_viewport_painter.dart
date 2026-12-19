@@ -179,6 +179,16 @@ class LokaraSoftware3dPainter extends CustomPainter {
     required this.showGrid,
     required this.wireframe,
     required this.tokens,
+    this.targetX = 0.0,
+    this.targetY = 2.5,
+    this.targetZ = 0.0,
+    this.showAxes = true,
+    this.showGizmo = true,
+    this.gizmoMode = 'move',
+    this.gizmoX = 0.0,
+    this.gizmoY = 4.2,
+    this.gizmoZ = 0.0,
+    this.debugView = 'shaded',
     this.sunElevationDeg = 32.0,
     this.sunAzimuthDeg = 42.0,
     this.pointLightEnabled = true,
@@ -195,6 +205,16 @@ class LokaraSoftware3dPainter extends CustomPainter {
   final bool showGrid;
   final bool wireframe;
   final LokaraColorTokens tokens;
+  final double targetX;
+  final double targetY;
+  final double targetZ;
+  final bool showAxes;
+  final bool showGizmo;
+  final String gizmoMode;
+  final double gizmoX;
+  final double gizmoY;
+  final double gizmoZ;
+  final String debugView;
   final double sunElevationDeg;
   final double sunAzimuthDeg;
   final bool pointLightEnabled;
@@ -246,14 +266,14 @@ class LokaraSoftware3dPainter extends CustomPainter {
 
     if (size.width <= 1 || size.height <= 1) return;
 
-    // Camera basis in right-handed +Y up coordinates looking at (0, 2.5, 0)
+    // Camera basis in right-handed +Y up coordinates looking at (targetX, targetY, targetZ)
     final dist = distanceM.clamp(8.0, 120.0);
-    final camX = dist * math.cos(pitchRad) * math.sin(yawRad);
-    final camY = (dist * math.sin(pitchRad)).clamp(1.8, 120.0);
-    final camZ = dist * math.cos(pitchRad) * math.cos(yawRad);
-    const tgtX = 0.0;
-    const tgtY = 2.5;
-    const tgtZ = 0.0;
+    final camX = targetX + dist * math.cos(pitchRad) * math.sin(yawRad);
+    final camY = (targetY + dist * math.sin(pitchRad)).clamp(1.2, 120.0);
+    final camZ = targetZ + dist * math.cos(pitchRad) * math.cos(yawRad);
+    final tgtX = targetX;
+    final tgtY = targetY;
+    final tgtZ = targetZ;
 
     var fx = tgtX - camX;
     var fy = tgtY - camY;
@@ -449,54 +469,61 @@ class LokaraSoftware3dPainter extends CustomPainter {
         }
       }
 
-      // Base albedo driven by material preset + semantic theme tokens
-      Color baseColor;
-      if (materialPreset == 'clay_matte') {
-        baseColor = tokens.textSecondary;
+      // Base albedo driven by debug view, material preset & semantic theme tokens
+      Color litColor;
+      if (debugView == 'normals' && nLen > 1e-6) {
+        final cX = Color.lerp(tokens.backgroundEnd, tokens.error, nx.abs())!;
+        final cY = Color.lerp(cX, tokens.success, ny.abs() * 0.75)!;
+        litColor = Color.lerp(cY, tokens.info, nz.abs() * 0.55)!;
       } else {
-        final r = i0 + 2 < colors.length
-            ? (colors[i0] + colors[i1] + colors[i2]) / 3.0
-            : 0.5;
-        final g = i0 + 2 < colors.length
-            ? (colors[i0 + 1] + colors[i1 + 1] + colors[i2 + 1]) / 3.0
-            : 0.6;
-        final b = i0 + 2 < colors.length
-            ? (colors[i0 + 2] + colors[i1 + 2] + colors[i2 + 2]) / 3.0
-            : 0.5;
-
-        if (r > 0.8 && g > 0.6 && b < 0.35) {
-          baseColor = tokens.warning;
-        } else if (b > g && b > r) {
-          baseColor = tokens.info;
-        } else if (g > r && g >= b) {
-          baseColor = tokens.success;
-        } else if (r > 0.8 && g > 0.8 && b > 0.8) {
-          baseColor = tokens.heading;
+        Color baseColor;
+        if (materialPreset == 'clay_matte') {
+          baseColor = tokens.textSecondary;
         } else {
-          baseColor = tokens.textMuted;
-        }
-        if (materialPreset == 'metallic') {
-          baseColor = Color.lerp(baseColor, tokens.accentLight, 0.42)!;
-        }
-      }
+          final r = i0 + 2 < colors.length
+              ? (colors[i0] + colors[i1] + colors[i2]) / 3.0
+              : 0.5;
+          final g = i0 + 2 < colors.length
+              ? (colors[i0 + 1] + colors[i1 + 1] + colors[i2 + 1]) / 3.0
+              : 0.6;
+          final b = i0 + 2 < colors.length
+              ? (colors[i0 + 2] + colors[i1 + 2] + colors[i2 + 2]) / 3.0
+              : 0.5;
 
-      var litColor = Color.lerp(bottomSky, baseColor, shade.clamp(0.22, 1.0))!;
-      if (pointBoost > 0.01) {
-        litColor = Color.lerp(
-          litColor,
-          tokens.warning,
-          pointBoost.clamp(0.0, 0.55),
-        )!;
-      }
-      if (spotBoost > 0.01) {
-        litColor = Color.lerp(
-          litColor,
-          tokens.info,
-          spotBoost.clamp(0.0, 0.60),
-        )!;
-      }
-      if (specBoost > 0.01) {
-        litColor = Color.lerp(litColor, sunTint, specBoost.clamp(0.0, 0.65))!;
+          if (r > 0.8 && g > 0.6 && b < 0.35) {
+            baseColor = tokens.warning;
+          } else if (b > g && b > r) {
+            baseColor = tokens.info;
+          } else if (g > r && g >= b) {
+            baseColor = tokens.success;
+          } else if (r > 0.8 && g > 0.8 && b > 0.8) {
+            baseColor = tokens.heading;
+          } else {
+            baseColor = tokens.textMuted;
+          }
+          if (materialPreset == 'metallic') {
+            baseColor = Color.lerp(baseColor, tokens.accentLight, 0.42)!;
+          }
+        }
+
+        litColor = Color.lerp(bottomSky, baseColor, shade.clamp(0.22, 1.0))!;
+        if (pointBoost > 0.01) {
+          litColor = Color.lerp(
+            litColor,
+            tokens.warning,
+            pointBoost.clamp(0.0, 0.55),
+          )!;
+        }
+        if (spotBoost > 0.01) {
+          litColor = Color.lerp(
+            litColor,
+            tokens.info,
+            spotBoost.clamp(0.0, 0.60),
+          )!;
+        }
+        if (specBoost > 0.01) {
+          litColor = Color.lerp(litColor, sunTint, specBoost.clamp(0.0, 0.65))!;
+        }
       }
 
       projected.add(
@@ -525,7 +552,7 @@ class LokaraSoftware3dPainter extends CustomPainter {
         ..lineTo(tri.p1.dx, tri.p1.dy)
         ..lineTo(tri.p2.dx, tri.p2.dy)
         ..close();
-      if (wireframe) {
+      if (wireframe || debugView == 'wireframe') {
         wirePaint.color = tri.color;
         canvas.drawPath(path, wirePaint);
       } else {
@@ -533,6 +560,69 @@ class LokaraSoftware3dPainter extends CustomPainter {
         canvas.drawPath(path, fillPaint);
         wirePaint.color = tri.color.withValues(alpha: 0.35);
         canvas.drawPath(path, wirePaint);
+      }
+    }
+
+    // World origin XYZ axes overlay
+    if (showAxes) {
+      final origin = project(0, 0, 0, dBuf);
+      if (origin != null) {
+        final px = project(8, 0, 0, dBuf);
+        final py = project(0, 8, 0, dBuf);
+        final pz = project(0, 0, -8, dBuf);
+        final axPaint = Paint()..strokeWidth = 2.0;
+        if (px != null) {
+          axPaint.color = tokens.error;
+          canvas.drawLine(origin, px, axPaint);
+        }
+        if (py != null) {
+          axPaint.color = tokens.success;
+          canvas.drawLine(origin, py, axPaint);
+        }
+        if (pz != null) {
+          axPaint.color = tokens.info;
+          canvas.drawLine(origin, pz, axPaint);
+        }
+      }
+    }
+
+    // Selected-object 3D transform gizmo overlay
+    if (showGizmo) {
+      const gLen = 3.4;
+      final center = project(gizmoX, gizmoY, gizmoZ, dBuf);
+      if (center != null) {
+        final gx = project(gizmoX + gLen, gizmoY, gizmoZ, dBuf);
+        final gy = project(gizmoX, gizmoY + gLen, gizmoZ, dBuf);
+        final gz = project(gizmoX, gizmoY, gizmoZ + gLen, dBuf);
+        final gPaint = Paint()
+          ..strokeWidth = 2.6
+          ..strokeCap = StrokeCap.round;
+        final handleFill = Paint()..style = PaintingStyle.fill;
+        void drawAxis(Offset? tip, Color col) {
+          if (tip == null) return;
+          gPaint.color = col;
+          canvas.drawLine(center, tip, gPaint);
+          handleFill.color = col;
+          if (gizmoMode == 'scale') {
+            canvas.drawRect(
+              Rect.fromCenter(center: tip, width: 7, height: 7),
+              handleFill,
+            );
+          } else {
+            canvas.drawCircle(tip, 4.0, handleFill);
+          }
+        }
+
+        drawAxis(gx, tokens.error);
+        drawAxis(gy, tokens.success);
+        drawAxis(gz, tokens.info);
+        if (gizmoMode == 'rotate') {
+          gPaint
+            ..color = tokens.warning.withValues(alpha: 0.85)
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.6;
+          canvas.drawCircle(center, 22, gPaint);
+        }
       }
     }
 
@@ -548,6 +638,16 @@ class LokaraSoftware3dPainter extends CustomPainter {
         oldDelegate.distanceM != distanceM ||
         oldDelegate.showGrid != showGrid ||
         oldDelegate.wireframe != wireframe ||
+        oldDelegate.targetX != targetX ||
+        oldDelegate.targetY != targetY ||
+        oldDelegate.targetZ != targetZ ||
+        oldDelegate.showAxes != showAxes ||
+        oldDelegate.showGizmo != showGizmo ||
+        oldDelegate.gizmoMode != gizmoMode ||
+        oldDelegate.gizmoX != gizmoX ||
+        oldDelegate.gizmoY != gizmoY ||
+        oldDelegate.gizmoZ != gizmoZ ||
+        oldDelegate.debugView != debugView ||
         oldDelegate.sunElevationDeg != sunElevationDeg ||
         oldDelegate.sunAzimuthDeg != sunAzimuthDeg ||
         oldDelegate.pointLightEnabled != pointLightEnabled ||

@@ -50,7 +50,7 @@ use lokara_domain::tech_investigations::TechInvestigationSpec;
 use lokara_engine::{generate_mountain_valley_terrain, sample_terrain_height, SceneGraph};
 use lokara_renderer::{
     FilamentRendererAdapter, FilamentViewportState, RendererIntegrationSpec,
-    RendererSelectionReport,
+    RendererSelectionReport, ViewportControlsSpec,
 };
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
@@ -777,6 +777,10 @@ impl LokaraRuntimeFacade {
 
     pub fn get_renderer_integration_spec(&self) -> BridgeResponse<RendererIntegrationSpec> {
         BridgeResponse::success(RendererIntegrationSpec::v1())
+    }
+
+    pub fn get_viewport_controls_spec(&self) -> BridgeResponse<ViewportControlsSpec> {
+        BridgeResponse::success(ViewportControlsSpec::v1())
     }
 
     pub fn execute_safe_rule_op(

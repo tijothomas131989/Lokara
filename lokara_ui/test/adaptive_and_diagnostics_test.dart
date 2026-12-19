@@ -2266,4 +2266,71 @@ void main() {
       expect(find.text('Recreate Surface (1)'), findsOneWidget);
     },
   );
+
+  test('Phase 6.3 ViewportControlsSpec parses Rust FFI payload accurately', () {
+    final spec = LokaraViewportControlsSpec.fromRustJson({
+      'spec_version': '6.3.0',
+      'camera_modes': <String>['orbit', 'pan', 'free_fly'],
+      'gizmo_modes': <String>['move', 'rotate', 'scale'],
+      'debug_views': <String>['shaded', 'wireframe', 'normals'],
+      'overlays': <String>['world_grid', 'xyz_axes', 'developer_perf_hud'],
+      'default_targets_count': 5,
+    });
+    expect(spec.loadedFromRustFfi, isTrue);
+    expect(spec.cameraModes, contains('free_fly'));
+    expect(spec.debugViews, contains('normals'));
+
+    final ctrl = LokaraStudioController();
+    addTearDown(ctrl.dispose);
+    expect(ctrl.viewportControlsSpec.defaultTargetsCount, 5);
+    expect(ctrl.viewportControlsSpec.loadedFromRustFfi, isFalse);
+  });
+
+  testWidgets(
+    'Phase 6.3 WorldEditor supports Pan, Focus, Reset, Normals, Gizmo & Dev HUD',
+    (tester) async {
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      final themeCtrl = LokaraThemeController();
+      addTearDown(themeCtrl.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LokaraThemeFactory.buildThemeData(
+            family: themeCtrl.family,
+            mode: themeCtrl.mode,
+          ),
+          home: Scaffold(body: WorldEditorScreen(controller: ctrl)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Switch camera mode to Pan, Focus, and Reset
+      await tester.ensureVisible(find.text('Pan'));
+      await tester.tap(find.text('Pan'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Focus'));
+      await tester.tap(find.text('Focus'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('Reset'));
+      await tester.tap(find.text('Reset'));
+      await tester.pumpAndSettle();
+
+      // Switch debug view to Normals and enable Dev HUD
+      final listScroll = find.byType(Scrollable).first;
+      final normalsChip = find.text('Normals');
+      await tester.scrollUntilVisible(normalsChip, 180, scrollable: listScroll);
+      await tester.ensureVisible(normalsChip);
+      await tester.tap(normalsChip);
+      await tester.pumpAndSettle();
+
+      final devHudChip = find.text('Dev HUD');
+      await tester.ensureVisible(devHudChip);
+      await tester.tap(devHudChip);
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('DEV PERF HUD'), findsOneWidget);
+      expect(find.textContaining('View: normals'), findsOneWidget);
+    },
+  );
 }

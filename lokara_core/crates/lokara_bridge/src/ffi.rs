@@ -1383,6 +1383,21 @@ pub extern "C" fn lokara_get_renderer_integration_spec() -> *mut c_char {
     }
 }
 
+/// Phase 6.3 returns the viewport controls contract (orbit, pan, free-fly, gizmos, axes, debug views, overlays).
+#[no_mangle]
+pub extern "C" fn lokara_get_viewport_controls_spec() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        Ok::<_, String>(crate::BridgeResponse::success(
+            lokara_renderer::ViewportControlsSpec::v1(),
+        ))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_get_viewport_controls_spec"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety

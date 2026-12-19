@@ -155,6 +155,44 @@ class LokaraPlatformChannels {
     }
   }
 
+  static Future<void> setShowAxes(bool showAxes) async {
+    try {
+      await _viewportChannel.invokeMethod<void>('setShowAxes', {
+        'showAxes': showAxes,
+      });
+    } on MissingPluginException {
+      // Safe no-op
+    }
+  }
+
+  static Future<void> setDebugView(String debugView) async {
+    try {
+      await _viewportChannel.invokeMethod<void>('setDebugView', {
+        'debugView': debugView,
+      });
+    } on MissingPluginException {
+      // Safe no-op
+    }
+  }
+
+  static Future<void> setGizmoState({
+    required bool showGizmo,
+    required double x,
+    required double y,
+    required double z,
+  }) async {
+    try {
+      await _viewportChannel.invokeMethod<void>('setGizmoState', {
+        'showGizmo': showGizmo,
+        'x': x,
+        'y': y,
+        'z': z,
+      });
+    } on MissingPluginException {
+      // Safe no-op
+    }
+  }
+
   static Future<void> resizeFilamentSurface({
     required int width,
     required int height,
@@ -209,12 +247,18 @@ class LokaraPlatformChannels {
     required double yawRad,
     required double pitchRad,
     required double distanceMeters,
+    double targetX = 0.0,
+    double targetY = 2.5,
+    double targetZ = 0.0,
   }) async {
     try {
       await _viewportChannel.invokeMethod<void>('setCameraOrbit', {
         'yaw': yawRad,
         'pitch': pitchRad,
         'distance': distanceMeters,
+        'targetX': targetX,
+        'targetY': targetY,
+        'targetZ': targetZ,
       });
     } on MissingPluginException {
       // Safe no-op on platforms without native plugin attached yet

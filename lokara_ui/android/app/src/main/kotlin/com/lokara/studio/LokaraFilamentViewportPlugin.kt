@@ -51,8 +51,17 @@ class LokaraFilamentViewportPlugin(
     @Volatile private var pitchRad: Double = 0.45
     @Volatile private var distanceM: Double = 36.0
     @Volatile private var fovDeg: Float = 48f
+    @Volatile private var targetX: Float = 0f
+    @Volatile private var targetY: Float = 2.5f
+    @Volatile private var targetZ: Float = 0f
     @Volatile private var showGrid: Boolean = true
+    @Volatile private var showAxes: Boolean = true
     @Volatile private var showWireframe: Boolean = false
+    @Volatile private var debugView: String = "shaded"
+    @Volatile private var showGizmo: Boolean = true
+    @Volatile private var gizmoX: Float = 0f
+    @Volatile private var gizmoY: Float = 4.2f
+    @Volatile private var gizmoZ: Float = 0f
     @Volatile private var paused: Boolean = false
 
     // Phase 6.2 Lighting, Environment & Material state
@@ -139,10 +148,30 @@ class LokaraFilamentViewportPlugin(
                 pitchRad = (call.argument<Double>("pitch") ?: pitchRad).coerceIn(0.08, 1.45)
                 distanceM = (call.argument<Double>("distance") ?: distanceM).coerceIn(6.0, 120.0)
                 fovDeg = ((call.argument<Double>("fovDeg"))?.toFloat() ?: fovDeg).coerceIn(24f, 75f)
+                targetX = (call.argument<Double>("targetX"))?.toFloat() ?: targetX
+                targetY = (call.argument<Double>("targetY"))?.toFloat() ?: targetY
+                targetZ = (call.argument<Double>("targetZ"))?.toFloat() ?: targetZ
                 result.success(true)
             }
             "setShowGrid" -> {
                 showGrid = call.argument<Boolean>("showGrid") ?: true
+                result.success(true)
+            }
+            "setShowAxes" -> {
+                showAxes = call.argument<Boolean>("showAxes") ?: true
+                result.success(true)
+            }
+            "setDebugView" -> {
+                val view = call.argument<String>("debugView") ?: "shaded"
+                debugView = view
+                showWireframe = view == "wireframe"
+                result.success(true)
+            }
+            "setGizmoState" -> {
+                showGizmo = call.argument<Boolean>("showGizmo") ?: true
+                gizmoX = (call.argument<Double>("x"))?.toFloat() ?: gizmoX
+                gizmoY = (call.argument<Double>("y"))?.toFloat() ?: gizmoY
+                gizmoZ = (call.argument<Double>("z"))?.toFloat() ?: gizmoZ
                 result.success(true)
             }
             "setWireframe" -> {
@@ -344,6 +373,7 @@ class LokaraFilamentViewportPlugin(
             val uSpotEnabledLoc = GLES30.glGetUniformLocation(program, "uSpotEnabled")
             val uMaterialModeLoc = GLES30.glGetUniformLocation(program, "uMaterialMode")
             val uUnlitLoc = GLES30.glGetUniformLocation(program, "uUnlit")
+            val uNormalDebugLoc = GLES30.glGetUniformLocation(program, "uNormalDebug")
 
             // Default fallback mountain pyramid so viewport paints immediately on frame 1
             val defaultPos = floatArrayOf(
@@ -372,6 +402,22 @@ class LokaraFilamentViewportPlugin(
             val gridCol = toFloatBuffer(gridVerts.second)
             val gridNrm = toFloatBuffer(FloatArray(gridVerts.first.size) { i -> if (i % 3 == 1) 1f else 0f })
             val gridVertCount = gridVerts.first.size / 3
+
+            val axesPos = toFloatBuffer(
+                floatArrayOf(
+                    0f, 0f, 0f,  8f, 0f, 0f,
+                    0f, 0f, 0f,  0f, 8f, 0f,
+                    0f, 0f, 0f,  0f, 0f, -8f
+                )
+            )
+            val axesCol = toFloatBuffer(
+                floatArrayOf(
+                    0.95f, 0.30f, 0.30f,  0.95f, 0.30f, 0.30f,
+                    0.30f, 0.90f, 0.45f,  0.30f, 0.90f, 0.45f,
+                    0.30f, 0.62f, 0.98f,  0.30f, 0.62f, 0.98f
+                )
+            )
+            val axesNrm = toFloatBuffer(FloatArray(18) { i -> if (i % 3 == 1) 1f else 0f })
 
             val projMatrix = FloatArray(16)
             val viewMatrix = FloatArray(16)
@@ -452,12 +498,12 @@ class LokaraFilamentViewportPlugin(
                 Matrix.perspectiveM(projMatrix, 0, fovDeg, aspect, 0.25f, 300f)
 
                 val camDist = distanceM.toFloat()
-                val cy = (camDist * sin(pitchRad).toFloat()).coerceAtLeast(2.0f)
+                val cy = (targetY + camDist * sin(pitchRad).toFloat()).coerceAtLeast(1.5f)
                 val horiz = camDist * cos(pitchRad).toFloat()
-                val cx = horiz * sin(yawRad).toFloat()
-                val cz = horiz * cos(yawRad).toFloat()
+                val cx = targetX + horiz * sin(yawRad).toFloat()
+                val cz = targetZ + horiz * cos(yawRad).toFloat()
 
-                Matrix.setLookAtM(viewMatrix, 0, cx, cy, cz, 0f, 2.5f, 0f, 0f, 1f, 0f)
+                Matrix.setLookAtM(viewMatrix, 0, cx, cy, cz, targetX, targetY, targetZ, 0f, 1f, 0f)
                 Matrix.multiplyMM(mvpMatrix, 0, projMatrix, 0, viewMatrix, 0)
 
                 val elRad = Math.toRadians(sunElevationDeg.toDouble())
@@ -478,6 +524,7 @@ class LokaraFilamentViewportPlugin(
                 }
                 GLES30.glUniform1f(uMaterialModeLoc, matMode)
                 GLES30.glUniform1f(uUnlitLoc, 0f)
+                GLES30.glUniform1f(uNormalDebugLoc, if (debugView == "normals") 1f else 0f)
 
                 // Draw world mesh
                 meshPos.position(0)
@@ -502,6 +549,7 @@ class LokaraFilamentViewportPlugin(
                 // Draw floor grid
                 if (showGrid && gridVertCount > 0) {
                     GLES30.glUniform1f(uUnlitLoc, 1f)
+                    GLES30.glUniform1f(uNormalDebugLoc, 0f)
                     gridPos.position(0)
                     gridCol.position(0)
                     gridNrm.position(0)
@@ -509,6 +557,43 @@ class LokaraFilamentViewportPlugin(
                     GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 0, gridCol)
                     GLES30.glVertexAttribPointer(2, 3, GLES30.GL_FLOAT, false, 0, gridNrm)
                     GLES30.glDrawArrays(GLES30.GL_LINES, 0, gridVertCount)
+                }
+
+                // Draw world origin XYZ axes
+                if (showAxes) {
+                    GLES30.glUniform1f(uUnlitLoc, 1f)
+                    GLES30.glUniform1f(uNormalDebugLoc, 0f)
+                    axesPos.position(0)
+                    axesCol.position(0)
+                    axesNrm.position(0)
+                    GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 0, axesPos)
+                    GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 0, axesCol)
+                    GLES30.glVertexAttribPointer(2, 3, GLES30.GL_FLOAT, false, 0, axesNrm)
+                    GLES30.glDrawArrays(GLES30.GL_LINES, 0, 6)
+                }
+
+                // Draw selected-object transform gizmo
+                if (showGizmo) {
+                    val gLen = 3.2f
+                    val gx = gizmoX; val gy = gizmoY; val gz = gizmoZ
+                    val gPos = toFloatBuffer(
+                        floatArrayOf(
+                            gx, gy, gz,  gx + gLen, gy, gz,
+                            gx, gy, gz,  gx, gy + gLen, gz,
+                            gx, gy, gz,  gx, gy, gz + gLen
+                        )
+                    )
+                    GLES30.glUniform1f(uUnlitLoc, 1f)
+                    GLES30.glUniform1f(uNormalDebugLoc, 0f)
+                    GLES30.glDisable(GLES30.GL_DEPTH_TEST)
+                    gPos.position(0)
+                    axesCol.position(0)
+                    axesNrm.position(0)
+                    GLES30.glVertexAttribPointer(0, 3, GLES30.GL_FLOAT, false, 0, gPos)
+                    GLES30.glVertexAttribPointer(1, 3, GLES30.GL_FLOAT, false, 0, axesCol)
+                    GLES30.glVertexAttribPointer(2, 3, GLES30.GL_FLOAT, false, 0, axesNrm)
+                    GLES30.glDrawArrays(GLES30.GL_LINES, 0, 6)
+                    GLES30.glEnable(GLES30.GL_DEPTH_TEST)
                 }
 
                 GLES30.glDisableVertexAttribArray(0)
@@ -599,10 +684,16 @@ class LokaraFilamentViewportPlugin(
                 uniform float uSpotEnabled;
                 uniform float uMaterialMode;
                 uniform float uUnlit;
+                uniform float uNormalDebug;
                 varying vec3 vColor;
                 varying vec3 vNormal;
                 varying vec3 vWorldPos;
                 void main() {
+                    if (uNormalDebug > 0.5) {
+                        vec3 nn = normalize(vNormal) * 0.5 + 0.5;
+                        gl_FragColor = vec4(nn, 1.0);
+                        return;
+                    }
                     if (uUnlit > 0.5) {
                         gl_FragColor = vec4(vColor, 1.0);
                         return;

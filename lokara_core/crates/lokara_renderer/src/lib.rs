@@ -3,8 +3,10 @@
 //! Coordinates surface attach/detach/resize, zero-copy SurfaceTexture bindings,
 //! orbit camera transforms, and quality tier switching without coupling `lokara_domain`.
 
+pub mod controls;
 pub mod integration;
 pub mod selection;
+pub use controls::*;
 pub use integration::*;
 pub use selection::*;
 
