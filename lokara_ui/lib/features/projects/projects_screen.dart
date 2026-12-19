@@ -164,7 +164,7 @@ class _ProjectsHomeScreenState extends State<ProjectsHomeScreen> {
 
   List<LokaraProjectSummary> _filteredProjects() {
     final healthy = controller.projects
-        .where((p) => p.healthStatus == LokaraProjectHealthStatus.healthy)
+        .where((p) => p.healthStatus == LokaraProjectHealthStatus.ok)
         .toList();
     Iterable<LokaraProjectSummary> out = switch (_filterTab) {
       _ProjectFilterTab.all =>
@@ -221,7 +221,7 @@ class _ProjectsHomeScreenState extends State<ProjectsHomeScreen> {
     final s = LokaraStrings.of(context);
 
     final healthyAll = controller.projects
-        .where((p) => p.healthStatus == LokaraProjectHealthStatus.healthy)
+        .where((p) => p.healthStatus == LokaraProjectHealthStatus.ok)
         .toList();
     final archivedCount = healthyAll.where((p) => p.archived).length;
     final recentCount = healthyAll.where((p) => !p.archived).length;
