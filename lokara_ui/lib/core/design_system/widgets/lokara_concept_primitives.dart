@@ -492,27 +492,31 @@ class LokaraProgressBar extends StatelessWidget {
             : c.divider.withValues(alpha: 0.45),
         borderRadius: BorderRadius.circular(height / 2),
       ),
-      child: LayoutBuilder(
-        builder: (context, constraints) => Align(
-          alignment: Alignment.centerLeft,
-          child: Container(
-            width: math.max(height, constraints.maxWidth * clamped),
-            height: height,
-            decoration: BoxDecoration(
-              gradient: LokaraConceptPalette.progressGradient(context),
-              borderRadius: BorderRadius.circular(height / 2),
-              boxShadow: showGlow
-                  ? [
-                      BoxShadow(
-                        color: c.info.withValues(alpha: isDark ? 0.55 : 0.25),
-                        blurRadius: 8,
-                      ),
-                    ]
-                  : null,
+      child: clamped <= 0.001
+          ? const SizedBox.shrink()
+          : LayoutBuilder(
+              builder: (context, constraints) => Align(
+                alignment: Alignment.centerLeft,
+                child: Container(
+                  width: math.max(height, constraints.maxWidth * clamped),
+                  height: height,
+                  decoration: BoxDecoration(
+                    gradient: LokaraConceptPalette.progressGradient(context),
+                    borderRadius: BorderRadius.circular(height / 2),
+                    boxShadow: showGlow
+                        ? [
+                            BoxShadow(
+                              color: c.info.withValues(
+                                alpha: isDark ? 0.55 : 0.25,
+                              ),
+                              blurRadius: 8,
+                            ),
+                          ]
+                        : null,
+                  ),
+                ),
+              ),
             ),
-          ),
-        ),
-      ),
     );
   }
 }

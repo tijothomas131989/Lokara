@@ -12,6 +12,7 @@ import 'package:lokara_ui/features/diagnostics/diagnostics_screen.dart';
 import 'package:lokara_ui/features/home/home_screen.dart';
 import 'package:lokara_ui/features/projects/projects_screen.dart';
 import 'package:lokara_ui/features/settings/settings_screen.dart';
+import 'package:lokara_ui/features/studio_hub/studio_hub_screens.dart';
 import 'package:lokara_ui/features/world_editor/software_viewport_painter.dart';
 import 'package:lokara_ui/features/world_editor/world_editor_screen.dart';
 import 'package:lokara_ui/features/world_logic/world_logic_screen.dart';
@@ -3172,6 +3173,73 @@ void main() {
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
       expect(cancelled, isTrue);
+    },
+  );
+
+  testWidgets(
+    'Concept Studio page renders Studio.dc.html sections, sheets, and all 20 themes',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+
+      for (final family in LokaraThemeFamily.values) {
+        for (final mode in LokaraThemeMode.values) {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: LokaraThemeFactory.buildThemeData(
+                family: family,
+                mode: mode,
+              ),
+              home: Scaffold(
+                body: StudioProductionScreen(
+                  controller: ctrl,
+                  onOpenDiagnostics: () {},
+                  onOpenWorldEditor: () {},
+                  onOpenProjects: () {},
+                  onOpenSettings: () {},
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(find.text('Studio'), findsOneWidget);
+        }
+      }
+
+      final scroll = find.byType(Scrollable).first;
+      for (final label in const [
+        'Direct, build and render your worlds',
+        'Continue Session',
+        'Resume Session',
+        'Studio Tools',
+        'AI Director',
+        'World Editor',
+        'Character Studio',
+        'Camera Studio',
+        'Timeline Editor',
+        'Lighting Studio',
+        'Render Studio',
+        'Render Queue',
+        'Open Render Studio',
+      ]) {
+        final f = find.text(label);
+        await tester.scrollUntilVisible(f, 220, scrollable: scroll);
+        expect(f, findsWidgets);
+      }
+
+      // Tap AI Director -> opens Plan Review & Specialist Model Hub sheet
+      await tester.ensureVisible(find.text('AI Director'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('AI Director'));
+      await tester.pumpAndSettle();
+      expect(find.text('AI Director Plan Review'), findsOneWidget);
+      await tester.tap(find.text('Approve & Build Plan'));
+      await tester.pumpAndSettle();
+      expect(find.text('Plan Approved & Built'), findsOneWidget);
     },
   );
 }
