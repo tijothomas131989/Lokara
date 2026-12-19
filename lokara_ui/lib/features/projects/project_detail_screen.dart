@@ -319,8 +319,8 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
       3,
       99,
     );
-    final durationLabel = '12m 40s';
-    final castCount = 6;
+    const durationLabel = '12m 40s';
+    const castCount = 6;
     final assetCount = project.nodeCount > 0 ? project.nodeCount : 142;
 
     final openStudio = widget.onOpenStudio ?? widget.onOpenEditor;
@@ -967,7 +967,7 @@ class _ProjectDetailHeroHeader extends StatelessWidget {
                       child: Text('Open World Editor'),
                     ),
                   ],
-                  child: _GlassCircleAction(
+                  child: const _GlassCircleAction(
                     tooltip: 'More options',
                     icon: Icons.more_vert_rounded,
                     onTap: null,
