@@ -746,6 +746,49 @@ class LokaraStudioController extends ChangeNotifier {
     return null;
   }
 
+  /// Phase 7.4 returns the vegetation & natural props contract.
+  LokaraVegetationSystemSpec get vegetationSystemSpec {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryGetVegetationSystemSpec(),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        return LokaraVegetationSystemSpec.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+      }
+    }
+    return LokaraVegetationSystemSpec.fallbackV1;
+  }
+
+  /// Phase 7.4 generates trees, branches, leaf clusters, grass, boulders & wind sway via Rust FFI.
+  LokaraVegetationPreviewData? tryGenerateVegetationPreview({
+    required int seed,
+    required String biomeSlug,
+    required double windStrength,
+    required double windPhase,
+  }) {
+    if (!_nativeConnected) return null;
+    final resp = _decodeBridgeResponse(
+      LokaraNativeBridge.instance.tryGenerateVegetationPreview(
+        seed,
+        biomeSlug,
+        windStrength,
+        windPhase,
+      ),
+    );
+    if (resp != null &&
+        resp['ok'] == true &&
+        resp['data'] is Map<String, dynamic>) {
+      return LokaraVegetationPreviewData.fromRustJson(
+        resp['data'] as Map<String, dynamic>,
+      );
+    }
+    return null;
+  }
+
   LokaraBuildInfo get buildInfo => _buildInfo;
   LokaraLogicMasterSpec get masterLogicSpec => _masterLogicSpec;
   LokaraLogicStorageStatus get logicStorageStatus => _logicStorageStatus;

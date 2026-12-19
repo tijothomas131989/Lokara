@@ -161,6 +161,22 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
   bool _waterIntersectOk = true;
   Timer? _waterAnimTimer;
 
+  // Phase 7.4 Vegetation, Natural Props, Wind & LOD state
+  bool _vegetationMode = false;
+  String _vegBiome =
+      'alpine_forest'; // alpine_forest, valley_meadow, rocky_canyon
+  double _windStrength = 0.65;
+  double _windPhase = 0.0;
+  bool _animateWind = false;
+  int _vegTrees = 0;
+  int _vegGrass = 0;
+  int _vegRocks = 0;
+  int _vegDrawCallsSaved = 0;
+  int _vegLod0 = 0;
+  int _vegLod1 = 0;
+  int _vegLod2 = 0;
+  Timer? _windAnimTimer;
+
   int? _textureId;
   int? _uploadedSeed;
   int _seedOffset = 0;
@@ -223,6 +239,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
   void dispose() {
     _telemetryTimer?.cancel();
     _waterAnimTimer?.cancel();
+    _windAnimTimer?.cancel();
     _swFrameMs.dispose();
     if (_textureId != null) {
       LokaraPlatformChannels.disposeFilamentSurface();
@@ -284,7 +301,44 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       await Future<void>.delayed(const Duration(milliseconds: 120));
     }
     late final LokaraPreviewMesh mesh;
-    if (_waterMode) {
+    if (_vegetationMode) {
+      final rustVeg = widget.controller.tryGenerateVegetationPreview(
+        seed: seed,
+        biomeSlug: _vegBiome,
+        windStrength: _windStrength,
+        windPhase: _windPhase,
+      );
+      if (rustVeg != null) {
+        mesh = LokaraPreviewMesh(
+          positions: rustVeg.positions,
+          colors: rustVeg.colors,
+          indices: rustVeg.indices,
+        );
+        _vegTrees = rustVeg.treeCount;
+        _vegGrass = rustVeg.grassCount;
+        _vegRocks = rustVeg.rockCount;
+        _vegDrawCallsSaved = rustVeg.drawCallsSaved;
+        _vegLod0 = rustVeg.lod0Count;
+        _vegLod1 = rustVeg.lod1Count;
+        _vegLod2 = rustVeg.lod2Count;
+      } else {
+        final fb = LokaraPreviewMesh.generateVegetation74Preview(
+          seed: seed,
+          biomeSlug: _vegBiome,
+          windStrength: _windStrength,
+          windPhase: _windPhase,
+        );
+        mesh = fb.mesh;
+        _vegTrees = fb.treeCount;
+        _vegGrass = fb.grassCount;
+        _vegRocks = fb.rockCount;
+        _vegDrawCallsSaved = fb.drawCallsSaved;
+        _vegLod0 = fb.lod0Count;
+        _vegLod1 = fb.lod1Count;
+        _vegLod2 = fb.lod2Count;
+      }
+      _terrainDominantLayer = 'Forest & Props';
+    } else if (_waterMode) {
       final rustWater = widget.controller.tryGenerateWaterSystemPreview(
         seed: seed,
         waterLevelOffsetM: _waterLevelOffsetM,
@@ -482,10 +536,13 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
 
   void _toggleWaterFlowAnimation(bool enabled) {
     _waterAnimTimer?.cancel();
+    _windAnimTimer?.cancel();
     setState(() {
       _waterAnimateFlow = enabled;
       if (enabled) {
         _waterMode = true;
+        _vegetationMode = false;
+        _animateWind = false;
         _multiTerritoryMode = false;
       }
     });
@@ -493,6 +550,28 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       _waterAnimTimer = Timer.periodic(const Duration(milliseconds: 140), (_) {
         if (!mounted || !_waterMode || !_waterAnimateFlow) return;
         _waterFlowPhase = (_waterFlowPhase + 0.14) % 100.0;
+        _syncMeshForSeed(_effectiveSeed, forceUpload: true);
+      });
+    }
+    _syncMeshForSeed(_effectiveSeed, forceUpload: true);
+  }
+
+  void _toggleWindAnimation(bool enabled) {
+    _windAnimTimer?.cancel();
+    _waterAnimTimer?.cancel();
+    setState(() {
+      _animateWind = enabled;
+      if (enabled) {
+        _vegetationMode = true;
+        _waterMode = false;
+        _waterAnimateFlow = false;
+        _multiTerritoryMode = false;
+      }
+    });
+    if (enabled) {
+      _windAnimTimer = Timer.periodic(const Duration(milliseconds: 150), (_) {
+        if (!mounted || !_vegetationMode || !_animateWind) return;
+        _windPhase = (_windPhase + 0.18) % 100.0;
         _syncMeshForSeed(_effectiveSeed, forceUpload: true);
       });
     }
@@ -1339,9 +1418,12 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                   backgroundColor: c.chipBackground,
                   onSelected: (_) {
                     _waterAnimTimer?.cancel();
+                    _windAnimTimer?.cancel();
                     setState(() {
                       _waterMode = false;
                       _waterAnimateFlow = false;
+                      _vegetationMode = false;
+                      _animateWind = false;
                       _terrainProfile = slug;
                       if (slug == 'terraced_canyons') {
                         _cliffSteps = 5;
@@ -1439,9 +1521,12 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                 backgroundColor: c.chipBackground,
                 onSelected: (_) {
                   _waterAnimTimer?.cancel();
+                  _windAnimTimer?.cancel();
                   setState(() {
                     _waterMode = false;
                     _waterAnimateFlow = false;
+                    _vegetationMode = false;
+                    _animateWind = false;
                     _multiTerritoryMode = false;
                   });
                   _syncMeshForSeed(_effectiveSeed, forceUpload: true);
@@ -1454,9 +1539,12 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                 backgroundColor: c.chipBackground,
                 onSelected: (_) {
                   _waterAnimTimer?.cancel();
+                  _windAnimTimer?.cancel();
                   setState(() {
                     _waterMode = false;
                     _waterAnimateFlow = false;
+                    _vegetationMode = false;
+                    _animateWind = false;
                     _multiTerritoryMode = true;
                     _showChunkSeam = true;
                   });
@@ -1545,8 +1633,11 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                 selectedColor: c.chipSelected,
                 backgroundColor: c.chipBackground,
                 onSelected: (_) {
+                  _windAnimTimer?.cancel();
                   setState(() {
                     _waterMode = true;
+                    _vegetationMode = false;
+                    _animateWind = false;
                     _multiTerritoryMode = false;
                   });
                   _syncMeshForSeed(_effectiveSeed, forceUpload: true);
@@ -1562,9 +1653,12 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                 label: const Text('Back to Terrain'),
                 onPressed: () {
                   _waterAnimTimer?.cancel();
+                  _windAnimTimer?.cancel();
                   setState(() {
                     _waterMode = false;
                     _waterAnimateFlow = false;
+                    _vegetationMode = false;
+                    _animateWind = false;
                   });
                   _syncMeshForSeed(_effectiveSeed, forceUpload: true);
                 },
@@ -1594,6 +1688,110 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
           ),
           Text(
             'Drop ${_waterfallDropM.toStringAsFixed(1)}m • Flow ${_meanFlowSpeedMps.toStringAsFixed(1)} m/s • Max Depth ${_waterMaxDepthM.toStringAsFixed(1)}m • ${_waterIntersectOk ? "BED OK" : "CHECK"}',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.labelSmall
+                ?.copyWith(color: c.accentLight),
+          ),
+        ],
+      ),
+    );
+
+    final vegetationSystemPane = LokaraCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const LokaraSectionHeader(
+            title: 'Vegetation, Props, Wind & LOD (7.4)',
+            subtitle: 'Multi-branch trees, leaf clusters, grass tufts, boulders, slope-aware density scatter, wind sway & instanced LOD',
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              ChoiceChip(
+                label: const Text('Forest & Props (7.4)'),
+                selected: _vegetationMode,
+                selectedColor: c.chipSelected,
+                backgroundColor: c.chipBackground,
+                onSelected: (_) {
+                  _waterAnimTimer?.cancel();
+                  setState(() {
+                    _vegetationMode = true;
+                    _waterMode = false;
+                    _waterAnimateFlow = false;
+                    _multiTerritoryMode = false;
+                  });
+                  _syncMeshForSeed(_effectiveSeed, forceUpload: true);
+                },
+              ),
+              FilterChip(
+                label: const Text('Animate Wind'),
+                selected: _animateWind,
+                selectedColor: c.chipSelected,
+                onSelected: _toggleWindAnimation,
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final (slug, label) in const [
+                ('alpine_forest', 'Alpine Forest'),
+                ('valley_meadow', 'Valley Meadow'),
+                ('rocky_canyon', 'Rocky Canyon'),
+              ])
+                ChoiceChip(
+                  label: Text(label),
+                  selected: _vegBiome == slug,
+                  selectedColor: c.chipSelected,
+                  backgroundColor: c.chipBackground,
+                  onSelected: (_) {
+                    _waterAnimTimer?.cancel();
+                    setState(() {
+                      _vegBiome = slug;
+                      _vegetationMode = true;
+                      _waterMode = false;
+                      _waterAnimateFlow = false;
+                      _multiTerritoryMode = false;
+                    });
+                    _syncMeshForSeed(_effectiveSeed, forceUpload: true);
+                  },
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Wind Strength: ${_windStrength.toStringAsFixed(2)}×',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: c.textSecondary),
+          ),
+          Slider(
+            value: _windStrength,
+            min: 0.0,
+            max: 2.0,
+            divisions: 20,
+            onChanged: (v) => setState(() => _windStrength = v),
+            onChangeEnd: (_) {
+              _waterAnimTimer?.cancel();
+              setState(() {
+                _vegetationMode = true;
+                _waterMode = false;
+                _waterAnimateFlow = false;
+                _multiTerritoryMode = false;
+              });
+              _syncMeshForSeed(_effectiveSeed, forceUpload: true);
+            },
+          ),
+          Text(
+            _vegetationMode
+                ? 'Trees $_vegTrees • Grass $_vegGrass • Rocks $_vegRocks • LOD $_vegLod0/$_vegLod1/$_vegLod2 • Saved $_vegDrawCallsSaved draws'
+                : 'Select Forest & Props (7.4) to scatter slope-aware trees, grass & boulders',
             textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.labelSmall
                 ?.copyWith(color: c.accentLight),
@@ -1756,6 +1954,8 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                   const SizedBox(height: 16),
                   waterSystemPane,
                   const SizedBox(height: 16),
+                  vegetationSystemPane,
+                  const SizedBox(height: 16),
                   visualQualityPane,
                   const SizedBox(height: 16),
                   lightingAndLifecyclePane,
@@ -1770,6 +1970,8 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                   connectedTerritoriesPane,
                   const SizedBox(height: 16),
                   waterSystemPane,
+                  const SizedBox(height: 16),
+                  vegetationSystemPane,
                   const SizedBox(height: 16),
                   visualQualityPane,
                   const SizedBox(height: 16),

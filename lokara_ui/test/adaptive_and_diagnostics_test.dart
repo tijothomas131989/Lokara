@@ -2636,4 +2636,79 @@ void main() {
       expect(find.textContaining('m/s'), findsOneWidget);
     },
   );
+
+  test('Phase 7.4 VegetationSystemSpec parses Rust FFI payload accurately', () {
+    final spec = LokaraVegetationSystemSpec.fromRustJson({
+      'spec_version': '7.4.0',
+      'tree_components': <String>[
+        'trunk_column',
+        'secondary_branches',
+        'layered_leaf_clusters',
+      ],
+      'ground_props': <String>['grass_tufts', 'displaced_boulders'],
+      'scatter_rules': <String>[
+        'deterministic_jittered_grid',
+        'fbm_density_map',
+        'slope_aware_rejection',
+      ],
+      'biomes': <String>['alpine_forest', 'valley_meadow', 'rocky_canyon'],
+      'wind_model': 'Height-weighted sway',
+      'instancing_lod_strategy': '3-tier LOD',
+    });
+    expect(spec.loadedFromRustFfi, isTrue);
+    expect(spec.treeComponents, contains('secondary_branches'));
+
+    final ctrl = LokaraStudioController();
+    addTearDown(ctrl.dispose);
+    expect(ctrl.vegetationSystemSpec.loadedFromRustFfi, isFalse);
+
+    final still = LokaraPreviewMesh.generateVegetation74Preview(
+      seed: 98765,
+      biomeSlug: 'alpine_forest',
+      windStrength: 0.0,
+      windPhase: 0.0,
+    );
+    final windy = LokaraPreviewMesh.generateVegetation74Preview(
+      seed: 98765,
+      biomeSlug: 'alpine_forest',
+      windStrength: 1.5,
+      windPhase: 0.8,
+    );
+    expect(still.treeCount, greaterThan(0));
+    expect(still.drawCallsSaved, greaterThan(0));
+    expect(windy.mesh.positions, isNot(equals(still.mesh.positions)));
+  });
+
+  testWidgets(
+    'Phase 7.4 WorldEditor switches to Forest & Props and shows LOD & draw-call savings',
+    (tester) async {
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      final themeCtrl = LokaraThemeController();
+      addTearDown(themeCtrl.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LokaraThemeFactory.buildThemeData(
+            family: themeCtrl.family,
+            mode: themeCtrl.mode,
+          ),
+          home: Scaffold(body: WorldEditorScreen(controller: ctrl)),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final listScroll = find.byType(Scrollable).first;
+      final vegChip = find.text('Forest & Props (7.4)');
+      await tester.scrollUntilVisible(vegChip, 200, scrollable: listScroll);
+      await tester.ensureVisible(vegChip);
+      await tester.pumpAndSettle();
+      await tester.tap(vegChip);
+      await tester.pump(const Duration(milliseconds: 220));
+      await tester.pumpAndSettle();
+
+      expect(find.textContaining('Trees '), findsOneWidget);
+      expect(find.textContaining('Saved '), findsOneWidget);
+    },
+  );
 }

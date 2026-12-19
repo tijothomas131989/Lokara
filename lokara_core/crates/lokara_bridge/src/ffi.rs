@@ -1572,6 +1572,49 @@ pub extern "C" fn lokara_generate_water_system_preview(
     }
 }
 
+/// Phase 7.4 returns the vegetation & natural props capability contract.
+#[no_mangle]
+pub extern "C" fn lokara_get_vegetation_system_spec() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        Ok::<_, String>(crate::BridgeResponse::success(
+            lokara_engine::vegetation::VegetationSystemSpec::v1(),
+        ))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_get_vegetation_system_spec"),
+    }
+}
+
+/// Phase 7.4 generates slope-aware trees (trunk/branches/leaf clusters), grass tufts, boulders & wind sway.
+///
+/// # Safety
+/// `biome_slug` must be a valid, null-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_generate_vegetation_preview(
+    seed: u64,
+    biome_slug: *const c_char,
+    wind_strength: f32,
+    wind_phase: f32,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let biome = read_c_str(biome_slug)?;
+        let payload = lokara_engine::vegetation::build_vegetation_preview(
+            seed,
+            &biome,
+            wind_strength,
+            wind_phase,
+        );
+        Ok::<_, String>(crate::BridgeResponse::success(payload))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_generate_vegetation_preview"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety

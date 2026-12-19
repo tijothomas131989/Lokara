@@ -93,6 +93,13 @@ class LokaraNativeBridge {
     double flowPhase,
     int gridRes,
   ) => null;
+  String? tryGetVegetationSystemSpec() => null;
+  String? tryGenerateVegetationPreview(
+    int seed,
+    String biomeSlug,
+    double windStrength,
+    double windPhase,
+  ) => null;
   String? tryRunDiagnostics(String auditedAtUtc) => null;
   String? trySaveUiState(String stateJson) => null;
   String? tryLoadUiState() => null;

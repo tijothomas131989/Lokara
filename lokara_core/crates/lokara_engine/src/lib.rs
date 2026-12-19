@@ -5,6 +5,7 @@ pub mod animation;
 pub mod audio;
 pub mod terrain;
 pub mod territories;
+pub mod vegetation;
 pub mod water;
 
 use animation::ArticulatedCharacter;

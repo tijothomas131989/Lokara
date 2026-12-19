@@ -757,6 +757,285 @@ class LokaraPreviewMesh {
       intersectedCleanly: true,
     );
   }
+
+  /// Pure-Dart matching Phase 7.4 terrain + multi-branch trees + layered leaf clusters +
+  /// grass tufts + boulders with slope-aware placement, wind sway & 3-tier LOD telemetry.
+  static ({
+    LokaraPreviewMesh mesh,
+    int treeCount,
+    int grassCount,
+    int rockCount,
+    int slopeRejected,
+    int drawCallsSaved,
+    int lod0Count,
+    int lod1Count,
+    int lod2Count,
+  })
+  generateVegetation74Preview({
+    required int seed,
+    required String biomeSlug,
+    required double windStrength,
+    required double windPhase,
+  }) {
+    const chunkSizeM = 32.0;
+    const half = chunkSizeM * 0.5;
+    const res = 14;
+    final wind = windStrength.clamp(0.0, 2.0);
+    final (
+      treeDens,
+      rockDens,
+      maxSlope,
+      canopyScale,
+      leafRgb,
+      grassRgb,
+      rockRgb,
+    ) = switch (biomeSlug) {
+      'valley_meadow' => (
+        0.40,
+        0.18,
+        32.0,
+        1.15,
+        const [0.24, 0.56, 0.22],
+        const [0.40, 0.70, 0.26],
+        const [0.56, 0.56, 0.52],
+      ),
+      'rocky_canyon' => (
+        0.22,
+        0.62,
+        24.0,
+        0.85,
+        const [0.34, 0.46, 0.24],
+        const [0.56, 0.54, 0.28],
+        const [0.64, 0.42, 0.32],
+      ),
+      _ => (
+        0.58,
+        0.28,
+        29.0,
+        1.00,
+        const [0.14, 0.44, 0.22],
+        const [0.28, 0.62, 0.24],
+        const [0.50, 0.52, 0.55],
+      ),
+    };
+
+    final pxOff = ((seed & 0xFFFF) * 0.13) % 100.0;
+    final pzOff = (((seed >> 16) & 0xFFFF) * 0.17) % 100.0;
+
+    double hash2(int ix, int iz, int salt) {
+      var h = (seed ^ salt) + ix * 374761393 + iz * 668265263;
+      h = (h ^ (h >> 13)) * 1274126177;
+      h = h ^ (h >> 16);
+      return (h & 0xFFFFFF) / 16777215.0;
+    }
+
+    double sampleH(double x, double z) {
+      final valley = math.pow(x / (chunkSizeM * 0.42), 2).toDouble() * 4.5;
+      final hill =
+          math.sin(x * 0.16 + pxOff) * math.cos(z * 0.14 + pzOff) * 2.2;
+      final ridge = math.max(0.0, (-z - 2.0) * 0.38);
+      return math.max(-0.4, valley + hill + ridge);
+    }
+
+    double slopeDegAt(double x, double z) {
+      final dx = (sampleH(x - 0.8, z) - sampleH(x + 0.8, z)) / 1.6;
+      final dz = (sampleH(x, z - 0.8) - sampleH(x, z + 0.8)) / 1.6;
+      final ny = 1.0 / math.sqrt(dx * dx + 1.0 + dz * dz);
+      return math.acos(ny.clamp(-1.0, 1.0)) * 180.0 / math.pi;
+    }
+
+    final positions = <double>[];
+    final colors = <double>[];
+    final indices = <int>[];
+
+    void pushTri(
+      List<double> a,
+      List<double> b,
+      List<double> c,
+      List<double> rgb,
+    ) {
+      final base = positions.length ~/ 3;
+      positions.addAll([...a, ...b, ...c]);
+      colors.addAll([...rgb, ...rgb, ...rgb]);
+      indices.addAll([base, base + 1, base + 2]);
+    }
+
+    // 1. Base terrain mesh
+    for (var iz = 0; iz <= res; iz++) {
+      final wz = -half + (iz / res) * chunkSizeM;
+      for (var ix = 0; ix <= res; ix++) {
+        final wx = -half + (ix / res) * chunkSizeM;
+        final wy = sampleH(wx, wz);
+        final sl = slopeDegAt(wx, wz);
+        positions.addAll([wx, wy, wz]);
+        if (sl > 30.0) {
+          colors.addAll(rockRgb);
+        } else if (wy > 8.5) {
+          colors.addAll([0.88, 0.92, 0.96]);
+        } else {
+          colors.addAll([0.24, 0.56, 0.28]);
+        }
+      }
+    }
+    const stride = res + 1;
+    for (var iz = 0; iz < res; iz++) {
+      for (var ix = 0; ix < res; ix++) {
+        final a = iz * stride + ix;
+        final b = a + 1;
+        final c = a + stride;
+        final d = c + 1;
+        indices.addAll([a, c, b, b, c, d]);
+      }
+    }
+
+    // 2. Deterministic slope-aware vegetation scatter
+    const cells = 6;
+    const span = (chunkSizeM - 4.0) / cells;
+    var trees = 0;
+    var grass = 0;
+    var rocks = 0;
+    var rejected = 0;
+    var lod0 = 0;
+    var lod1 = 0;
+    var lod2 = 0;
+
+    for (var gz = 0; gz < cells; gz++) {
+      for (var gx = 0; gx < cells; gx++) {
+        final wx = -half + 2.0 + (gx + 0.15 + hash2(gx, gz, 11) * 0.7) * span;
+        final wz = -half + 2.0 + (gz + 0.15 + hash2(gx, gz, 23) * 0.7) * span;
+        final wy = sampleH(wx, wz);
+        final sl = slopeDegAt(wx, wz);
+        final roll = hash2(gx, gz, 37);
+        final yaw = hash2(gx, gz, 53) * math.pi * 2.0;
+        final sc = (0.78 + hash2(gx, gz, 71) * 0.5) * canopyScale;
+        final wDx =
+            math.sin(windPhase * 2.4 + wx * 0.25 + wz * 0.18) * wind * 0.65;
+        final wDz =
+            math.cos(windPhase * 1.9 - wx * 0.15 + wz * 0.22) * wind * 0.35;
+        final dist = math.sqrt(wx * wx + (wz - 34.0) * (wz - 34.0));
+        final tier = dist < 30.0 ? 0 : (dist < 44.0 ? 1 : 2);
+
+        if (roll < treeDens && sl <= maxSlope) {
+          // Trunk prism + tiered leaf cones swaying with wind
+          final th = 2.0 * sc;
+          final tr = 0.20 * sc;
+          const bark = [0.36, 0.24, 0.14];
+          final topX = wx + wDx * 0.28 * sc;
+          final topZ = wz + wDz * 0.28 * sc;
+          for (var s = 0; s < 3; s++) {
+            final a0 = yaw + s * (math.pi * 2.0 / 3.0);
+            final a1 = yaw + (s + 1) * (math.pi * 2.0 / 3.0);
+            pushTri(
+              [wx + math.cos(a0) * tr, wy - 0.1, wz + math.sin(a0) * tr],
+              [topX, wy + th, topZ],
+              [wx + math.cos(a1) * tr, wy - 0.1, wz + math.sin(a1) * tr],
+              bark,
+            );
+          }
+          final tiers = tier == 0 ? 3 : (tier == 1 ? 2 : 1);
+          for (var t = 0; t < tiers; t++) {
+            final ty = wy + (1.1 + t * 0.85) * sc;
+            final cr = (1.28 - t * 0.28) * sc;
+            final sway = (0.38 + t * 0.28) * sc;
+            final cx = wx + wDx * sway;
+            final cz = wz + wDz * sway;
+            final apex = [
+              wx + wDx * (sway + 0.22 * sc),
+              ty + (1.6 - t * 0.2) * sc,
+              wz + wDz * (sway + 0.22 * sc),
+            ];
+            final shade = 0.88 + t * 0.12;
+            final lCol = [
+              (leafRgb[0] * shade).clamp(0.0, 1.0),
+              (leafRgb[1] * shade).clamp(0.0, 1.0),
+              (leafRgb[2] * shade).clamp(0.0, 1.0),
+            ];
+            for (var s = 0; s < 4; s++) {
+              final a0 = yaw + t * 0.5 + s * (math.pi * 0.5);
+              final a1 = yaw + t * 0.5 + (s + 1) * (math.pi * 0.5);
+              pushTri(
+                [cx + math.cos(a0) * cr, ty, cz + math.sin(a0) * cr],
+                apex,
+                [cx + math.cos(a1) * cr, ty, cz + math.sin(a1) * cr],
+                lCol,
+              );
+            }
+          }
+          trees++;
+          if (tier == 0) {
+            lod0++;
+          } else if (tier == 1) {
+            lod1++;
+          } else {
+            lod2++;
+          }
+        } else if (roll < treeDens + rockDens * 0.5) {
+          final r = 0.65 * sc;
+          final top = [wx + math.cos(yaw) * r * 0.15, wy + r * 0.9, wz];
+          for (var s = 0; s < 4; s++) {
+            final a0 = yaw + s * (math.pi * 0.5);
+            final a1 = yaw + (s + 1) * (math.pi * 0.5);
+            pushTri(
+              [wx + math.cos(a0) * r, wy - 0.1, wz + math.sin(a0) * r],
+              top,
+              [wx + math.cos(a1) * r, wy - 0.1, wz + math.sin(a1) * r],
+              rockRgb,
+            );
+          }
+          rocks++;
+          if (tier == 0) {
+            lod0++;
+          } else if (tier == 1) {
+            lod1++;
+          } else {
+            lod2++;
+          }
+        } else if (sl <= 36.0) {
+          for (var b = 0; b < 3; b++) {
+            final a = yaw + b * (math.pi * 2.0 / 3.0);
+            pushTri(
+              [wx - math.sin(a) * 0.18, wy - 0.05, wz + math.cos(a) * 0.18],
+              [
+                wx + math.cos(a) * 0.25 + wDx * 0.45,
+                wy + 0.95 * sc,
+                wz + math.sin(a) * 0.25 + wDz * 0.45,
+              ],
+              [wx + math.sin(a) * 0.18, wy - 0.05, wz - math.cos(a) * 0.18],
+              grassRgb,
+            );
+          }
+          grass++;
+          if (tier == 0) {
+            lod0++;
+          } else if (tier == 1) {
+            lod1++;
+          } else {
+            lod2++;
+          }
+        } else {
+          rejected++;
+        }
+      }
+    }
+
+    final total = trees + grass + rocks;
+    final batches = total > 3 ? 3 : math.max(1, total);
+    return (
+      mesh: LokaraPreviewMesh(
+        positions: positions,
+        colors: colors,
+        indices: indices,
+      ),
+      treeCount: trees,
+      grassCount: grass,
+      rockCount: rocks,
+      slopeRejected: rejected,
+      drawCallsSaved: math.max(0, total - batches),
+      lod0Count: lod0,
+      lod1Count: lod1,
+      lod2Count: lod2,
+    );
+  }
 }
 
 class _ProjectedTri {

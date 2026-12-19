@@ -4335,3 +4335,122 @@ class LokaraWaterPreviewData {
     );
   }
 }
+
+@immutable
+class LokaraVegetationSystemSpec {
+  const LokaraVegetationSystemSpec({
+    required this.specVersion,
+    required this.treeComponents,
+    required this.groundProps,
+    required this.scatterRules,
+    required this.biomes,
+    required this.windModel,
+    required this.instancingLodStrategy,
+    required this.loadedFromRustFfi,
+  });
+
+  final String specVersion;
+  final List<String> treeComponents;
+  final List<String> groundProps;
+  final List<String> scatterRules;
+  final List<String> biomes;
+  final String windModel;
+  final String instancingLodStrategy;
+  final bool loadedFromRustFfi;
+
+  factory LokaraVegetationSystemSpec.fromRustJson(Map<String, dynamic> json) {
+    List<String> list(Object? raw) =>
+        ((raw as List<dynamic>?) ?? const []).map((e) => e.toString()).toList();
+    return LokaraVegetationSystemSpec(
+      specVersion: (json['spec_version'] as String?) ?? '7.4.0',
+      treeComponents: list(json['tree_components']),
+      groundProps: list(json['ground_props']),
+      scatterRules: list(json['scatter_rules']),
+      biomes: list(json['biomes']),
+      windModel: (json['wind_model'] as String?) ?? '',
+      instancingLodStrategy: (json['instancing_lod_strategy'] as String?) ?? '',
+      loadedFromRustFfi: true,
+    );
+  }
+
+  static const LokaraVegetationSystemSpec fallbackV1 =
+      LokaraVegetationSystemSpec(
+        specVersion: '7.4.0',
+        treeComponents: <String>[
+          'trunk_column',
+          'secondary_branches',
+          'layered_leaf_clusters',
+        ],
+        groundProps: <String>['grass_tufts', 'displaced_boulders'],
+        scatterRules: <String>[
+          'deterministic_jittered_grid',
+          'fbm_density_map',
+          'slope_aware_rejection',
+        ],
+        biomes: <String>['alpine_forest', 'valley_meadow', 'rocky_canyon'],
+        windModel: 'Height-weighted harmonic sway pinning trunks to ground while bending crowns & grass.',
+        instancingLodStrategy: '3-tier LOD (LOD0 full, LOD1 reduced, LOD2 billboard) batched into 3 instanced draw groups.',
+        loadedFromRustFfi: false,
+      );
+}
+
+@immutable
+class LokaraVegetationPreviewData {
+  const LokaraVegetationPreviewData({
+    required this.seed,
+    required this.biome,
+    required this.treeCount,
+    required this.grassCount,
+    required this.rockCount,
+    required this.slopeRejected,
+    required this.drawCallsSaved,
+    required this.lod0Count,
+    required this.lod1Count,
+    required this.lod2Count,
+    required this.positions,
+    required this.colors,
+    required this.indices,
+    required this.loadedFromRustFfi,
+  });
+
+  final int seed;
+  final String biome;
+  final int treeCount;
+  final int grassCount;
+  final int rockCount;
+  final int slopeRejected;
+  final int drawCallsSaved;
+  final int lod0Count;
+  final int lod1Count;
+  final int lod2Count;
+  final List<double> positions;
+  final List<double> colors;
+  final List<int> indices;
+  final bool loadedFromRustFfi;
+
+  factory LokaraVegetationPreviewData.fromRustJson(Map<String, dynamic> json) {
+    final st = (json['stats'] as Map<String, dynamic>?) ?? const {};
+    return LokaraVegetationPreviewData(
+      seed: ((json['seed'] as num?) ?? 0).toInt(),
+      biome: (json['biome'] as String?) ?? 'alpine_forest',
+      treeCount: ((st['tree_count'] as num?) ?? 0).toInt(),
+      grassCount: ((st['grass_count'] as num?) ?? 0).toInt(),
+      rockCount: ((st['rock_count'] as num?) ?? 0).toInt(),
+      slopeRejected: ((st['slope_rejected'] as num?) ?? 0).toInt(),
+      drawCallsSaved: ((st['draw_calls_saved'] as num?) ?? 0).toInt(),
+      lod0Count: ((st['lod0_count'] as num?) ?? 0).toInt(),
+      lod1Count: ((st['lod1_count'] as num?) ?? 0).toInt(),
+      lod2Count: ((st['lod2_count'] as num?) ?? 0).toInt(),
+      positions: ((json['positions'] as List<dynamic>?) ?? const [])
+          .map((e) => (e as num).toDouble())
+          .toList(),
+      colors: ((json['colors'] as List<dynamic>?) ?? const [])
+          .map((e) => (e as num).toDouble())
+          .toList(),
+      indices: ((json['indices'] as List<dynamic>?) ?? const [])
+          .map((e) => (e as num).toInt())
+          .toList(),
+      loadedFromRustFfi: true,
+    );
+  }
+}
