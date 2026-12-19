@@ -15,6 +15,7 @@ import 'package:lokara_ui/features/projects/project_detail_screen.dart';
 import 'package:lokara_ui/features/projects/projects_screen.dart';
 import 'package:lokara_ui/features/settings/settings_screen.dart';
 import 'package:lokara_ui/features/studio_hub/ai_director_screen.dart';
+import 'package:lokara_ui/features/studio_hub/character_studio_screen.dart';
 import 'package:lokara_ui/features/studio_hub/studio_hub_screens.dart';
 import 'package:lokara_ui/features/world_editor/software_viewport_painter.dart';
 import 'package:lokara_ui/features/world_editor/world_editor_screen.dart';
@@ -3745,6 +3746,110 @@ void main() {
       expect(find.text('Open World'), findsOneWidget);
 
       await tester.tap(find.text('Open World'));
+      await tester.pump();
+      expect(editorCalls, 1);
+    },
+  );
+
+  testWidgets(
+    'Concept CharacterStudio page renders CharacterStudio.dc.html sections, rig controls, and all 20 themes',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final ctrl = LokaraStudioController();
+      final themeCtrl = LokaraThemeController();
+      addTearDown(ctrl.dispose);
+      addTearDown(themeCtrl.dispose);
+
+      var backCalls = 0;
+      var editorCalls = 0;
+
+      for (final family in LokaraThemeFamily.values) {
+        for (final mode in LokaraThemeMode.values) {
+          themeCtrl.setFamily(family);
+          themeCtrl.setMode(mode);
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: LokaraThemeFactory.buildThemeData(
+                family: themeCtrl.family,
+                mode: themeCtrl.mode,
+              ),
+              home: Scaffold(
+                body: ListenableBuilder(
+                  listenable: Listenable.merge([ctrl, themeCtrl]),
+                  builder: (context, _) => CharacterStudioScreen(
+                    controller: ctrl,
+                    onBack: () => backCalls++,
+                    onOpenWorldEditor: () => editorCalls++,
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(find.text('Character Studio'), findsOneWidget);
+        }
+      }
+
+      // Header Back works at top of list
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pump();
+      expect(backCalls, 1);
+
+      for (final label in const [
+        'Create, dress and animate characters',
+        'Noah · Human',
+        'Rig ready',
+        'Front',
+        'Side',
+        'Back',
+        'Project Cast',
+        'Noah',
+        'Naamah',
+        'Shem',
+        'Japheth',
+        'Lion',
+        'Appearance',
+        'Skin Tone',
+        'Hair',
+        'Body Proportions',
+        'Height',
+        'Build',
+        'Age',
+        'Clothing and Materials',
+        'Cloth',
+        'Leather',
+        'Metal',
+        'Fur',
+        'Rig and Animation',
+        'Humanoid rig',
+        'Idle',
+        'Walk',
+        'Run',
+        'Wave',
+        'Look Around',
+        'Build',
+        'Add to Scene',
+        'Save Character',
+      ]) {
+        expect(find.text(label), findsWidgets);
+      }
+
+      // Switch cast member to Lion -> updates rig label to Quadruped rig
+      final lionTile = find.text('Lion');
+      await tester.ensureVisible(lionTile);
+      await tester.pumpAndSettle();
+      await tester.tap(lionTile);
+      await tester.pumpAndSettle();
+      expect(find.text('Quadruped rig'), findsOneWidget);
+
+      // Tap Add to Scene -> invokes editor callback
+      final addSceneBtn = find.text('Add to Scene');
+      await tester.ensureVisible(addSceneBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(addSceneBtn);
       await tester.pump();
       expect(editorCalls, 1);
     },

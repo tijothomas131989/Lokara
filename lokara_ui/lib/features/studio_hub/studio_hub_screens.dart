@@ -20,6 +20,7 @@ class StudioProductionScreen extends StatefulWidget {
     this.onOpenProjects,
     this.onOpenSettings,
     this.onOpenAiDirector,
+    this.onOpenCharacterStudio,
   });
 
   final LokaraStudioController controller;
@@ -28,6 +29,7 @@ class StudioProductionScreen extends StatefulWidget {
   final VoidCallback? onOpenProjects;
   final VoidCallback? onOpenSettings;
   final VoidCallback? onOpenAiDirector;
+  final VoidCallback? onOpenCharacterStudio;
 
   @override
   State<StudioProductionScreen> createState() => _StudioProductionScreenState();
@@ -522,7 +524,7 @@ class _StudioProductionScreenState extends State<StudioProductionScreen> {
                           child: _StudioToolCard(
                             title: 'Character Studio',
                             desc: 'Humans, animals, rigs',
-                            onTap: openWorld,
+                            onTap: widget.onOpenCharacterStudio ?? openWorld,
                             media: Image.asset(
                               'assets/concept/create/create_character.jpg',
                               fit: BoxFit.cover,
