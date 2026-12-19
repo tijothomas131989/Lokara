@@ -18,6 +18,7 @@ import 'package:lokara_ui/features/studio_hub/ai_director_screen.dart';
 import 'package:lokara_ui/features/studio_hub/camera_studio_screen.dart';
 import 'package:lokara_ui/features/studio_hub/character_studio_screen.dart';
 import 'package:lokara_ui/features/studio_hub/lighting_studio_screen.dart';
+import 'package:lokara_ui/features/studio_hub/render_studio_screen.dart';
 import 'package:lokara_ui/features/studio_hub/studio_hub_screens.dart';
 import 'package:lokara_ui/features/studio_hub/timeline_editor_screen.dart';
 import 'package:lokara_ui/features/world_editor/software_viewport_painter.dart';
@@ -4135,6 +4136,105 @@ void main() {
       await tester.tap(nightBtn);
       await tester.pump();
       expect(find.text('Night · 22:00'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Concept RenderStudio page renders RenderStudio.dc.html sections, queue/output controls, and all 20 themes',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final ctrl = LokaraStudioController();
+      final themeCtrl = LokaraThemeController();
+      addTearDown(ctrl.dispose);
+      addTearDown(themeCtrl.dispose);
+
+      var backCalls = 0;
+
+      for (final family in LokaraThemeFamily.values) {
+        for (final mode in LokaraThemeMode.values) {
+          themeCtrl.setFamily(family);
+          themeCtrl.setMode(mode);
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: LokaraThemeFactory.buildThemeData(
+                family: themeCtrl.family,
+                mode: themeCtrl.mode,
+              ),
+              home: Scaffold(
+                body: ListenableBuilder(
+                  listenable: Listenable.merge([ctrl, themeCtrl]),
+                  builder: (context, _) => RenderStudioScreen(
+                    controller: ctrl,
+                    onBack: () => backCalls++,
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(find.text('Render Studio'), findsOneWidget);
+        }
+      }
+
+      // Header Back works at top of list
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pump();
+      expect(backCalls, 1);
+
+      for (final label in const [
+        'Preview, render and prepare exports',
+        'Preview',
+        'Final',
+        'Render Queue',
+        'Great Flood · Final',
+        'Shot 3 · Preview',
+        'Lost World · Teaser',
+        'Pause All',
+        'Clear Done',
+        'Output Settings',
+        'Resolution',
+        '720p',
+        '1080p',
+        '2K',
+        '4K',
+        'Frame Rate',
+        '24 fps',
+        '30 fps',
+        '60 fps',
+        'Quality Preset',
+        'Draft',
+        'Balanced',
+        'Cinematic',
+        'Estimate',
+        'Export Preparation',
+        'Timeline validated',
+        'Textures packed',
+        'Audio mixed',
+        'Output: MP4 · H.264',
+        'Preview Render',
+        'Start Final Render',
+      ]) {
+        expect(find.text(label), findsWidgets);
+      }
+
+      // Switch Resolution to 4K -> updates Estimate size to ~680 MB
+      final fourKBtn = find.text('4K');
+      await tester.ensureVisible(fourKBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(fourKBtn);
+      await tester.pump();
+      expect(find.text('~680 MB'), findsOneWidget);
+
+      // Pause All toggles to Resume All
+      final pauseBtn = find.text('Pause All');
+      await tester.ensureVisible(pauseBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(pauseBtn);
+      await tester.pump();
+      expect(find.text('Resume All'), findsOneWidget);
     },
   );
 }

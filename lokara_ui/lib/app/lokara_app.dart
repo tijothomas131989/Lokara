@@ -19,6 +19,7 @@ import '../features/studio_hub/ai_director_screen.dart';
 import '../features/studio_hub/camera_studio_screen.dart';
 import '../features/studio_hub/character_studio_screen.dart';
 import '../features/studio_hub/lighting_studio_screen.dart';
+import '../features/studio_hub/render_studio_screen.dart';
 import '../features/studio_hub/studio_hub_screens.dart';
 import '../features/studio_hub/timeline_editor_screen.dart';
 import '../features/world_editor/world_editor_screen.dart';
@@ -37,11 +38,7 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
   final GlobalKey<NavigatorState> _navKey = GlobalKey<NavigatorState>();
   int _selectedIndex = 0;
   bool _viewingProjectDetail = false;
-  bool _viewingAiDirector = false;
-  bool _viewingCharacterStudio = false;
-  bool _viewingCameraStudio = false;
-  bool _viewingTimelineEditor = false;
-  bool _viewingLightingStudio = false;
+  String? _studioSubpage;
 
   @override
   void initState() {
@@ -124,11 +121,7 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
     setState(() {
       _selectedIndex = safeIndex;
       _viewingProjectDetail = false;
-      _viewingAiDirector = false;
-      _viewingCharacterStudio = false;
-      _viewingCameraStudio = false;
-      _viewingTimelineEditor = false;
-      _viewingLightingStudio = false;
+      _studioSubpage = null;
     });
     _studioController.persistUiSession(
       selectedTabIndex: safeIndex,
@@ -277,7 +270,7 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
                           onOpenAiDirector: () => setState(() {
                             _selectedIndex = 3;
                             _viewingProjectDetail = false;
-                            _viewingAiDirector = true;
+                            _studioSubpage = 'ai_director';
                           }),
                           onOpenWorldLogic: () => _selectTab(6),
                           onOpenLibrary: () => _selectTab(4),
@@ -300,94 +293,62 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
                   onOpenStudio: () => _selectTab(3),
                   onCancel: () => _selectTab(0),
                 ),
-                3 =>
-                  _viewingAiDirector
-                      ? AIDirectorScreen(
-                          controller: _studioController,
-                          onBack: () =>
-                              setState(() => _viewingAiDirector = false),
-                          onOpenSettings: () => _selectTab(7),
-                          onOpenWorldEditor: () => _selectTab(5),
-                        )
-                      : (_viewingCharacterStudio
-                            ? CharacterStudioScreen(
-                                controller: _studioController,
-                                onBack: () => setState(
-                                  () => _viewingCharacterStudio = false,
-                                ),
-                                onOpenSettings: () => _selectTab(7),
-                                onOpenWorldEditor: () => _selectTab(5),
-                              )
-                            : (_viewingCameraStudio
-                                  ? CameraStudioScreen(
-                                      controller: _studioController,
-                                      onBack: () => setState(
-                                        () => _viewingCameraStudio = false,
-                                      ),
-                                      onOpenSettings: () => _selectTab(7),
-                                      onOpenWorldEditor: () => _selectTab(5),
-                                    )
-                                  : (_viewingTimelineEditor
-                                        ? TimelineEditorScreen(
-                                            controller: _studioController,
-                                            onBack: () => setState(
-                                              () => _viewingTimelineEditor =
-                                                  false,
-                                            ),
-                                            onOpenSettings: () => _selectTab(7),
-                                          )
-                                        : (_viewingLightingStudio
-                                              ? LightingStudioScreen(
-                                                  controller: _studioController,
-                                                  onBack: () => setState(
-                                                    () =>
-                                                        _viewingLightingStudio =
-                                                            false,
-                                                  ),
-                                                  onOpenSettings: () =>
-                                                      _selectTab(7),
-                                                )
-                                              : StudioProductionScreen(
-                                                  controller: _studioController,
-                                                  onOpenDiagnostics:
-                                                      _openDiagnostics,
-                                                  onOpenWorldEditor: () =>
-                                                      _selectTab(5),
-                                                  onOpenProjects: () =>
-                                                      _selectTab(1),
-                                                  onOpenSettings: () =>
-                                                      _selectTab(7),
-                                                  onOpenAiDirector: () =>
-                                                      setState(
-                                                        () =>
-                                                            _viewingAiDirector =
-                                                                true,
-                                                      ),
-                                                  onOpenCharacterStudio: () =>
-                                                      setState(
-                                                        () =>
-                                                            _viewingCharacterStudio =
-                                                                true,
-                                                      ),
-                                                  onOpenCameraStudio: () =>
-                                                      setState(
-                                                        () =>
-                                                            _viewingCameraStudio =
-                                                                true,
-                                                      ),
-                                                  onOpenTimelineEditor: () =>
-                                                      setState(
-                                                        () =>
-                                                            _viewingTimelineEditor =
-                                                                true,
-                                                      ),
-                                                  onOpenLightingStudio: () =>
-                                                      setState(
-                                                        () =>
-                                                            _viewingLightingStudio =
-                                                                true,
-                                                      ),
-                                                ))))),
+                3 => switch (_studioSubpage) {
+                  'ai_director' => AIDirectorScreen(
+                    controller: _studioController,
+                    onBack: () => setState(() => _studioSubpage = null),
+                    onOpenSettings: () => _selectTab(7),
+                    onOpenWorldEditor: () => _selectTab(5),
+                  ),
+                  'character' => CharacterStudioScreen(
+                    controller: _studioController,
+                    onBack: () => setState(() => _studioSubpage = null),
+                    onOpenSettings: () => _selectTab(7),
+                    onOpenWorldEditor: () => _selectTab(5),
+                  ),
+                  'camera' => CameraStudioScreen(
+                    controller: _studioController,
+                    onBack: () => setState(() => _studioSubpage = null),
+                    onOpenSettings: () => _selectTab(7),
+                    onOpenWorldEditor: () => _selectTab(5),
+                  ),
+                  'timeline' => TimelineEditorScreen(
+                    controller: _studioController,
+                    onBack: () => setState(() => _studioSubpage = null),
+                    onOpenSettings: () => _selectTab(7),
+                    onSendToRender: () =>
+                        setState(() => _studioSubpage = 'render'),
+                  ),
+                  'lighting' => LightingStudioScreen(
+                    controller: _studioController,
+                    onBack: () => setState(() => _studioSubpage = null),
+                    onOpenSettings: () => _selectTab(7),
+                  ),
+                  'render' => RenderStudioScreen(
+                    controller: _studioController,
+                    onBack: () => setState(() => _studioSubpage = null),
+                    onOpenSettings: () => _selectTab(7),
+                  ),
+                  _ => StudioProductionScreen(
+                    controller: _studioController,
+                    onOpenDiagnostics: _openDiagnostics,
+                    onOpenWorldEditor: () => _selectTab(5),
+                    onOpenProjects: () => _selectTab(1),
+                    onOpenSettings: () => _selectTab(7),
+                    onOpenAiDirector: () =>
+                        setState(() => _studioSubpage = 'ai_director'),
+                    onOpenCharacterStudio: () =>
+                        setState(() => _studioSubpage = 'character'),
+                    onOpenCameraStudio: () =>
+                        setState(() => _studioSubpage = 'camera'),
+                    onOpenTimelineEditor: () =>
+                        setState(() => _studioSubpage = 'timeline'),
+                    onOpenLightingStudio: () =>
+                        setState(() => _studioSubpage = 'lighting'),
+                    onOpenRenderStudio: () =>
+                        setState(() => _studioSubpage = 'render'),
+                  ),
+                },
                 4 => LokaraLibraryHubScreen(
                   controller: _studioController,
                   onOpenWorldEditor: () => _selectTab(5),

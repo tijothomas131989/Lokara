@@ -24,6 +24,7 @@ class StudioProductionScreen extends StatefulWidget {
     this.onOpenCameraStudio,
     this.onOpenTimelineEditor,
     this.onOpenLightingStudio,
+    this.onOpenRenderStudio,
   });
 
   final LokaraStudioController controller;
@@ -36,6 +37,7 @@ class StudioProductionScreen extends StatefulWidget {
   final VoidCallback? onOpenCameraStudio;
   final VoidCallback? onOpenTimelineEditor;
   final VoidCallback? onOpenLightingStudio;
+  final VoidCallback? onOpenRenderStudio;
 
   @override
   State<StudioProductionScreen> createState() => _StudioProductionScreenState();
@@ -654,7 +656,9 @@ class _StudioProductionScreenState extends State<StudioProductionScreen> {
                             button: true,
                             label: 'Open Render Studio',
                             child: GestureDetector(
-                              onTap: () => _openRenderSheet(context),
+                              onTap:
+                                  widget.onOpenRenderStudio ??
+                                  () => _openRenderSheet(context),
                               child: Container(
                                 constraints: const BoxConstraints(
                                   minHeight: 44,
