@@ -2985,7 +2985,13 @@ void main() {
       // Tap gold-ringed Profile & Settings button -> opens SettingsScreen
       await tester.tap(find.byTooltip('Profile and settings'));
       await tester.pumpAndSettle();
-      expect(find.text('Language'), findsOneWidget);
+      final langFinder = find.text('Language');
+      await tester.scrollUntilVisible(
+        langFinder,
+        240,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(langFinder, findsOneWidget);
     },
   );
 

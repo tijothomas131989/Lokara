@@ -539,22 +539,27 @@ class LokaraConceptHomeScreen extends StatelessWidget {
                       body: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 6),
                         child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                           children: [
-                            _MiniPerfRing(
-                              label: 'RAM',
-                              value: ramFrac,
-                              text: ramPctText,
+                            Expanded(
+                              child: _MiniPerfRing(
+                                label: 'RAM',
+                                value: ramFrac,
+                                text: ramPctText,
+                              ),
                             ),
-                            _MiniPerfRing(
-                              label: 'GPU',
-                              value: gpuFrac,
-                              text: gpuPctText,
+                            Expanded(
+                              child: _MiniPerfRing(
+                                label: 'GPU',
+                                value: gpuFrac,
+                                text: gpuPctText,
+                              ),
                             ),
-                            _MiniPerfRing(
-                              label: 'Thermal',
-                              value: thermalFrac,
-                              text: thermalText,
+                            Expanded(
+                              child: _MiniPerfRing(
+                                label: 'Thermal',
+                                value: thermalFrac,
+                                text: thermalText,
+                              ),
                             ),
                           ],
                         ),
@@ -1203,7 +1208,7 @@ class _SystemStatusTile extends StatelessWidget {
       onTap: onTap,
       semanticLabel: '$title: $caption',
       child: SizedBox(
-        height: 120,
+        height: 146,
         child: Column(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
@@ -1256,17 +1261,21 @@ class _MiniPerfRing extends StatelessWidget {
         LokaraRingGauge(
           value: value,
           centerLabel: text,
-          size: 44,
-          strokeWidth: 5.5,
-          fontSize: 9.8,
+          size: 40,
+          strokeWidth: 5.0,
+          fontSize: 9.2,
         ),
         const SizedBox(height: 4),
-        Text(
-          label,
-          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-            color: c.textSecondary,
-            fontWeight: FontWeight.w600,
-            fontSize: 10.2,
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            label,
+            maxLines: 1,
+            style: Theme.of(context).textTheme.labelSmall?.copyWith(
+              color: c.textSecondary,
+              fontWeight: FontWeight.w600,
+              fontSize: 10.2,
+            ),
           ),
         ),
       ],

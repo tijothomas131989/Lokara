@@ -313,6 +313,7 @@ class LokaraSectionTitleBar extends StatelessWidget {
     return Row(
       children: [
         Expanded(
+          flex: 2,
           child: Container(
             height: 2,
             decoration: BoxDecoration(
@@ -325,24 +326,27 @@ class LokaraSectionTitleBar extends StatelessWidget {
             ),
           ),
         ),
-        const SizedBox(width: 10),
+        const SizedBox(width: 8),
         Flexible(
-          flex: 0,
-          child: Text(
-            title,
-            textAlign: TextAlign.center,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.titleSmall?.copyWith(
-              color: c.heading,
-              fontWeight: FontWeight.w700,
-              fontSize: 15,
-              letterSpacing: 0.1,
+          flex: 6,
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              title,
+              textAlign: TextAlign.center,
+              maxLines: 1,
+              style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                color: c.heading,
+                fontWeight: FontWeight.w700,
+                fontSize: 15,
+                letterSpacing: 0.1,
+              ),
             ),
           ),
         ),
-        const SizedBox(width: 10),
+        const SizedBox(width: 8),
         Expanded(
+          flex: 2,
           child: Align(
             alignment: Alignment.centerRight,
             child: actionLabel != null && onAction != null
@@ -354,16 +358,19 @@ class LokaraSectionTitleBar extends StatelessWidget {
                         horizontal: 2,
                         vertical: 4,
                       ),
-                      child: Text(
-                        actionLabel!,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.labelMedium
-                            ?.copyWith(
-                              color: c.accentLight,
-                              fontWeight: FontWeight.w600,
-                              fontSize: 12,
-                            ),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerRight,
+                        child: Text(
+                          actionLabel!,
+                          maxLines: 1,
+                          style: Theme.of(context).textTheme.labelMedium
+                              ?.copyWith(
+                                color: c.accentLight,
+                                fontWeight: FontWeight.w600,
+                                fontSize: 12,
+                              ),
+                        ),
                       ),
                     ),
                   )
