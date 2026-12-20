@@ -1622,3 +1622,42 @@ fn phase_14_cinematography_and_timeline_ffi_work() {
         assert_eq!(demo["data"]["undo_restored_duration"], true);
     }
 }
+
+#[test]
+fn phase_15_export_pipeline_validation_and_recovery_ffi_work() {
+    use lokara_bridge::ffi::{
+        lokara_free_string, lokara_get_export_pipeline_spec, lokara_run_export_pipeline_demo,
+        lokara_validate_export_job,
+    };
+    use std::ffi::{CStr, CString};
+
+    unsafe {
+        let spec_ptr = lokara_get_export_pipeline_spec();
+        let spec: serde_json::Value =
+            serde_json::from_str(CStr::from_ptr(spec_ptr).to_str().unwrap()).unwrap();
+        lokara_free_string(spec_ptr);
+        assert_eq!(spec["ok"], true);
+        assert_eq!(spec["data"]["refuses_tmp_as_final"], true);
+
+        let req = CString::new(
+            r#"{"job_id":"j1","project_id":"p1","shot_ids":["s1"],"resolution":"hd720","fps":30,"duration_s":5.0,"quality":"balanced","include_audio":true}"#,
+        )
+        .unwrap();
+        let est_ptr = lokara_validate_export_job(req.as_ptr(), 1024);
+        let est: serde_json::Value =
+            serde_json::from_str(CStr::from_ptr(est_ptr).to_str().unwrap()).unwrap();
+        lokara_free_string(est_ptr);
+        assert_eq!(est["ok"], true);
+        assert_eq!(est["data"]["valid"], true);
+        assert_eq!(est["data"]["total_frames"], 150);
+
+        let demo_ptr = lokara_run_export_pipeline_demo(98765);
+        let demo: serde_json::Value =
+            serde_json::from_str(CStr::from_ptr(demo_ptr).to_str().unwrap()).unwrap();
+        lokara_free_string(demo_ptr);
+        assert_eq!(demo["ok"], true);
+        assert_eq!(demo["data"]["low_storage_rejected"], true);
+        assert_eq!(demo["data"]["temp_refused_as_final"], true);
+        assert_eq!(demo["data"]["finalized_cleanly"], true);
+    }
+}

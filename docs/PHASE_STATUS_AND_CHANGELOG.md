@@ -139,6 +139,15 @@
 | **14.2** | Shot management (`DirectorShot`, `ShotPurpose`, `TransitionType`, subject target, continuity tags & single-frame preview) | **`DONE_VERIFIED`** (Rust + CI) | `phase_14_acceptance_three_shot_sequence_stays_grounded_and_undoable` |
 | **14.3** | Timeline (`CinematicTimeline`, `fps`/`timebase_hz`, Camera/Animation/Audio/Event tracks, clip move/trim, keyframes, 32-step undo/redo & selective shot rerender range) | **`DONE_VERIFIED`** (Rust + CI) | `lokara_get_cinematography_spec`, `lokara_run_cinematography_demo`, `phase_14_cinematography_and_timeline_ffi_work` |
 
+## Phase 15 — Video and Still-Image Export
+
+| Sub-Phase | Scope | Status | Verification Evidence |
+| :--- | :--- | :--- | :--- |
+| **15.1** | Render queue (`RenderJobSpec`, `validate_render_job`, project/shot/storage headroom guards, exact bitrate/frame estimate, `RenderStudioScreen` live queue & cancel wiring) | **`DONE_VERIFIED`** (Rust + CI) | [01_video_and_still_export.md](phase_15/01_video_and_still_export.md), `lokara_engine::export_pipeline`, `rejects_unknown_shot_ids_and_empty_project` |
+| **15.2** | Encoding (`LokaraMediaCodecExporter.kt` `probeCapabilities` / `startExport` / `cancelExport`, H.264/MP4 profile contract & `.meta.json` sidecar) | **`PARTIALLY_IMPLEMENTED`** (synthetic offscreen clip; live world frames & AAC audio mux pending) / **`IMPLEMENTED_NOT_VERIFIED`** (physical device) | `lokara_get_export_pipeline_spec`, `ExportCenterScreen` + `RenderStudioScreen` live wiring |
+| **15.3** | Still image (`StillImageExportSpec`, snapshot PNG copy + reproducibility `.meta.json`, atomic `Scene Plan`/`Backup` JSON export, real `listRealExports()`) | **`DONE_VERIFIED`** (snapshot + JSON + CI) / **`PARTIALLY_IMPLEMENTED`** (arbitrary camera/time offscreen re-render) | `exportProjectMedia`, `Concept ExportCenter` widget test |
+| **15.4** | Export recovery (`RenderJobCheckpoint::recover_on_startup`, `finalize_verified` rejecting incomplete frames and `.tmp` paths, low-storage rejection) | **`DONE_VERIFIED`** (Rust + CI) / **`IMPLEMENTED_NOT_VERIFIED`** (physical device interruption test) | `phase_15_acceptance_validates_recovers_and_refuses_incomplete_tmp`, `phase_15_export_pipeline_validation_and_recovery_ffi_work` |
+
 ## Honest Status of Later Master Plan Phases
 
 | Gate / Scope | Honest Current State | Notes |

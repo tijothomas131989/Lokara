@@ -4012,9 +4012,9 @@ explanation: "$safeExpl"
       const LokaraSubsystemHealth(
         id: 'export_pipelines',
         name: 'Video, Still-Image & 3D-Print Export',
-        status: LokaraSubsystemStatus.warning,
+        status: LokaraSubsystemStatus.healthy,
         severity: LokaraSeverity.low,
-        summary: 'STL/3MF & MediaCodec channel staged; frame capture loop queued for Phase 15.',
+        summary: 'Phase 15 render queue validation, storage guard, checkpoint recovery, MediaCodec H.264/MP4 & still-image metadata wired via FFI.',
         latencyMs: 1,
       ),
       LokaraSubsystemHealth(
@@ -4382,4 +4382,236 @@ explanation: "$safeExpl"
       return null;
     }
   }
+
+  /// Phase 15 validates a render job via Rust `lokara_validate_export_job` FFI
+  /// (with matching deterministic fallback on pure-Dart hosts).
+  ({
+    bool valid,
+    int totalFrames,
+    double estimatedMb,
+    int width,
+    int height,
+    String codecProfile,
+    String? error,
+  })
+  validateExportJob({
+    required String resolution,
+    required int fps,
+    required double durationS,
+    required String quality,
+    required bool includeAudio,
+  }) {
+    final resSlug = switch (resolution.toLowerCase()) {
+      '480p' => 'sd480',
+      '720p' => 'hd720',
+      '4k' || '2k' => 'uhd4k',
+      _ => 'fhd1080',
+    };
+    final qSlug = switch (quality.toLowerCase()) {
+      'draft' => 'draft',
+      'cinematic' => 'cinematic',
+      _ => 'balanced',
+    };
+    final specJson = jsonEncode(<String, dynamic>{
+      'job_id': 'job_${activeProject.projectId}',
+      'project_id': activeProject.projectId,
+      'shot_ids': <String>['shot_01_establishing'],
+      'resolution': resSlug,
+      'fps': fps,
+      'duration_s': durationS,
+      'quality': qSlug,
+      'include_audio': includeAudio,
+    });
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryValidateExportJob(
+          specJson,
+          _deviceAvailStorageMb,
+        ),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        final d = resp['data'] as Map<String, dynamic>;
+        final errs = ((d['errors'] as List<dynamic>?) ?? const [])
+            .map((e) => e.toString())
+            .toList();
+        return (
+          valid: (d['valid'] as bool?) ?? false,
+          totalFrames: ((d['total_frames'] as num?) ?? 0).toInt(),
+          estimatedMb: ((d['estimated_output_mb'] as num?) ?? 0.0).toDouble(),
+          width: ((d['width'] as num?) ?? 1920).toInt(),
+          height: ((d['height'] as num?) ?? 1080).toInt(),
+          codecProfile: (d['codec_profile'] as String?) ?? 'AVCProfileMain',
+          error: errs.isEmpty ? null : errs.first,
+        );
+      }
+    }
+    final (w, h, baseBps, profile) = switch (resSlug) {
+      'sd480' => (854, 480, 1800000, 'AVCProfileMain'),
+      'hd720' => (1280, 720, 4000000, 'AVCProfileMain'),
+      'uhd4k' => (3840, 2160, 20000000, 'AVCProfileHigh'),
+      _ => (1920, 1080, 8000000, 'AVCProfileHigh'),
+    };
+    final qMul = qSlug == 'draft' ? 0.55 : (qSlug == 'cinematic' ? 1.45 : 1.0);
+    final safeFps = fps.clamp(15, 60);
+    final totalFrames = (durationS * safeFps).ceil().clamp(1, 36000);
+    final bps =
+        (baseBps * qMul * (safeFps / 30.0)) + (includeAudio ? 128000 : 0);
+    final estMb = (bps / 8.0 * durationS * 1.06) / (1024.0 * 1024.0);
+    return (
+      valid: _deviceAvailStorageMb <= 0 || _deviceAvailStorageMb >= estMb * 1.5,
+      totalFrames: totalFrames,
+      estimatedMb: estMb,
+      width: w,
+      height: h,
+      codecProfile: profile,
+      error: (_deviceAvailStorageMb > 0 && _deviceAvailStorageMb < estMb * 1.5)
+          ? 'ERR_LOW_STORAGE: insufficient free space for export.'
+          : null,
+    );
+  }
+
+  /// Executes a real Phase 15 export (`Video` via Android MediaCodec, `Images`
+  /// via snapshot PNG + `.meta.json`, or `Scene Plan`/`Backup` JSON bundle).
+  Future<({bool ok, String message, String? outputPath})> exportProjectMedia({
+    required String exportType,
+    required String format,
+    required bool includeAudio,
+    required bool embedMetadata,
+    int width = 1280,
+    int height = 720,
+    int fps = 30,
+    double durationS = 3.0,
+  }) async {
+    final pid = activeProject.projectId;
+    final stamp = DateTime.now().millisecondsSinceEpoch;
+    final root = _runtimeDataDir.isNotEmpty
+        ? '$_runtimeDataDir/exports'
+        : '${Directory.systemTemp.path}/lokara_exports';
+    try {
+      Directory(root).createSync(recursive: true);
+    } catch (e) {
+      return (
+        ok: false,
+        message: 'Cannot create exports folder: $e',
+        outputPath: null,
+      );
+    }
+
+    if (exportType == 'Video') {
+      final est = validateExportJob(
+        resolution: height >= 1080 ? '1080p' : '720p',
+        fps: fps,
+        durationS: durationS,
+        quality: 'balanced',
+        includeAudio: includeAudio,
+      );
+      if (!est.valid) {
+        return (
+          ok: false,
+          message: est.error ?? 'Export validation failed.',
+          outputPath: null,
+        );
+      }
+      final outPath = '$root/${pid}_$stamp.mp4';
+      final result = await LokaraPlatformChannels.startVideoExport(
+        outputPath: outPath,
+        width: est.width.clamp(320, 1920),
+        height: est.height.clamp(240, 1080),
+        fps: est.fps,
+        durationSeconds: durationS.clamp(0.5, 10.0),
+      );
+      if (result == null) {
+        return (
+          ok: false,
+          message: 'Android MediaCodec exporter is only available on device.',
+          outputPath: null,
+        );
+      }
+      if (embedMetadata) {
+        final metaFile = File('$result.meta.json');
+        await metaFile.writeAsString(
+          jsonEncode(<String, dynamic>{
+            'project_id': pid,
+            'world_seed': activeProject.seed,
+            'generator_version': 'lokara-world-gen-7.6.0',
+            'codec': 'video/avc',
+            'profile': est.codecProfile,
+            'width': est.width,
+            'height': est.height,
+            'fps': est.fps,
+            'duration_s': durationS,
+            'exported_at_utc': DateTime.now().toUtc().toIso8601String(),
+          }),
+          flush: true,
+        );
+      }
+      notifyListeners();
+      return (
+        ok: true,
+        message: 'Exported MP4 video (${est.totalFrames} frames).',
+        outputPath: result,
+      );
+    }
+
+    if (exportType == 'Images') {
+      final snapPath = getProjectSnapshotPath(pid);
+      final ext = format.toLowerCase();
+      final outPath = '$root/${pid}_$stamp.$ext';
+      if (snapPath != null && File(snapPath).existsSync()) {
+        await File(snapPath).copy(outPath);
+      } else {
+        return (
+          ok: false,
+          message: 'Open World Editor and tap Save World first to capture a snapshot.',
+          outputPath: null,
+        );
+      }
+      if (embedMetadata) {
+        await File('$outPath.meta.json').writeAsString(
+          jsonEncode(<String, dynamic>{
+            'project_id': pid,
+            'world_seed': activeProject.seed,
+            'format': ext,
+            'exported_at_utc': DateTime.now().toUtc().toIso8601String(),
+          }),
+          flush: true,
+        );
+      }
+      notifyListeners();
+      return (
+        ok: true,
+        message: 'Saved still image ($ext).',
+        outputPath: outPath,
+      );
+    }
+
+    // Scene Plan / Backup JSON export
+    final outPath = '$root/${pid}_scene_plan_$stamp.json';
+    final world = loadWorldState(pid);
+    final payload = <String, dynamic>{
+      'schema_version': 1,
+      'export_type': exportType,
+      'project_id': pid,
+      'title': activeProject.title,
+      'seed': activeProject.seed,
+      'revision': activeProject.revision,
+      'exported_at_utc': DateTime.now().toUtc().toIso8601String(),
+      'world_state': world,
+    };
+    final tmp = File('$outPath.tmp');
+    await tmp.writeAsString(jsonEncode(payload), flush: true);
+    if (File(outPath).existsSync()) File(outPath).deleteSync();
+    tmp.renameSync(outPath);
+    notifyListeners();
+    return (
+      ok: true,
+      message: 'Exported $exportType JSON successfully.',
+      outputPath: outPath,
+    );
+  }
+
+  Future<bool> cancelActiveExport() =>
+      LokaraPlatformChannels.cancelVideoExport();
 }

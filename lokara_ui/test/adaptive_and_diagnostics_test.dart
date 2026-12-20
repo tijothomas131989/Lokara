@@ -4205,9 +4205,7 @@ void main() {
         'Preview',
         'Final',
         'Render Queue',
-        'Great Flood · Final',
-        'Shot 3 · Preview',
-        'Lost World · Teaser',
+        'No active jobs in queue.',
         'Pause All',
         'Clear Done',
         'Output Settings',
@@ -4227,8 +4225,8 @@ void main() {
         'Estimate',
         'Export Preparation',
         'Timeline validated',
-        'Textures packed',
-        'Audio mixed',
+        'Android MediaCodec AVC',
+        'Storage headroom',
         'Output: MP4 · H.264',
         'Preview Render',
         'Start Final Render',
@@ -4236,13 +4234,13 @@ void main() {
         expect(find.text(label), findsWidgets);
       }
 
-      // Switch Resolution to 4K -> updates Estimate size to ~680 MB
+      // Switch Resolution to 4K -> updates Estimate size via Phase 15 formula (~46 MB for 18s)
       final fourKBtn = find.text('4K');
       await tester.ensureVisible(fourKBtn);
       await tester.pumpAndSettle();
       await tester.tap(fourKBtn);
       await tester.pump();
-      expect(find.text('~680 MB'), findsOneWidget);
+      expect(find.text('~46 MB'), findsOneWidget);
 
       // Pause All toggles to Resume All
       final pauseBtn = find.text('Pause All');
@@ -4321,10 +4319,7 @@ void main() {
         'Share',
         'Estimate',
         'Recent Exports',
-        'Great Flood · Final',
-        'Lost World · Teaser',
-        'Ark Model',
-        'Scene Plan v4',
+        'No exports yet. Tap Export Now to create a real file.',
         'Export Now',
       ]) {
         expect(find.text(label), findsWidgets);

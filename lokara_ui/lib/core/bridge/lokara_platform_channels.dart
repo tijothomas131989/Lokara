@@ -487,4 +487,13 @@ class LokaraPlatformChannels {
       return null;
     }
   }
+
+  static Future<bool> cancelVideoExport() async {
+    try {
+      return await _videoExportChannel.invokeMethod<bool>('cancelExport') ??
+          false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
 }

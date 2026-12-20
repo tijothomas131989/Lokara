@@ -2231,6 +2231,59 @@ pub extern "C" fn lokara_run_cinematography_demo(seed: u64) -> *mut c_char {
     }
 }
 
+/// Phase 15 returns the Video & Still-Image Export capability contract.
+#[no_mangle]
+pub extern "C" fn lokara_get_export_pipeline_spec() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        Ok::<_, String>(crate::BridgeResponse::success(
+            lokara_engine::export_pipeline::ExportPipelineSpec::v1(),
+        ))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_get_export_pipeline_spec"),
+    }
+}
+
+/// Phase 15 validates a JSON `RenderJobSpec` against available storage MB.
+///
+/// # Safety
+/// `spec_json` must be a valid null-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_validate_export_job(
+    spec_json: *const c_char,
+    avail_storage_mb: u64,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let raw = read_c_str(spec_json)?;
+        let spec: lokara_engine::export_pipeline::RenderJobSpec =
+            serde_json::from_str(&raw).map_err(|e| format!("invalid RenderJobSpec JSON: {e}"))?;
+        let est = lokara_engine::export_pipeline::validate_render_job(&spec, &[], avail_storage_mb);
+        Ok::<_, String>(crate::BridgeResponse::success(est))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_validate_export_job"),
+    }
+}
+
+/// Phase 15 executes the render queue validation, low-storage guard, recovery & still demo.
+#[no_mangle]
+pub extern "C" fn lokara_run_export_pipeline_demo(seed: u64) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        Ok::<_, String>(crate::BridgeResponse::success(
+            lokara_engine::export_pipeline::run_export_pipeline_acceptance_demo(seed),
+        ))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_run_export_pipeline_demo"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety

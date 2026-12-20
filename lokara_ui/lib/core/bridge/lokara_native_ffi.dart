@@ -649,6 +649,17 @@ class LokaraNativeBridge {
           .lookupFunction<_LokaraU64Native, _LokaraU64Dart>(
             'lokara_run_cinematography_demo',
           );
+      _getExportSpec = _lib!
+          .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+            'lokara_get_export_pipeline_spec',
+          );
+      _validateExportJob = _lib!
+          .lookupFunction<_LokaraStrU64Native, _LokaraStrU64Dart>(
+            'lokara_validate_export_job',
+          );
+      _runExportDemo = _lib!.lookupFunction<_LokaraU64Native, _LokaraU64Dart>(
+        'lokara_run_export_pipeline_demo',
+      );
       _diag = _lib!.lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
         'lokara_run_diagnostics',
       );
@@ -808,6 +819,9 @@ class LokaraNativeBridge {
   _LokaraU64Dart? _runCharacterDemo;
   _LokaraNoArgDart? _getCinematographySpec;
   _LokaraU64Dart? _runCinematographyDemo;
+  _LokaraNoArgDart? _getExportSpec;
+  _LokaraStrU64Dart? _validateExportJob;
+  _LokaraU64Dart? _runExportDemo;
   _LokaraOneStrDart? _diag;
   _LokaraOneStrDart? _saveUiState;
   _LokaraNoArgDart? _loadUiState;
@@ -1555,6 +1569,29 @@ class LokaraNativeBridge {
 
   String? tryRunCinematographyDemo(int seed) {
     final fn = _runCinematographyDemo;
+    if (fn == null) return null;
+    return _consumeUtf8(fn(seed));
+  }
+
+  String? tryGetExportPipelineSpec() {
+    final fn = _getExportSpec;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryValidateExportJob(String specJson, int availStorageMb) {
+    final fn = _validateExportJob;
+    if (fn == null) return null;
+    final p1 = _allocUtf8(specJson);
+    try {
+      return _consumeUtf8(fn(p1, availStorageMb));
+    } finally {
+      _freeAlloc(p1);
+    }
+  }
+
+  String? tryRunExportPipelineDemo(int seed) {
+    final fn = _runExportDemo;
     if (fn == null) return null;
     return _consumeUtf8(fn(seed));
   }

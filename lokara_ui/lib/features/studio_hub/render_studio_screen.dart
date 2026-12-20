@@ -41,29 +41,33 @@ class _RenderJob {
 class _RenderStudioScreenState extends State<RenderStudioScreen> {
   String _renderMode = 'Final';
   bool _paused = false;
+  bool _rendering = false;
   String _resolution = '1080p';
   int _fps = 30;
   String _qualityPreset = 'Balanced';
 
-  final List<_RenderJob> _jobs = [
-    const _RenderJob(
-      title: 'Great Flood · Final',
-      detail: '1080p · 540 frames',
-      status: 'Rendering',
-    ),
-    const _RenderJob(
-      title: 'Shot 3 · Preview',
-      detail: '720p · 165 frames',
-      status: 'Queued',
-    ),
-    const _RenderJob(
-      title: 'Lost World · Teaser',
-      detail: '1080p · done 2 h ago',
-      status: 'Done',
-    ),
-  ];
+  final List<_RenderJob> _jobs = [];
 
-  int get _estimatedFrames => 18 * _fps;
+  static const double _defaultDurationS = 18.0;
+
+  ({
+    bool valid,
+    int totalFrames,
+    double estimatedMb,
+    int width,
+    int height,
+    String codecProfile,
+    String? error,
+  })
+  get _estimate => widget.controller.validateExportJob(
+    resolution: _resolution,
+    fps: _fps,
+    durationS: _defaultDurationS,
+    quality: _qualityPreset,
+    includeAudio: true,
+  );
+
+  int get _estimatedFrames => _estimate.totalFrames;
 
   String get _estimatedTime => switch (_qualityPreset) {
     'Draft' => '~3 min',
@@ -71,18 +75,77 @@ class _RenderStudioScreenState extends State<RenderStudioScreen> {
     _ => '~12 min',
   };
 
-  String get _estimatedSize => switch (_resolution) {
-    '720p' => '~95 MB',
-    '2K' => '~340 MB',
-    '4K' => '~680 MB',
-    _ => '~180 MB',
-  };
+  String get _estimatedSize => '~${_estimate.estimatedMb.round()} MB';
 
   void _clearDone() {
-    setState(() => _jobs.removeWhere((j) => j.status == 'Done'));
+    setState(
+      () => _jobs.removeWhere(
+        (j) =>
+            j.status == 'Done' ||
+            j.status == 'Failed' ||
+            j.status == 'Cancelled',
+      ),
+    );
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       const SnackBar(content: Text('Cleared completed render jobs.')),
     );
+  }
+
+  Future<void> _enqueueAndRun({required bool isPreview}) async {
+    final est = _estimate;
+    final project = widget.controller.activeProject;
+    final modeLabel = isPreview ? 'Preview' : 'Final';
+    if (!est.valid) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        SnackBar(content: Text(est.error ?? 'Render validation failed.')),
+      );
+      return;
+    }
+    final title = '${project.title} · $modeLabel';
+    final detail = '$_resolution · $_fps fps · ${est.totalFrames} frames';
+    setState(() {
+      _renderMode = modeLabel;
+      _paused = false;
+      _rendering = true;
+      _jobs.insert(
+        0,
+        _RenderJob(title: title, detail: detail, status: 'Rendering'),
+      );
+    });
+    final res = await widget.controller.exportProjectMedia(
+      exportType: 'Video',
+      format: 'MP4',
+      includeAudio: true,
+      embedMetadata: true,
+      width: isPreview ? 1280 : est.width,
+      height: isPreview ? 720 : est.height,
+      fps: _fps,
+      durationS: isPreview ? 2.0 : 3.0,
+    );
+    if (!mounted) return;
+    setState(() {
+      _rendering = false;
+      final idx = _jobs.indexWhere(
+        (j) => j.title == title && j.status == 'Rendering',
+      );
+      if (idx >= 0) {
+        _jobs[idx] = _RenderJob(
+          title: title,
+          detail: res.message,
+          status: res.ok ? 'Done' : (_paused ? 'Cancelled' : 'Failed'),
+        );
+      }
+    });
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(SnackBar(content: Text(res.message)));
+  }
+
+  Future<void> _togglePause() async {
+    final nextPaused = !_paused;
+    setState(() => _paused = nextPaused);
+    if (nextPaused && _rendering) {
+      await widget.controller.cancelActiveExport();
+    }
   }
 
   @override
@@ -91,6 +154,15 @@ class _RenderStudioScreenState extends State<RenderStudioScreen> {
     final metrics = LokaraAdaptiveMetrics.fromContext(context);
     final isCompact = metrics.sizeClass == LokaraWindowSizeClass.compact;
     final gold = LokaraConceptPalette.goldMid(context);
+    final project = widget.controller.activeProject;
+    final est = _estimate;
+    final codecProbe = widget.controller.codecProbe;
+    final hasDone = _jobs.any((j) => j.status == 'Done');
+    final monitorStatus = _rendering
+        ? (_paused ? 'Paused · $_renderMode' : 'Rendering · $_renderMode')
+        : (hasDone ? 'Ready · Done' : 'Idle · $_renderMode');
+    final monitorFraction = _rendering ? 0.5 : (hasDone ? 1.0 : 0.0);
+    final monitorPercent = '${(monitorFraction * 100).round()}%';
 
     return LokaraAmbientGlowBackdrop(
       child: Center(
@@ -124,8 +196,12 @@ class _RenderStudioScreenState extends State<RenderStudioScreen> {
                               child: Stack(
                                 fit: StackFit.expand,
                                 children: [
-                                  Image.asset(
-                                    'assets/concept/home/continue_lost_kingdom.jpg',
+                                  LokaraProjectSnapshot(
+                                    snapshotPath: widget.controller
+                                        .getProjectSnapshotPath(
+                                          project.projectId,
+                                        ),
+                                    seed: project.seed,
                                     fit: BoxFit.cover,
                                   ),
                                   DecoratedBox(
@@ -157,10 +233,10 @@ class _RenderStudioScreenState extends State<RenderStudioScreen> {
                                       runSpacing: 4,
                                       children: [
                                         _RndPill(
-                                          label: _paused
-                                              ? 'Paused · $_renderMode'
-                                              : 'Rendering · $_renderMode',
-                                          tint: _paused ? c.warning : gold,
+                                          label: monitorStatus,
+                                          tint: _paused
+                                              ? c.warning
+                                              : (_rendering ? gold : c.success),
                                         ),
                                         _RndPill(
                                           label: '$_resolution · $_fps fps',
@@ -179,7 +255,11 @@ class _RenderStudioScreenState extends State<RenderStudioScreen> {
                                           children: [
                                             Expanded(
                                               child: Text(
-                                                'Frame 346 / $_estimatedFrames',
+                                                _rendering
+                                                    ? 'Encoding $_estimatedFrames frames (${est.codecProfile})'
+                                                    : (hasDone
+                                                          ? 'Complete · $_estimatedFrames frames'
+                                                          : '0 / $_estimatedFrames frames queued'),
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
                                                 style: Theme.of(context)
@@ -193,7 +273,7 @@ class _RenderStudioScreenState extends State<RenderStudioScreen> {
                                               ),
                                             ),
                                             Text(
-                                              '64%',
+                                              monitorPercent,
                                               style: Theme.of(context)
                                                   .textTheme
                                                   .labelSmall
@@ -205,8 +285,8 @@ class _RenderStudioScreenState extends State<RenderStudioScreen> {
                                           ],
                                         ),
                                         const SizedBox(height: 5),
-                                        const LokaraProgressBar(
-                                          fraction: 0.64,
+                                        LokaraProgressBar(
+                                          fraction: monitorFraction,
                                           height: 7,
                                         ),
                                       ],
@@ -350,8 +430,7 @@ class _RenderStudioScreenState extends State<RenderStudioScreen> {
                                       ),
                                     ),
                                   ),
-                                  onPressed: () =>
-                                      setState(() => _paused = !_paused),
+                                  onPressed: _togglePause,
                                   icon: Icon(
                                     _paused
                                         ? Icons.play_arrow_rounded
@@ -596,14 +675,19 @@ class _RenderStudioScreenState extends State<RenderStudioScreen> {
                             mainAxisAlignment: MainAxisAlignment.center,
                             children: [
                               Icon(
-                                Icons.check_circle_outline_rounded,
+                                est.valid
+                                    ? Icons.check_circle_outline_rounded
+                                    : Icons.warning_amber_rounded,
                                 size: 14,
-                                color: c.success,
+                                color: est.valid ? c.success : c.warning,
                               ),
                               const SizedBox(width: 5),
                               Flexible(
                                 child: Text(
-                                  'Device can handle this quality',
+                                  est.valid
+                                      ? 'Validated (${est.codecProfile})'
+                                      : (est.error ??
+                                            'Insufficient storage or invalid job'),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: Theme.of(context).textTheme.bodySmall
@@ -628,24 +712,40 @@ class _RenderStudioScreenState extends State<RenderStudioScreen> {
                       padding: const EdgeInsets.all(12),
                       child: Column(
                         children: [
-                          for (final item in const [
-                            'Timeline validated',
-                            'Textures packed',
-                            'Audio mixed',
+                          for (final (label, ok, badge) in [
+                            (
+                              'Timeline validated',
+                              est.valid,
+                              est.valid ? 'Ready' : 'Check',
+                            ),
+                            (
+                              'Android MediaCodec AVC',
+                              codecProbe?.hardwareAvcAvailable ?? false,
+                              (codecProbe?.hardwareAvcAvailable ?? false)
+                                  ? 'HW Ready'
+                                  : 'Device check',
+                            ),
+                            (
+                              'Storage headroom',
+                              est.valid,
+                              est.valid ? 'OK' : 'Low',
+                            ),
                           ]) ...[
                             Padding(
                               padding: const EdgeInsets.symmetric(vertical: 4),
                               child: Row(
                                 children: [
                                   Icon(
-                                    Icons.check_circle_rounded,
+                                    ok
+                                        ? Icons.check_circle_rounded
+                                        : Icons.info_outline_rounded,
                                     size: 16,
-                                    color: c.success,
+                                    color: ok ? c.success : c.warning,
                                   ),
                                   const SizedBox(width: 8),
                                   Expanded(
                                     child: Text(
-                                      item,
+                                      label,
                                       style: Theme.of(context)
                                           .textTheme
                                           .bodySmall
@@ -655,7 +755,10 @@ class _RenderStudioScreenState extends State<RenderStudioScreen> {
                                           ),
                                     ),
                                   ),
-                                  _RndPill(label: 'Ready', tint: c.success),
+                                  _RndPill(
+                                    label: badge,
+                                    tint: ok ? c.success : c.warning,
+                                  ),
                                 ],
                               ),
                             ),
@@ -728,15 +831,9 @@ class _RenderStudioScreenState extends State<RenderStudioScreen> {
                                 borderRadius: BorderRadius.circular(15),
                               ),
                             ),
-                            onPressed: () {
-                              ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    'Queued Preview Render ($_resolution · $_fps fps).',
-                                  ),
-                                ),
-                              );
-                            },
+                            onPressed: _rendering
+                                ? null
+                                : () => _enqueueAndRun(isPreview: true),
                             icon: Icon(
                               Icons.preview_rounded,
                               size: 16,
@@ -755,15 +852,9 @@ class _RenderStudioScreenState extends State<RenderStudioScreen> {
                             icon: Icons.rocket_launch_rounded,
                             minHeight: 46,
                             borderRadius: 15,
-                            onPressed: () {
-                              ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    'Started Final Render ($_qualityPreset · $_resolution · $_fps fps).',
-                                  ),
-                                ),
-                              );
-                            },
+                            onPressed: _rendering
+                                ? null
+                                : () => _enqueueAndRun(isPreview: false),
                           ),
                         ),
                       ],

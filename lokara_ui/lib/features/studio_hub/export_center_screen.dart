@@ -32,6 +32,7 @@ class _ExportCenterScreenState extends State<ExportCenterScreen> {
   bool _includeAudio = true;
   bool _embedMetadata = true;
   String _saveTarget = 'Gallery';
+  bool _exporting = false;
 
   static const _types = <(String, String, IconData, List<String>, String)>[
     (
@@ -71,31 +72,25 @@ class _ExportCenterScreenState extends State<ExportCenterScreen> {
     final gold = LokaraConceptPalette.goldMid(context);
     final project = widget.controller.activeProject;
     final activeType = _activeType;
+    final diskExports = widget.controller.listRealExports();
     final recentExports = <(String, String, IconData, Color)>[
-      (
-        'Great Flood · Final',
-        'MP4 · 182 MB · Today',
-        Icons.movie_creation_outlined,
-        c.info,
-      ),
-      (
-        'Lost World · Teaser',
-        'MP4 · 96 MB · Yesterday',
-        Icons.movie_creation_outlined,
-        c.accentLight,
-      ),
-      (
-        'Ark Model',
-        'GLB · 24 MB · 2 days ago',
-        Icons.view_in_ar_rounded,
-        c.warning,
-      ),
-      (
-        'Scene Plan v4',
-        'JSON · 0.2 MB · 3 days ago',
-        Icons.data_object_rounded,
-        c.success,
-      ),
+      for (final exp in diskExports)
+        (
+          exp.name,
+          '${exp.kind} · ${exp.sizeLabel}',
+          exp.kind == 'Video'
+              ? Icons.movie_creation_outlined
+              : exp.kind == 'Image'
+              ? Icons.image_outlined
+              : exp.kind == '3D Print'
+              ? Icons.print_outlined
+              : Icons.data_object_rounded,
+          exp.kind == 'Video'
+              ? c.info
+              : exp.kind == 'Image'
+              ? c.accentLight
+              : c.success,
+        ),
     ];
 
     return LokaraAmbientGlowBackdrop(
@@ -408,80 +403,92 @@ class _ExportCenterScreenState extends State<ExportCenterScreen> {
                     // RECENT EXPORTS
                     const LokaraSectionTitleBar(title: 'Recent Exports'),
                     const SizedBox(height: 8),
-                    LokaraBevelCard(
-                      borderRadius: 20,
-                      padding: EdgeInsets.zero,
-                      child: Column(
-                        children: [
-                          for (var i = 0; i < recentExports.length; i++) ...[
-                            if (i > 0)
+                    if (recentExports.isEmpty)
+                      LokaraBevelCard(
+                        borderRadius: 20,
+                        padding: const EdgeInsets.all(14),
+                        child: Text(
+                          'No exports yet. Tap Export Now to create a real file.',
+                          textAlign: TextAlign.center,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: c.textSecondary),
+                        ),
+                      )
+                    else
+                      LokaraBevelCard(
+                        borderRadius: 20,
+                        padding: EdgeInsets.zero,
+                        child: Column(
+                          children: [
+                            for (var i = 0; i < recentExports.length; i++) ...[
+                              if (i > 0)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                  ),
+                                  child: Divider(
+                                    height: 1,
+                                    color: c.divider.withValues(alpha: 0.35),
+                                  ),
+                                ),
                               Padding(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 12,
+                                  vertical: 9,
                                 ),
-                                child: Divider(
-                                  height: 1,
-                                  color: c.divider.withValues(alpha: 0.35),
-                                ),
-                              ),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 9,
-                              ),
-                              child: Row(
-                                children: [
-                                  LokaraThemeIconBadge(
-                                    icon: recentExports[i].$3,
-                                    tint: recentExports[i].$4,
-                                    size: 32,
-                                  ),
-                                  const SizedBox(width: 10),
-                                  Expanded(
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Text(
-                                          recentExports[i].$1,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .labelLarge
-                                              ?.copyWith(
-                                                color: c.heading,
-                                                fontWeight: FontWeight.w600,
-                                                fontSize: 13,
-                                              ),
-                                        ),
-                                        Text(
-                                          recentExports[i].$2,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .bodySmall
-                                              ?.copyWith(
-                                                color: c.textMuted,
-                                                fontSize: 10.8,
-                                              ),
-                                        ),
-                                      ],
+                                child: Row(
+                                  children: [
+                                    LokaraThemeIconBadge(
+                                      icon: recentExports[i].$3,
+                                      tint: recentExports[i].$4,
+                                      size: 32,
                                     ),
-                                  ),
-                                  Icon(
-                                    Icons.ios_share_rounded,
-                                    size: 18,
-                                    color: c.accentLight,
-                                  ),
-                                ],
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            recentExports[i].$1,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .labelLarge
+                                                ?.copyWith(
+                                                  color: c.heading,
+                                                  fontWeight: FontWeight.w600,
+                                                  fontSize: 13,
+                                                ),
+                                          ),
+                                          Text(
+                                            recentExports[i].$2,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .bodySmall
+                                                ?.copyWith(
+                                                  color: c.textMuted,
+                                                  fontSize: 10.8,
+                                                ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    Icon(
+                                      Icons.ios_share_rounded,
+                                      size: 18,
+                                      color: c.accentLight,
+                                    ),
+                                  ],
+                                ),
                               ),
-                            ),
+                            ],
                           ],
-                        ],
+                        ),
                       ),
-                    ),
                     const SizedBox(height: 14),
 
                     // BOTTOM ACTIONS
@@ -498,13 +505,11 @@ class _ExportCenterScreenState extends State<ExportCenterScreen> {
                               ),
                             ),
                             onPressed: () {
-                              ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    'Prepared $_format share package.',
-                                  ),
-                                ),
-                              );
+                              final msg = recentExports.isEmpty
+                                  ? 'Export a file first to share.'
+                                  : 'Ready to share: ${recentExports.first.$1}';
+                              ScaffoldMessenger.maybeOf(context)
+                                  ?.showSnackBar(SnackBar(content: Text(msg)));
                             },
                             icon: Icon(
                               Icons.share_rounded,
@@ -520,22 +525,29 @@ class _ExportCenterScreenState extends State<ExportCenterScreen> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: LokaraBevelButton(
-                            label: 'Export Now',
+                            label: _exporting ? 'Exporting...' : 'Export Now',
                             icon: Icons.file_download_rounded,
                             minHeight: 46,
                             borderRadius: 15,
-                            onPressed: () {
+                            onPressed: () async {
+                              if (_exporting) return;
                               if (_exportType == '3D Print' &&
                                   widget.onOpenPrintStudio != null) {
                                 widget.onOpenPrintStudio!();
                                 return;
                               }
+                              setState(() => _exporting = true);
+                              final res = await widget.controller
+                                  .exportProjectMedia(
+                                    exportType: _exportType,
+                                    format: _format,
+                                    includeAudio: _includeAudio,
+                                    embedMetadata: _embedMetadata,
+                                  );
+                              if (!mounted) return;
+                              setState(() => _exporting = false);
                               ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    'Exporting $_exportType ($_format) to $_saveTarget.',
-                                  ),
-                                ),
+                                SnackBar(content: Text(res.message)),
                               );
                             },
                           ),

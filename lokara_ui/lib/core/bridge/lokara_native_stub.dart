@@ -165,6 +165,9 @@ class LokaraNativeBridge {
   String? tryRunCharacterPathDemo(int seed) => null;
   String? tryGetCinematographySpec() => null;
   String? tryRunCinematographyDemo(int seed) => null;
+  String? tryGetExportPipelineSpec() => null;
+  String? tryValidateExportJob(String specJson, int availStorageMb) => null;
+  String? tryRunExportPipelineDemo(int seed) => null;
   String? tryRunDiagnostics(String auditedAtUtc) => null;
   String? trySaveUiState(String stateJson) => null;
   String? tryLoadUiState() => null;
