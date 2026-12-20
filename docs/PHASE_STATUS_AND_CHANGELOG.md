@@ -122,6 +122,15 @@
 | **12.2** | Local regeneration (`GeneratorProvenance`, downstream invalidation, preview-before-commit, single-object & region/chunk-scoped regeneration preserving unrelated nodes & atomic undo) | **`DONE_VERIFIED`** (Rust + CI) | `phase_12_acceptance_local_regen_preserves_unrelated_nodes_and_undo_works`, `region_scoped_regeneration_preserves_other_regions_and_reports_downstream` |
 | **12.3** | World inspection (`InspectionOverlayConfig`, `SceneInspectionReport`, landmarks, scale warnings, FFI spec & acceptance demo) | **`DONE_VERIFIED`** (Rust + CI) / **`IMPLEMENTED_NOT_VERIFIED`** (live GPU seam overlay & physical device) | `lokara_get_scene_editing_spec`, `lokara_run_scene_edit_acceptance_demo`, `phase_12_scene_editing_and_local_regen_ffi_work` |
 
+## Phase 13 — Character, Animal and Animation Systems
+
+| Sub-Phase | Scope | Status | Verification Evidence |
+| :--- | :--- | :--- | :--- |
+| **13.1** | Character base (`CharacterBodyParams`, skeleton hierarchy, `JointConstraint`, normalized `SkinWeight`, `ClothingSlot` PBR bindings, stable `entity_id` & `RigLodTier`) | **`DONE_VERIFIED`** (Rust + CI) / **`PARTIALLY_IMPLEMENTED`** (live GLES3 vertex skinning) | [01_character_animal_animation.md](phase_13/01_character_animal_animation.md), `lokara_engine::animation`, `pose_blending_skin_normalization_lod_and_herd_separation_work` |
+| **13.2** | Animation (`Idle`/`Walk`/`Run`/`HeadLook`/`Turn`/`StopStart`/`Jump`/`HandWave`/`Fly`, `blend_poses`, 2-bone IK prototype, terrain-grounded multi-shot path continuity) | **`DONE_VERIFIED`** (Rust + CI) | `phase_13_acceptance_character_walks_grounded_across_shots`, `lokara_run_character_path_demo` |
+| **13.3** | Animals (`Deer` quadruped rig, `Bird` wing-flap flight rig, deterministic `step_herd_separation`) | **`DONE_VERIFIED`** (Rust + CI) | `pose_blending_skin_normalization_lod_and_herd_separation_work` |
+| **13.4** | Face & rights-safe reference metadata (`FacialExpressionPreset`, clamped `FacialRigControls`, `ReferenceReconstructionMetadata` with `exact_identity_claimed: false`) | **`DONE_VERIFIED`** (Rust + CI) | `lokara_get_character_system_spec`, `phase_13_character_animal_animation_ffi_work` |
+
 ## Honest Status of Later Master Plan Phases
 
 | Gate / Scope | Honest Current State | Notes |

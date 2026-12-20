@@ -1569,3 +1569,29 @@ fn phase_12_scene_editing_and_local_regen_ffi_work() {
         assert_eq!(demo["data"]["undo_restored_count"], true);
     }
 }
+
+#[test]
+fn phase_13_character_animal_animation_ffi_work() {
+    use lokara_bridge::ffi::{
+        lokara_free_string, lokara_get_character_system_spec, lokara_run_character_path_demo,
+    };
+    use std::ffi::CStr;
+
+    unsafe {
+        let spec_ptr = lokara_get_character_system_spec();
+        let spec: serde_json::Value =
+            serde_json::from_str(CStr::from_ptr(spec_ptr).to_str().unwrap()).unwrap();
+        lokara_free_string(spec_ptr);
+        assert_eq!(spec["ok"], true);
+        assert_eq!(spec["data"]["supports_two_bone_ik"], true);
+        assert_eq!(spec["data"]["exact_identity_claimed"], false);
+
+        let demo_ptr = lokara_run_character_path_demo(98765);
+        let demo: serde_json::Value =
+            serde_json::from_str(CStr::from_ptr(demo_ptr).to_str().unwrap()).unwrap();
+        lokara_free_string(demo_ptr);
+        assert_eq!(demo["ok"], true);
+        assert_eq!(demo["data"]["all_grounded"], true);
+        assert_eq!(demo["data"]["consistent_identity_across_shots"], true);
+    }
+}

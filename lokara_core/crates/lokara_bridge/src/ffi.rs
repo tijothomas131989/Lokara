@@ -2171,6 +2171,36 @@ pub unsafe extern "C" fn lokara_run_scene_edit_acceptance_demo(
     }
 }
 
+/// Phase 13 returns the Character, Animal & Animation capability contract.
+#[no_mangle]
+pub extern "C" fn lokara_get_character_system_spec() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        Ok::<_, String>(crate::BridgeResponse::success(
+            lokara_engine::animation::CharacterSystemSpec::v1(),
+        ))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_get_character_system_spec"),
+    }
+}
+
+/// Phase 13 executes the grounded multi-shot Traveller path acceptance demo with IK & animal rigs.
+#[no_mangle]
+pub extern "C" fn lokara_run_character_path_demo(seed: u64) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        Ok::<_, String>(crate::BridgeResponse::success(
+            lokara_engine::animation::run_character_path_acceptance_demo(seed),
+        ))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_run_character_path_demo"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety

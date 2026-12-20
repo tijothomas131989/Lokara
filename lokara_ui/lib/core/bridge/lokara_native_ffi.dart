@@ -633,6 +633,14 @@ class LokaraNativeBridge {
           .lookupFunction<_LokaraStrU64Native, _LokaraStrU64Dart>(
             'lokara_run_scene_edit_acceptance_demo',
           );
+      _getCharacterSpec = _lib!
+          .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+            'lokara_get_character_system_spec',
+          );
+      _runCharacterDemo = _lib!
+          .lookupFunction<_LokaraU64Native, _LokaraU64Dart>(
+            'lokara_run_character_path_demo',
+          );
       _diag = _lib!.lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
         'lokara_run_diagnostics',
       );
@@ -788,6 +796,8 @@ class LokaraNativeBridge {
   _LokaraDirectorPipelineDart? _runDirectorPipeline;
   _LokaraNoArgDart? _getSceneEditingSpec;
   _LokaraStrU64Dart? _runSceneEditDemo;
+  _LokaraNoArgDart? _getCharacterSpec;
+  _LokaraU64Dart? _runCharacterDemo;
   _LokaraOneStrDart? _diag;
   _LokaraOneStrDart? _saveUiState;
   _LokaraNoArgDart? _loadUiState;
@@ -1513,6 +1523,18 @@ class LokaraNativeBridge {
     } finally {
       _freeAlloc(p1);
     }
+  }
+
+  String? tryGetCharacterSystemSpec() {
+    final fn = _getCharacterSpec;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryRunCharacterPathDemo(int seed) {
+    final fn = _runCharacterDemo;
+    if (fn == null) return null;
+    return _consumeUtf8(fn(seed));
   }
 
   String? trySaveWorldState(String projectId, String worldStateJson) {
