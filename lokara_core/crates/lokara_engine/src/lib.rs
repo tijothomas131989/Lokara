@@ -4,6 +4,7 @@
 pub mod animation;
 pub mod architecture;
 pub mod audio;
+pub mod cinematography;
 pub mod physics;
 pub mod scene_editing;
 pub mod streaming;

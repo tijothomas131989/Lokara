@@ -2201,6 +2201,36 @@ pub extern "C" fn lokara_run_character_path_demo(seed: u64) -> *mut c_char {
     }
 }
 
+/// Phase 14 returns the Camera, Cinematography & Timeline capability contract.
+#[no_mangle]
+pub extern "C" fn lokara_get_cinematography_spec() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        Ok::<_, String>(crate::BridgeResponse::success(
+            lokara_engine::cinematography::CinematographySpec::v1(),
+        ))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_get_cinematography_spec"),
+    }
+}
+
+/// Phase 14 runs the 3-shot establishing/tracking/close-up cinematography acceptance sequence.
+#[no_mangle]
+pub extern "C" fn lokara_run_cinematography_demo(seed: u64) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        Ok::<_, String>(crate::BridgeResponse::success(
+            lokara_engine::cinematography::run_cinematography_acceptance_demo(seed),
+        ))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_run_cinematography_demo"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety

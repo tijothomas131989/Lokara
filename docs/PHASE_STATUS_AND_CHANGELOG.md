@@ -131,6 +131,14 @@
 | **13.3** | Animals (`Deer` quadruped rig, `Bird` wing-flap flight rig, deterministic `step_herd_separation`) | **`DONE_VERIFIED`** (Rust + CI) | `pose_blending_skin_normalization_lod_and_herd_separation_work` |
 | **13.4** | Face & rights-safe reference metadata (`FacialExpressionPreset`, clamped `FacialRigControls`, `ReferenceReconstructionMetadata` with `exact_identity_claimed: false`) | **`DONE_VERIFIED`** (Rust + CI) | `lokara_get_character_system_spec`, `phase_13_character_animal_animation_ffi_work` |
 
+## Phase 14 — Camera, Cinematography and Timeline
+
+| Sub-Phase | Scope | Status | Verification Evidence |
+| :--- | :--- | :--- | :--- |
+| **14.1** | Camera (35mm focal-length ↔ FOV mapping, `CameraOptics`, Orbit/Free/Follow/Spline modes, Catmull-Rom spline, `CAM-001` collision guard, optional shake & DoF metadata) | **`DONE_VERIFIED`** (Rust + CI) / **`PARTIALLY_IMPLEMENTED`** (hardware bokeh DoF deferred) | [01_camera_cinematography_timeline.md](phase_14/01_camera_cinematography_timeline.md), `lokara_engine::cinematography`, `focal_length_roundtrip_spline_and_clip_ops_work` |
+| **14.2** | Shot management (`DirectorShot`, `ShotPurpose`, `TransitionType`, subject target, continuity tags & single-frame preview) | **`DONE_VERIFIED`** (Rust + CI) | `phase_14_acceptance_three_shot_sequence_stays_grounded_and_undoable` |
+| **14.3** | Timeline (`CinematicTimeline`, `fps`/`timebase_hz`, Camera/Animation/Audio/Event tracks, clip move/trim, keyframes, 32-step undo/redo & selective shot rerender range) | **`DONE_VERIFIED`** (Rust + CI) | `lokara_get_cinematography_spec`, `lokara_run_cinematography_demo`, `phase_14_cinematography_and_timeline_ffi_work` |
+
 ## Honest Status of Later Master Plan Phases
 
 | Gate / Scope | Honest Current State | Notes |

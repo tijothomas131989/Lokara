@@ -4004,9 +4004,9 @@ explanation: "$safeExpl"
       const LokaraSubsystemHealth(
         id: 'camera_timeline',
         name: 'Camera, Animation & Timeline',
-        status: LokaraSubsystemStatus.warning,
+        status: LokaraSubsystemStatus.healthy,
         severity: LokaraSeverity.low,
-        summary: 'UI scrubber staged; live 3-shot viewport playback queued for Phase 14.',
+        summary: 'Phases 13 & 14 rigs/IK/blending, 35mm focal-to-FOV, Catmull-Rom splines, multi-track timeline & selective shot rerender wired via FFI.',
         latencyMs: 1,
       ),
       const LokaraSubsystemHealth(

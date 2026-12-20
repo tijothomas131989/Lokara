@@ -1595,3 +1595,30 @@ fn phase_13_character_animal_animation_ffi_work() {
         assert_eq!(demo["data"]["consistent_identity_across_shots"], true);
     }
 }
+
+#[test]
+fn phase_14_cinematography_and_timeline_ffi_work() {
+    use lokara_bridge::ffi::{
+        lokara_free_string, lokara_get_cinematography_spec, lokara_run_cinematography_demo,
+    };
+    use std::ffi::CStr;
+
+    unsafe {
+        let spec_ptr = lokara_get_cinematography_spec();
+        let spec: serde_json::Value =
+            serde_json::from_str(CStr::from_ptr(spec_ptr).to_str().unwrap()).unwrap();
+        lokara_free_string(spec_ptr);
+        assert_eq!(spec["ok"], true);
+        assert_eq!(spec["data"]["supports_spline_paths"], true);
+        assert_eq!(spec["data"]["supports_selective_shot_rerender"], true);
+
+        let demo_ptr = lokara_run_cinematography_demo(98765);
+        let demo: serde_json::Value =
+            serde_json::from_str(CStr::from_ptr(demo_ptr).to_str().unwrap()).unwrap();
+        lokara_free_string(demo_ptr);
+        assert_eq!(demo["ok"], true);
+        assert_eq!(demo["data"]["shot_count"], 3);
+        assert_eq!(demo["data"]["all_cameras_above_terrain"], true);
+        assert_eq!(demo["data"]["undo_restored_duration"], true);
+    }
+}

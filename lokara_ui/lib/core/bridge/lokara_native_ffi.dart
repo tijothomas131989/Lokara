@@ -641,6 +641,14 @@ class LokaraNativeBridge {
           .lookupFunction<_LokaraU64Native, _LokaraU64Dart>(
             'lokara_run_character_path_demo',
           );
+      _getCinematographySpec = _lib!
+          .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+            'lokara_get_cinematography_spec',
+          );
+      _runCinematographyDemo = _lib!
+          .lookupFunction<_LokaraU64Native, _LokaraU64Dart>(
+            'lokara_run_cinematography_demo',
+          );
       _diag = _lib!.lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
         'lokara_run_diagnostics',
       );
@@ -798,6 +806,8 @@ class LokaraNativeBridge {
   _LokaraStrU64Dart? _runSceneEditDemo;
   _LokaraNoArgDart? _getCharacterSpec;
   _LokaraU64Dart? _runCharacterDemo;
+  _LokaraNoArgDart? _getCinematographySpec;
+  _LokaraU64Dart? _runCinematographyDemo;
   _LokaraOneStrDart? _diag;
   _LokaraOneStrDart? _saveUiState;
   _LokaraNoArgDart? _loadUiState;
@@ -1533,6 +1543,18 @@ class LokaraNativeBridge {
 
   String? tryRunCharacterPathDemo(int seed) {
     final fn = _runCharacterDemo;
+    if (fn == null) return null;
+    return _consumeUtf8(fn(seed));
+  }
+
+  String? tryGetCinematographySpec() {
+    final fn = _getCinematographySpec;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryRunCinematographyDemo(int seed) {
+    final fn = _runCinematographyDemo;
     if (fn == null) return null;
     return _consumeUtf8(fn(seed));
   }
