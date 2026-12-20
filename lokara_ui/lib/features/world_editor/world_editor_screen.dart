@@ -420,6 +420,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
   Future<void> _saveCurrentWorldState() async {
     if (_isSavingPersistence) return;
     setState(() => _isSavingPersistence = true);
+    unawaited(_captureProjectSnapshot());
     final pid = widget.controller.activeProject.projectId;
     final now = DateTime.now().toUtc().toIso8601String();
     final stateJson = <String, dynamic>{
@@ -2882,6 +2883,15 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
             ),
           ],
         ),
+        if (_savedWorldStatus.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Text(
+            _savedWorldStatus,
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: c.textSecondary, fontWeight: FontWeight.w600),
+          ),
+        ],
       ],
     );
 

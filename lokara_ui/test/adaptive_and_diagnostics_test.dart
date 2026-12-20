@@ -2938,7 +2938,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(saveWorldChip);
       await tester.pumpAndSettle();
-      expect(find.textContaining('World saved'), findsOneWidget);
+      expect(find.textContaining('World saved'), findsWidgets);
 
       // Simulate closing and reopening the editor from persisted storage
       await tester.pumpWidget(
@@ -2949,13 +2949,23 @@ void main() {
       await tester.pumpAndSettle();
 
       final listScroll2 = find.byType(Scrollable).first;
+      final toolTerrainReopen = find.text('Terrain');
+      await tester.scrollUntilVisible(
+        find.text('World Tools'),
+        200,
+        scrollable: listScroll2,
+      );
+      await tester.ensureVisible(toolTerrainReopen.first);
+      await tester.pumpAndSettle();
+      await tester.tap(toolTerrainReopen.first);
+      await tester.pumpAndSettle();
       final statusFinder = find.textContaining('Restored mode=integrated');
       await tester.scrollUntilVisible(
         statusFinder,
         200,
         scrollable: listScroll2,
       );
-      expect(statusFinder, findsOneWidget);
+      expect(statusFinder, findsWidgets);
       expect(find.textContaining('4 territories'), findsOneWidget);
     },
   );
