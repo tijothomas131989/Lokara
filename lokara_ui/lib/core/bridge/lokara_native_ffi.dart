@@ -121,6 +121,23 @@ typedef _LokaraIntegratedWorldDart = ffi.Pointer<ffi.Char> Function(
   int,
 );
 
+typedef _LokaraPhysicsPreviewNative = ffi.Pointer<ffi.Char> Function(
+  ffi.Uint64,
+  ffi.Uint32,
+  ffi.Uint32,
+  ffi.Float,
+  ffi.Uint32,
+  ffi.Uint32,
+);
+typedef _LokaraPhysicsPreviewDart = ffi.Pointer<ffi.Char> Function(
+  int,
+  int,
+  int,
+  double,
+  int,
+  int,
+);
+
 typedef _LokaraOneStrNative = ffi.Pointer<ffi.Char> Function(
   ffi.Pointer<ffi.Char>,
 );
@@ -509,6 +526,15 @@ class LokaraNativeBridge {
             _LokaraIntegratedWorldNative,
             _LokaraIntegratedWorldDart
           >('lokara_generate_integrated_world_preview');
+      _getPhysicsSpec = _lib!
+          .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+            'lokara_get_physics_system_spec',
+          );
+      _runPhysicsPreview = _lib!
+          .lookupFunction<
+            _LokaraPhysicsPreviewNative,
+            _LokaraPhysicsPreviewDart
+          >('lokara_run_physics_simulation_preview');
       _diag = _lib!.lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
         'lokara_run_diagnostics',
       );
@@ -648,6 +674,8 @@ class LokaraNativeBridge {
   _LokaraTwoStrDart? _saveTerritoryIdentities;
   _LokaraOneStrDart? _loadTerritoryIdentities;
   _LokaraIntegratedWorldDart? _genIntegratedWorld;
+  _LokaraNoArgDart? _getPhysicsSpec;
+  _LokaraPhysicsPreviewDart? _runPhysicsPreview;
   _LokaraOneStrDart? _diag;
   _LokaraOneStrDart? _saveUiState;
   _LokaraNoArgDart? _loadUiState;
@@ -1218,6 +1246,27 @@ class LokaraNativeBridge {
     } finally {
       _freeAlloc(ptr);
     }
+  }
+
+  String? tryGetPhysicsSystemSpec() {
+    final fn = _getPhysicsSpec;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryRunPhysicsSimulationPreview(
+    int seed,
+    int fidelityCode,
+    int weatherCode,
+    double windSpeedMs,
+    int bodyCount,
+    int steps,
+  ) {
+    final fn = _runPhysicsPreview;
+    if (fn == null) return null;
+    return _consumeUtf8(
+      fn(seed, fidelityCode, weatherCode, windSpeedMs, bodyCount, steps),
+    );
   }
 
   String? trySaveWorldState(String projectId, String worldStateJson) {

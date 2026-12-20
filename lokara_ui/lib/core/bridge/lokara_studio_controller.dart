@@ -873,6 +873,53 @@ class LokaraStudioController extends ChangeNotifier {
     return null;
   }
 
+  /// Phase 8 returns the Physics & Environmental Simulation capability contract.
+  LokaraPhysicsSystemSpec get physicsSystemSpec {
+    if (_nativeConnected) {
+      final resp = _decodeBridgeResponse(
+        LokaraNativeBridge.instance.tryGetPhysicsSystemSpec(),
+      );
+      if (resp != null &&
+          resp['ok'] == true &&
+          resp['data'] is Map<String, dynamic>) {
+        return LokaraPhysicsSystemSpec.fromRustJson(
+          resp['data'] as Map<String, dynamic>,
+        );
+      }
+    }
+    return LokaraPhysicsSystemSpec.fallbackV1;
+  }
+
+  /// Phase 8 runs a deterministic rigid-body, capsule grounding & environmental preview via Rust FFI.
+  LokaraPhysicsPreviewData? tryRunPhysicsSimulationPreview({
+    required int seed,
+    required int fidelityCode,
+    required int weatherCode,
+    required double windSpeedMs,
+    int bodyCount = 18,
+    int steps = 60,
+  }) {
+    if (!_nativeConnected) return null;
+    final resp = _decodeBridgeResponse(
+      LokaraNativeBridge.instance.tryRunPhysicsSimulationPreview(
+        seed,
+        fidelityCode,
+        weatherCode,
+        windSpeedMs,
+        bodyCount,
+        steps,
+      ),
+    );
+    if (resp != null &&
+        resp['ok'] == true &&
+        resp['data'] is Map<String, dynamic>) {
+      return LokaraPhysicsPreviewData.fromRustJson(
+        resp['data'] as Map<String, dynamic>,
+      );
+    }
+    return null;
+  }
+
   // Fallback durable session maps when running pure-Dart widget tests without Rust .so
   final Map<String, Map<String, dynamic>> _fallbackSavedWorlds = {};
   final Map<String, List<Map<String, dynamic>>> _fallbackSavedTerritories = {};
@@ -3910,9 +3957,9 @@ explanation: "$safeExpl"
       const LokaraSubsystemHealth(
         id: 'physics_sim',
         name: 'Physics & Environmental Simulation',
-        status: LokaraSubsystemStatus.warning,
+        status: LokaraSubsystemStatus.healthy,
         severity: LokaraSeverity.low,
-        summary: 'Fixed-timestep Rust tests pass; real-time simulation loop queued for Phase 8.',
+        summary: 'Phase 8 deterministic fixed-step rigid-body, capsule grounding, wind/weather & buoyancy solver wired via FFI (optional Rapier3D deferred).',
         latencyMs: 1,
       ),
       const LokaraSubsystemHealth(

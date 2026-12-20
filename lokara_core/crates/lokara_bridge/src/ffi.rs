@@ -1824,6 +1824,52 @@ pub extern "C" fn lokara_generate_integrated_world_preview(
     }
 }
 
+/// Phase 8 returns the Physics & Environmental Simulation capability contract (`8.1–8.4`).
+#[no_mangle]
+pub extern "C" fn lokara_get_physics_system_spec() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        Ok::<_, String>(crate::BridgeResponse::success(
+            lokara_engine::physics::PhysicsSystemSpec::v1(),
+        ))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_get_physics_system_spec"),
+    }
+}
+
+/// Phase 8 runs a deterministic fixed-timestep rigid-body, capsule grounding, and
+/// environmental effects verification preview (`8.1–8.4`).
+#[no_mangle]
+pub extern "C" fn lokara_run_physics_simulation_preview(
+    seed: u64,
+    fidelity_code: u32,
+    weather_code: u32,
+    wind_speed_m_s: f32,
+    body_count: u32,
+    steps: u32,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let fidelity = lokara_engine::physics::SimulationFidelity::from_code(fidelity_code);
+        let weather = lokara_engine::physics::WeatherKind::from_code(weather_code);
+        let payload = lokara_engine::physics::run_physics_simulation_preview(
+            seed,
+            fidelity,
+            weather,
+            wind_speed_m_s,
+            body_count as usize,
+            steps,
+        );
+        Ok::<_, String>(crate::BridgeResponse::success(payload))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_run_physics_simulation_preview"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety

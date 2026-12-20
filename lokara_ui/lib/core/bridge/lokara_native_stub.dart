@@ -126,6 +126,15 @@ class LokaraNativeBridge {
     double windStrength,
     int architectureFloors,
   ) => null;
+  String? tryGetPhysicsSystemSpec() => null;
+  String? tryRunPhysicsSimulationPreview(
+    int seed,
+    int fidelityCode,
+    int weatherCode,
+    double windSpeedMs,
+    int bodyCount,
+    int steps,
+  ) => null;
   String? tryRunDiagnostics(String auditedAtUtc) => null;
   String? trySaveUiState(String stateJson) => null;
   String? tryLoadUiState() => null;

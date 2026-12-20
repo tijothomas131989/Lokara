@@ -12,6 +12,7 @@ import '../../core/design_system/theme/lokara_color_tokens.dart';
 import '../../core/design_system/widgets/center_aligned_sections.dart';
 import '../../core/design_system/widgets/lokara_cards.dart';
 import '../../core/design_system/widgets/lokara_concept_primitives.dart';
+import 'phase8_physics_panel.dart';
 import 'software_viewport_painter.dart';
 import 'world_editor_concept_widgets.dart';
 
@@ -2770,6 +2771,11 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                           const SizedBox(height: 16),
                           streamingSystemPane,
                           const SizedBox(height: 16),
+                          Phase8PhysicsPanel(
+                            controller: widget.controller,
+                            seed: _effectiveSeed,
+                          ),
+                          const SizedBox(height: 16),
                           visualQualityPane,
                           const SizedBox(height: 16),
                           lightingAndLifecyclePane,
@@ -2792,6 +2798,11 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                           architectureSystemPane,
                           const SizedBox(height: 16),
                           streamingSystemPane,
+                          const SizedBox(height: 16),
+                          Phase8PhysicsPanel(
+                            controller: widget.controller,
+                            seed: _effectiveSeed,
+                          ),
                           const SizedBox(height: 16),
                           visualQualityPane,
                           const SizedBox(height: 16),

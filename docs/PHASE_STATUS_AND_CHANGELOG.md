@@ -80,6 +80,15 @@
 | **7.6** | World Streaming (chunk manager, visible selection, priority queue, unload policy, LOD0/1/2 rings, bounded LRU cache & memory-pressure trim) | **`DONE_VERIFIED`** (CI) | [76_world_streaming.md](phase_7/76_world_streaming.md), `lokara_engine::streaming`, 2 FFI endpoints & widget test |
 | **7.P0** | Durable World Save/Reopen & Integrated Phase 7 Scene (`world/world_state.json`, `.bak` recovery, `Save World` / `Reopen World` / `Integrated World (7.1–7.6)`) | **`DONE_VERIFIED`** (CI) | `lokara_engine::world_persistence`, `FileProjectRepository::save_world_state`, `p0_world_state_and_territory_identity_persist_recover_and_reopen_across_restart` & Flutter reopen widget test |
 
+## Phase 8 — Physics and Environmental Simulation
+
+| Sub-Phase | Scope | Status | Verification Evidence |
+| :--- | :--- | :--- | :--- |
+| **8.1** | Rigid-body foundation (`BodyType`, mass/density, gravity, `Sphere`/`Box`/`Capsule`/`Heightfield`, friction, restitution, linear/angular velocity, fixed timestep, layer/mask filters & deterministic scenarios) | **`DONE_VERIFIED`** (Rust + CI) | [01_physics_and_environment.md](phase_8/01_physics_and_environment.md), `lokara_engine::physics`, 7 unit tests + `phase_8_physics_spec_and_simulation_preview_ffi_work` |
+| **8.2** | Movement & grounding (`CharacterCapsule`, slope limits, step height, AABB obstacle push-out, world bounds & damped `CAM-001` follow camera) | **`DONE_VERIFIED`** (Rust + CI) | `step_character_controller`, `compute_camera_follow_position`, grounding/obstacle test |
+| **8.3** | Environmental effects (`WindField` + vegetation sway, bounded `Rain`/`Snow`/`Storm` particles, `FogConfig`, `TemperatureField`, river flow, Archimedes buoyancy & `RuleRegistry` retrieval) | **`DONE_VERIFIED`** (Rust + CI) | `lokara_engine::physics` env tests, reuses `lokara_engine::water` & Phase 3 `RuleRegistry` |
+| **8.4** | Fidelity & diagnostics (`Simplified`/`Balanced`/`Advanced`, approximation warnings, frame budgets, stress test, FFI + `Phase8PhysicsPanel` UI) | **`DONE_VERIFIED`** (CI) / **`IMPLEMENTED_NOT_VERIFIED`** (physical device) | `lokara_get_physics_system_spec`, `lokara_run_physics_simulation_preview`, `Phase8PhysicsPanel` & 20-theme widget test |
+
 ## Honest Status of Later Master Plan Phases
 
 | Gate / Scope | Honest Current State | Notes |

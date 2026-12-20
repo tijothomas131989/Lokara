@@ -4683,3 +4683,147 @@ class LokaraWorldStreamingPreviewData {
     );
   }
 }
+
+/// Phase 8 capability contract matching `lokara_get_physics_system_spec`.
+class LokaraPhysicsSystemSpec {
+  const LokaraPhysicsSystemSpec({
+    required this.specVersion,
+    required this.backend,
+    required this.rapierFeatureDeferred,
+    required this.gravityDefaultYMps2,
+    required this.bodyTypes,
+    required this.collisionShapes,
+    required this.weatherKinds,
+    required this.fidelityModes,
+    required this.honestyNotice,
+    required this.loadedFromRustFfi,
+  });
+
+  final String specVersion;
+  final String backend;
+  final bool rapierFeatureDeferred;
+  final double gravityDefaultYMps2;
+  final List<String> bodyTypes;
+  final List<String> collisionShapes;
+  final List<String> weatherKinds;
+  final List<String> fidelityModes;
+  final String honestyNotice;
+  final bool loadedFromRustFfi;
+
+  factory LokaraPhysicsSystemSpec.fromRustJson(Map<String, dynamic> json) {
+    return LokaraPhysicsSystemSpec(
+      specVersion: (json['spec_version'] as String?) ?? '1.0.0',
+      backend:
+          (json['backend'] as String?) ?? 'lokara_deterministic_fixed_step_v1',
+      rapierFeatureDeferred: (json['rapier_feature_deferred'] as bool?) ?? true,
+      gravityDefaultYMps2:
+          ((json['gravity_default_y_m_s2'] as num?) ?? -9.80665).toDouble(),
+      bodyTypes: ((json['body_types'] as List<dynamic>?) ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+      collisionShapes:
+          ((json['collision_shapes'] as List<dynamic>?) ?? const [])
+              .map((e) => e.toString())
+              .toList(),
+      weatherKinds: ((json['weather_kinds'] as List<dynamic>?) ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+      fidelityModes: ((json['fidelity_modes'] as List<dynamic>?) ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+      honestyNotice: (json['honesty_notice'] as String?) ?? '',
+      loadedFromRustFfi: true,
+    );
+  }
+
+  static const LokaraPhysicsSystemSpec fallbackV1 = LokaraPhysicsSystemSpec(
+    specVersion: '1.0.0',
+    backend: 'lokara_deterministic_fixed_step_v1',
+    rapierFeatureDeferred: true,
+    gravityDefaultYMps2: -9.80665,
+    bodyTypes: ['static', 'kinematic', 'dynamic'],
+    collisionShapes: ['sphere', 'box', 'capsule', 'heightfield'],
+    weatherKinds: ['clear', 'rain', 'snow', 'storm'],
+    fidelityModes: ['Simplified', 'Balanced', 'Advanced'],
+    honestyNotice: 'Lightweight deterministic rigid-body, capsule grounding, and analytical environmental approximations built for 4 GB+ Android devices.',
+    loadedFromRustFfi: false,
+  );
+}
+
+/// Phase 8 deterministic simulation preview result (`lokara_run_physics_simulation_preview`).
+class LokaraPhysicsPreviewData {
+  const LokaraPhysicsPreviewData({
+    required this.seed,
+    required this.fidelity,
+    required this.weather,
+    required this.gravityBouncePassed,
+    required this.frictionSlidePassed,
+    required this.layerMaskPassed,
+    required this.characterGroundingPassed,
+    required this.obstacleBlocked,
+    required this.precipitationCount,
+    required this.fogVisibilityAt50m,
+    required this.temperatureC,
+    required this.buoyancyForceN,
+    required this.stepElapsedMs,
+    required this.frameBudgetMs,
+    required this.withinBudget,
+    required this.totalBodies,
+    required this.approximationWarnings,
+    required this.loadedFromRustFfi,
+  });
+
+  final int seed;
+  final String fidelity;
+  final String weather;
+  final bool gravityBouncePassed;
+  final bool frictionSlidePassed;
+  final bool layerMaskPassed;
+  final bool characterGroundingPassed;
+  final bool obstacleBlocked;
+  final int precipitationCount;
+  final double fogVisibilityAt50m;
+  final double temperatureC;
+  final double buoyancyForceN;
+  final double stepElapsedMs;
+  final double frameBudgetMs;
+  final bool withinBudget;
+  final int totalBodies;
+  final List<String> approximationWarnings;
+  final bool loadedFromRustFfi;
+
+  bool get allChecksPassed =>
+      gravityBouncePassed &&
+      frictionSlidePassed &&
+      layerMaskPassed &&
+      characterGroundingPassed;
+
+  factory LokaraPhysicsPreviewData.fromRustJson(Map<String, dynamic> json) {
+    final diag = (json['diagnostics'] as Map<String, dynamic>?) ?? const {};
+    return LokaraPhysicsPreviewData(
+      seed: ((json['seed'] as num?) ?? 0).toInt(),
+      fidelity: (json['fidelity'] as String?) ?? 'Balanced',
+      weather: (json['weather'] as String?) ?? 'Clear',
+      gravityBouncePassed: (json['gravity_bounce_passed'] as bool?) ?? false,
+      frictionSlidePassed: (json['friction_slide_passed'] as bool?) ?? false,
+      layerMaskPassed: (json['layer_mask_passed'] as bool?) ?? false,
+      characterGroundingPassed:
+          (json['character_grounding_passed'] as bool?) ?? false,
+      obstacleBlocked: (json['obstacle_blocked'] as bool?) ?? false,
+      precipitationCount: ((json['precipitation_count'] as num?) ?? 0).toInt(),
+      fogVisibilityAt50m: ((json['fog_visibility_at_50m'] as num?) ?? 1.0)
+          .toDouble(),
+      temperatureC: ((json['temperature_c'] as num?) ?? 20.0).toDouble(),
+      buoyancyForceN: ((json['buoyancy_force_n'] as num?) ?? 0.0).toDouble(),
+      stepElapsedMs: ((diag['step_elapsed_ms'] as num?) ?? 0.0).toDouble(),
+      frameBudgetMs: ((diag['frame_budget_ms'] as num?) ?? 4.0).toDouble(),
+      withinBudget: (diag['within_budget'] as bool?) ?? true,
+      totalBodies: ((diag['total_bodies'] as num?) ?? 0).toInt(),
+      approximationWarnings:
+          ((diag['approximation_warnings'] as List<dynamic>?) ?? const [])
+              .map((e) => e.toString())
+              .toList(),
+      loadedFromRustFfi: true,
+    );
+  }
+}

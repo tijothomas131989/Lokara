@@ -27,6 +27,7 @@ import 'package:lokara_ui/features/studio_hub/print_studio_screen.dart';
 import 'package:lokara_ui/features/studio_hub/render_studio_screen.dart';
 import 'package:lokara_ui/features/studio_hub/studio_hub_screens.dart';
 import 'package:lokara_ui/features/studio_hub/timeline_editor_screen.dart';
+import 'package:lokara_ui/features/world_editor/phase8_physics_panel.dart';
 import 'package:lokara_ui/features/world_editor/software_viewport_painter.dart';
 import 'package:lokara_ui/features/world_editor/world_editor_screen.dart';
 import 'package:lokara_ui/features/world_logic/agents_logic_screen.dart';
@@ -4846,6 +4847,59 @@ void main() {
       await tester.tap(stlOpt);
       await tester.pump();
       expect(find.text('Export STL'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Phase 8 Physics & Environment panel runs simulation preview across all 20 themes',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final ctrl = LokaraStudioController();
+      final themeCtrl = LokaraThemeController();
+      addTearDown(ctrl.dispose);
+      addTearDown(themeCtrl.dispose);
+
+      for (final family in LokaraThemeFamily.values) {
+        for (final mode in LokaraThemeMode.values) {
+          themeCtrl.setFamily(family);
+          themeCtrl.setMode(mode);
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: LokaraThemeFactory.buildThemeData(
+                family: themeCtrl.family,
+                mode: themeCtrl.mode,
+              ),
+              home: Scaffold(
+                body: SingleChildScrollView(
+                  child: Phase8PhysicsPanel(controller: ctrl, seed: 42),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(find.text('Physics & Environment (8.1–8.4)'), findsOneWidget);
+        }
+      }
+
+      await tester.tap(find.text('Simplified'));
+      await tester.pump();
+      await tester.tap(find.text('Snow'));
+      await tester.pump();
+      await tester.tap(find.text('Run Physics Check (8.1–8.4)'));
+      await tester.pump();
+
+      expect(find.text('✓ Gravity Bounce'), findsOneWidget);
+      expect(find.text('✓ Friction Slide'), findsOneWidget);
+      expect(find.text('✓ Layer Mask'), findsOneWidget);
+      expect(find.text('✓ Capsule Ground'), findsOneWidget);
+      expect(find.textContaining('Particles: 64'), findsOneWidget);
+      expect(
+        find.textContaining('Analytical Archimedes buoyancy approximation'),
+        findsOneWidget,
+      );
     },
   );
 }

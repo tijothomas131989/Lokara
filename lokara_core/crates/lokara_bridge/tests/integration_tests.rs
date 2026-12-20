@@ -1349,3 +1349,40 @@ fn p0_world_state_and_territory_identity_persist_recover_and_reopen_across_resta
 
     let _ = fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn phase_8_physics_spec_and_simulation_preview_ffi_work() {
+    use lokara_bridge::ffi::{
+        lokara_free_string, lokara_get_physics_system_spec, lokara_run_physics_simulation_preview,
+    };
+    use std::ffi::CStr;
+
+    unsafe {
+        let spec_ptr = lokara_get_physics_system_spec();
+        assert!(!spec_ptr.is_null());
+        let spec_json: serde_json::Value =
+            serde_json::from_str(CStr::from_ptr(spec_ptr).to_str().unwrap()).unwrap();
+        lokara_free_string(spec_ptr);
+        assert_eq!(spec_json["ok"], true);
+        assert_eq!(
+            spec_json["data"]["backend"],
+            "lokara_deterministic_fixed_step_v1"
+        );
+        assert_eq!(spec_json["data"]["rapier_feature_deferred"], true);
+
+        let sim_ptr = lokara_run_physics_simulation_preview(42, 1, 1, 4.5, 18, 60);
+        assert!(!sim_ptr.is_null());
+        let sim_json: serde_json::Value =
+            serde_json::from_str(CStr::from_ptr(sim_ptr).to_str().unwrap()).unwrap();
+        lokara_free_string(sim_ptr);
+        assert_eq!(sim_json["ok"], true);
+        assert_eq!(sim_json["data"]["fidelity"], "Balanced");
+        assert_eq!(sim_json["data"]["weather"], "Rain");
+        assert_eq!(sim_json["data"]["gravity_bounce_passed"], true);
+        assert_eq!(sim_json["data"]["friction_slide_passed"], true);
+        assert_eq!(sim_json["data"]["layer_mask_passed"], true);
+        assert_eq!(sim_json["data"]["character_grounding_passed"], true);
+        assert!(sim_json["data"]["precipitation_count"].as_u64().unwrap() > 0);
+        assert!(sim_json["data"]["buoyancy_force_n"].as_f64().unwrap() > 0.0);
+    }
+}
