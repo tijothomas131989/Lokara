@@ -1543,3 +1543,29 @@ fn phase_11_ai_director_pipeline_ffi_produces_validated_pbr_bundle() {
         );
     }
 }
+
+#[test]
+fn phase_12_scene_editing_and_local_regen_ffi_work() {
+    use lokara_bridge::ffi::{
+        lokara_free_string, lokara_get_scene_editing_spec, lokara_run_scene_edit_acceptance_demo,
+    };
+    use std::ffi::{CStr, CString};
+
+    unsafe {
+        let spec_ptr = lokara_get_scene_editing_spec();
+        let spec: serde_json::Value =
+            serde_json::from_str(CStr::from_ptr(spec_ptr).to_str().unwrap()).unwrap();
+        lokara_free_string(spec_ptr);
+        assert_eq!(spec["ok"], true);
+        assert_eq!(spec["data"]["supports_local_regen_preview"], true);
+
+        let pid = CString::new("mountain_valley_01").unwrap();
+        let demo_ptr = lokara_run_scene_edit_acceptance_demo(pid.as_ptr(), 98765);
+        let demo: serde_json::Value =
+            serde_json::from_str(CStr::from_ptr(demo_ptr).to_str().unwrap()).unwrap();
+        lokara_free_string(demo_ptr);
+        assert_eq!(demo["ok"], true);
+        assert_eq!(demo["data"]["unrelated_nodes_preserved"], true);
+        assert_eq!(demo["data"]["undo_restored_count"], true);
+    }
+}

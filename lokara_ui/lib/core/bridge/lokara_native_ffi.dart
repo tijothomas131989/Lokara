@@ -625,6 +625,14 @@ class LokaraNativeBridge {
             _LokaraDirectorPipelineNative,
             _LokaraDirectorPipelineDart
           >('lokara_run_ai_director_pipeline');
+      _getSceneEditingSpec = _lib!
+          .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+            'lokara_get_scene_editing_spec',
+          );
+      _runSceneEditDemo = _lib!
+          .lookupFunction<_LokaraStrU64Native, _LokaraStrU64Dart>(
+            'lokara_run_scene_edit_acceptance_demo',
+          );
       _diag = _lib!.lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
         'lokara_run_diagnostics',
       );
@@ -778,6 +786,8 @@ class LokaraNativeBridge {
   _LokaraU64Dart? _runOrchestratorDemo;
   _LokaraNoArgDart? _getDirectorSpec;
   _LokaraDirectorPipelineDart? _runDirectorPipeline;
+  _LokaraNoArgDart? _getSceneEditingSpec;
+  _LokaraStrU64Dart? _runSceneEditDemo;
   _LokaraOneStrDart? _diag;
   _LokaraOneStrDart? _saveUiState;
   _LokaraNoArgDart? _loadUiState;
@@ -1485,6 +1495,23 @@ class LokaraNativeBridge {
     } finally {
       _freeAlloc(p1);
       _freeAlloc(p2);
+    }
+  }
+
+  String? tryGetSceneEditingSpec() {
+    final fn = _getSceneEditingSpec;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryRunSceneEditAcceptanceDemo(String projectId, int seed) {
+    final fn = _runSceneEditDemo;
+    if (fn == null) return null;
+    final p1 = _allocUtf8(projectId);
+    try {
+      return _consumeUtf8(fn(p1, seed));
+    } finally {
+      _freeAlloc(p1);
     }
   }
 

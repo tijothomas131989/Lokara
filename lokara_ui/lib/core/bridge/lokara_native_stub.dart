@@ -159,6 +159,8 @@ class LokaraNativeBridge {
     required bool hasReferences,
     required bool includeAudio,
   }) => null;
+  String? tryGetSceneEditingSpec() => null;
+  String? tryRunSceneEditAcceptanceDemo(String projectId, int seed) => null;
   String? tryRunDiagnostics(String auditedAtUtc) => null;
   String? trySaveUiState(String stateJson) => null;
   String? tryLoadUiState() => null;

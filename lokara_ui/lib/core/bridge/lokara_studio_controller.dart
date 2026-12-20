@@ -3953,10 +3953,10 @@ explanation: "$safeExpl"
       ),
       const LokaraSubsystemHealth(
         id: 'world_engine',
-        name: 'Procedural Geometry & World Engine',
-        status: LokaraSubsystemStatus.warning,
+        name: 'Procedural Geometry & Scene Editing',
+        status: LokaraSubsystemStatus.healthy,
         severity: LokaraSeverity.low,
-        summary: 'Rust generators unit-tested; live viewport mesh streaming queued after Phase 0.2/5.',
+        summary: 'Phase 7 generators & Phase 12 SceneEditor (hierarchy, grouping, local/chunk regen, undo/redo & inspection) wired via FFI.',
         latencyMs: 1,
       ),
       const LokaraSubsystemHealth(
@@ -3980,7 +3980,7 @@ explanation: "$safeExpl"
         name: 'AI Runtime Orchestrator & Director',
         status: LokaraSubsystemStatus.healthy,
         severity: LokaraSeverity.low,
-        summary: 'Phase 10 sequential memory/thermal-aware orchestrator, checkpoints & unload recovery wired via FFI (native llama.cpp link optional).',
+        summary: 'Phases 10 & 11 sequential orchestrator, auto load/unload director pipeline & 8-surface PBR specs wired via FFI (native llama.cpp link optional).',
         latencyMs: 1,
       ),
       const LokaraSubsystemHealth(

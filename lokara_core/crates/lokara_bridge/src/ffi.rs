@@ -2134,6 +2134,43 @@ pub unsafe extern "C" fn lokara_run_ai_director_pipeline(
     }
 }
 
+/// Phase 12 returns the Scene Assembly, Editing & Local Regeneration capability contract.
+#[no_mangle]
+pub extern "C" fn lokara_get_scene_editing_spec() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        Ok::<_, String>(crate::BridgeResponse::success(
+            lokara_engine::scene_editing::SceneEditingSpec::v1(),
+        ))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_get_scene_editing_spec"),
+    }
+}
+
+/// Phase 12 executes the localized edit, grouping, duplicate, delete/undo & inspection acceptance demo.
+///
+/// # Safety
+/// `project_id` must be a valid null-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_run_scene_edit_acceptance_demo(
+    project_id: *const c_char,
+    seed: u64,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let pid = read_c_str(project_id)?;
+        Ok::<_, String>(crate::BridgeResponse::success(
+            lokara_engine::scene_editing::run_scene_edit_acceptance_demo(&pid, seed),
+        ))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_run_scene_edit_acceptance_demo"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety

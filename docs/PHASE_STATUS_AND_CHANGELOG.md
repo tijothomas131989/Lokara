@@ -114,6 +114,14 @@
 | **11.2–11.5** | Story, World, Character/Asset & Cinematic planning + 8-surface PBR micro-detail specs (`face_skin`, `cloth_fabric`, `mud_soil`, `grass_plants`, `wildflowers`, `house_details`, `water_surface`, `mountain_rock`) | **`DONE_VERIFIED`** (Rust + CI) / **`PARTIALLY_IMPLEMENTED`** (raytraced SSS/Filament PBR deferred) | `phase_11_acceptance_story_creates_valid_bundle_with_pbr_details` |
 | **11.6** | Validation & automatic multi-agent load/unload pipeline (RAM-tier assignment, checkpoint-before-unload, zero dual residency, `AIDirectorScreen` trace UI) | **`DONE_VERIFIED`** (Rust + CI) | `director_pipeline_auto_loads_and_unloads_every_agent_sequentially`, `lokara_run_ai_director_pipeline` & `AIDirectorScreen` |
 
+## Phase 12 — Scene Assembly and Editing
+
+| Sub-Phase | Scope | Status | Verification Evidence |
+| :--- | :--- | :--- | :--- |
+| **12.1** | Scene graph (`SceneEditor`: stable IDs, cycle-safe reparenting, transform/visibility/lock/rename, grouping, duplicate, delete, hierarchy selection, search & 32-step undo/redo covering graph + provenance) | **`DONE_VERIFIED`** (Rust + CI) / **`PARTIALLY_IMPLEMENTED`** (per-node Flutter gizmo binding) | [01_scene_assembly_and_editing.md](phase_12/01_scene_assembly_and_editing.md), `lokara_engine::scene_editing`, `hierarchy_cycle_guard_and_lock_protection_hold` |
+| **12.2** | Local regeneration (`GeneratorProvenance`, downstream invalidation, preview-before-commit, single-object & region/chunk-scoped regeneration preserving unrelated nodes & atomic undo) | **`DONE_VERIFIED`** (Rust + CI) | `phase_12_acceptance_local_regen_preserves_unrelated_nodes_and_undo_works`, `region_scoped_regeneration_preserves_other_regions_and_reports_downstream` |
+| **12.3** | World inspection (`InspectionOverlayConfig`, `SceneInspectionReport`, landmarks, scale warnings, FFI spec & acceptance demo) | **`DONE_VERIFIED`** (Rust + CI) / **`IMPLEMENTED_NOT_VERIFIED`** (live GPU seam overlay & physical device) | `lokara_get_scene_editing_spec`, `lokara_run_scene_edit_acceptance_demo`, `phase_12_scene_editing_and_local_regen_ffi_work` |
+
 ## Honest Status of Later Master Plan Phases
 
 | Gate / Scope | Honest Current State | Notes |
