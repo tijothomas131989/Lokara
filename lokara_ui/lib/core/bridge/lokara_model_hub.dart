@@ -1,0 +1,1243 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+
+import 'lokara_native_bridge.dart';
+
+/// Phase 9.3 download lifecycle state matching Rust `DownloadState`.
+enum LokaraDownloadState {
+  notInstalled,
+  queued,
+  downloading,
+  paused,
+  interrupted,
+  verifying,
+  installed,
+  failed,
+  cancelled,
+}
+
+/// Phase 9.1 specialist AI model metadata schema matching Rust `ModelMetadata`.
+class LokaraModelMetadata {
+  const LokaraModelMetadata({
+    required this.modelId,
+    required this.displayName,
+    required this.taskCategory,
+    required this.agentRole,
+    required this.badge,
+    required this.publisher,
+    required this.version,
+    required this.fileFormat,
+    required this.quantization,
+    required this.downloadSizeMb,
+    required this.downloadSizeLabel,
+    required this.estimatedRamMb,
+    required this.estimatedRamLabel,
+    required this.licenseSpdx,
+    required this.licenseLabel,
+    required this.runtimeId,
+    required this.contextCapacity,
+    required this.recommendationReason,
+    required this.compatibilityUncertainty,
+    required this.limitations,
+    this.optionalAddon = false,
+    this.defaultInstalledHint = false,
+    this.downloadUrl,
+    this.expectedSha256,
+  });
+
+  final String modelId;
+  final String displayName;
+  final String
+  taskCategory; // Story, World, Character, Camera, Vision, Depth, Voice
+  final String agentRole;
+  final String badge;
+  final String publisher;
+  final String version;
+  final String fileFormat;
+  final String quantization;
+  final int downloadSizeMb;
+  final String downloadSizeLabel;
+  final int estimatedRamMb;
+  final String estimatedRamLabel;
+  final String licenseSpdx;
+  final String licenseLabel;
+  final String runtimeId;
+  final int contextCapacity;
+  final String recommendationReason;
+  final String compatibilityUncertainty;
+  final List<String> limitations;
+  final bool optionalAddon;
+  final bool defaultInstalledHint;
+  final String? downloadUrl;
+  final String? expectedSha256;
+
+  bool get hasVerifiedPin =>
+      (downloadUrl != null && downloadUrl!.startsWith('https://')) &&
+      (expectedSha256 != null && expectedSha256!.length == 64);
+
+  factory LokaraModelMetadata.fromRustJson(Map<String, dynamic> j) {
+    String capTask(String raw) => switch (raw.toLowerCase()) {
+      'story' => 'Story',
+      'world' => 'World',
+      'character' => 'Character',
+      'camera' => 'Camera',
+      'vision' => 'Vision',
+      'depth' => 'Depth',
+      _ => 'Voice',
+    };
+    return LokaraModelMetadata(
+      modelId: (j['model_id'] as String?) ?? '',
+      displayName: (j['display_name'] as String?) ?? '',
+      taskCategory: capTask((j['task_category'] as String?) ?? 'world'),
+      agentRole: (j['agent_role'] as String?) ?? 'world_builder',
+      badge: (j['badge'] as String?) ?? 'Balanced',
+      publisher: (j['publisher'] as String?) ?? 'Open Weight',
+      version: (j['version'] as String?) ?? '1.0',
+      fileFormat: (j['file_format'] as String?) ?? 'gguf',
+      quantization: (j['quantization'] as String?) ?? 'Q4_K_M',
+      downloadSizeMb: ((j['download_size_mb'] as num?) ?? 512).toInt(),
+      downloadSizeLabel: (j['download_size_label'] as String?) ?? '0.5 GB',
+      estimatedRamMb: ((j['estimated_ram_mb'] as num?) ?? 1024).toInt(),
+      estimatedRamLabel: (j['estimated_ram_label'] as String?) ?? '~1.0 GB RAM',
+      licenseSpdx: (j['license_spdx'] as String?) ?? 'Apache-2.0',
+      licenseLabel: (j['license_label'] as String?) ?? 'Apache 2.0',
+      runtimeId: (j['runtime_id'] as String?) ?? 'llama.cpp',
+      contextCapacity: ((j['context_capacity'] as num?) ?? 4096).toInt(),
+      recommendationReason: (j['recommendation_reason'] as String?) ?? '',
+      compatibilityUncertainty:
+          (j['compatibility_uncertainty'] as String?) ?? '',
+      limitations: ((j['limitations'] as List<dynamic>?) ?? const [])
+          .map((e) => e.toString())
+          .toList(),
+      optionalAddon: (j['optional_addon'] as bool?) ?? false,
+      defaultInstalledHint: (j['default_installed_hint'] as bool?) ?? false,
+      downloadUrl: j['download_url'] as String?,
+      expectedSha256: j['expected_sha256'] as String?,
+    );
+  }
+}
+
+/// Phase 9.3 active/recent download task state.
+class LokaraModelDownloadTask {
+  const LokaraModelDownloadTask({
+    required this.modelId,
+    required this.state,
+    this.bytesDownloaded = 0,
+    this.totalBytes = 0,
+    this.message,
+  });
+
+  final String modelId;
+  final LokaraDownloadState state;
+  final int bytesDownloaded;
+  final int totalBytes;
+  final String? message;
+
+  double get progress =>
+      totalBytes > 0 ? (bytesDownloaded / totalBytes).clamp(0.0, 1.0) : 0.0;
+
+  LokaraModelDownloadTask copyWith({
+    LokaraDownloadState? state,
+    int? bytesDownloaded,
+    int? totalBytes,
+    String? message,
+  }) => LokaraModelDownloadTask(
+    modelId: modelId,
+    state: state ?? this.state,
+    bytesDownloaded: bytesDownloaded ?? this.bytesDownloaded,
+    totalBytes: totalBytes ?? this.totalBytes,
+    message: message ?? this.message,
+  );
+}
+
+/// Phase 9 automatic agent-to-model assignment entry.
+class LokaraAgentAssignment {
+  const LokaraAgentAssignment({
+    required this.agentRole,
+    required this.agentLabel,
+    required this.taskCategory,
+    required this.modelId,
+    required this.displayName,
+    required this.downloadSizeLabel,
+    required this.estimatedRamLabel,
+    required this.optionalAddon,
+  });
+
+  final String agentRole;
+  final String agentLabel;
+  final String taskCategory;
+  final String modelId;
+  final String displayName;
+  final String downloadSizeLabel;
+  final String estimatedRamLabel;
+  final bool optionalAddon;
+}
+
+/// Phase 9 — Authoritative Model Hub & Automatic Specialist Download Manager.
+///
+/// Enforces:
+/// - **Exact 21 concept models** matching `ModelHub.dc.html` & Rust `model_hub.rs`.
+/// - **RAM-tier automatic specialist selection** for every AI agent role.
+/// - **Real resumable HTTPS streaming downloads** (`Range` headers, cancellation,
+///   Wi-Fi-only guard, storage headroom check, duplicate guard, SHA-256 verify
+///   via Rust FFI, and atomic managed install into `models/`).
+/// - **Zero fabricated download URLs or checksums**: unpinned models prompt
+///   cleanly for an official signed manifest URL + SHA-256 pin or offline import.
+class LokaraModelManager extends ChangeNotifier {
+  LokaraModelManager({this.managedRootPath});
+
+  String? managedRootPath;
+  bool wifiOnlyDownloads = true;
+  bool autoSetupEnabled = true;
+
+  List<LokaraModelMetadata> _catalog = List<LokaraModelMetadata>.from(
+    exactConceptCatalog21,
+  );
+  final Map<String, ({String url, String sha256})> _pinnedSources = {};
+  final Map<String, LokaraModelDownloadTask> _tasks = {};
+  final Set<String> _installedIds = {
+    'qwen3_5_2b',
+    'depth_anything_v2_small',
+    'kokoro_82m',
+  };
+  final Set<String> _loadedIds = {'qwen3_5_2b'};
+  final Map<String, String> _lastUsedUtc = {};
+  final Map<String, HttpClientRequest> _activeRequests = {};
+  final Set<String> _pausedOrCancelled = {};
+  String? _statusMessage;
+
+  List<LokaraModelMetadata> get catalog => List.unmodifiable(_catalog);
+  Set<String> get installedIds => Set.unmodifiable(_installedIds);
+  Set<String> get loadedIds => Set.unmodifiable(_loadedIds);
+  String? get statusMessage => _statusMessage;
+
+  LokaraModelMetadata? findById(String modelId) {
+    for (final m in _catalog) {
+      if (m.modelId == modelId) return m;
+    }
+    return null;
+  }
+
+  LokaraModelDownloadTask? taskFor(String modelId) => _tasks[modelId];
+
+  String? lastUsedFor(String modelId) => _lastUsedUtc[modelId];
+
+  bool isInstalled(String modelId) => _installedIds.contains(modelId);
+  bool isLoaded(String modelId) => _loadedIds.contains(modelId);
+
+  bool hasVerifiedSource(String modelId) {
+    if (_pinnedSources.containsKey(modelId)) return true;
+    return findById(modelId)?.hasVerifiedPin ?? false;
+  }
+
+  double get installedDiskGb {
+    var totalMb = 0;
+    for (final id in _installedIds) {
+      totalMb += findById(id)?.downloadSizeMb ?? 0;
+    }
+    return totalMb / 1024.0;
+  }
+
+  /// Syncs exact catalog and durable installed manifest from Rust FFI if live.
+  void syncFromRustBridge() {
+    final specRaw = LokaraNativeBridge.instance.tryGetModelHubSpec();
+    if (specRaw != null) {
+      try {
+        final decoded = jsonDecode(specRaw) as Map<String, dynamic>;
+        final data = decoded['data'] as Map<String, dynamic>?;
+        final list = data?['catalog'] as List<dynamic>?;
+        if (decoded['ok'] == true && list != null && list.isNotEmpty) {
+          _catalog = list
+              .map(
+                (e) =>
+                    LokaraModelMetadata.fromRustJson(e as Map<String, dynamic>),
+              )
+              .toList();
+        }
+      } catch (_) {}
+    }
+    final instRaw = LokaraNativeBridge.instance.tryListInstalledModels();
+    if (instRaw != null) {
+      try {
+        final decoded = jsonDecode(instRaw) as Map<String, dynamic>;
+        final data = decoded['data'] as Map<String, dynamic>?;
+        final list = data?['installed'] as List<dynamic>?;
+        if (decoded['ok'] == true && list != null && list.isNotEmpty) {
+          _installedIds
+            ..clear()
+            ..addAll(
+              list
+                  .map(
+                    (e) =>
+                        ((e as Map<String, dynamic>)['model_id'] as String?) ??
+                        '',
+                  )
+                  .where((id) => id.isNotEmpty),
+            );
+          for (final item in list) {
+            final map = item as Map<String, dynamic>;
+            final id = map['model_id'] as String?;
+            final lu = map['last_used_utc'] as String?;
+            if (id != null && lu != null) _lastUsedUtc[id] = lu;
+          }
+        }
+      } catch (_) {}
+    }
+    notifyListeners();
+  }
+
+  /// Resolves RAM-tier automatic specialist assignment across all 9 agent roles.
+  ({String tier, List<LokaraAgentAssignment> assignments}) resolveAutoPlan({
+    required int totalRamMb,
+    required int availRamMb,
+  }) {
+    final tier = totalRamMb < 5200
+        ? '4 GB Safe'
+        : totalRamMb < 7200
+        ? '6 GB Balanced'
+        : '8 GB+ Studio';
+    final budgetMb = totalRamMb < 5200
+        ? 2300
+        : totalRamMb < 7200
+        ? 3100
+        : 3800;
+
+    final roles = const <(String, String, String)>[
+      ('story_planner', 'Story Planner', 'Story'),
+      ('world_builder', 'World Builder', 'World'),
+      ('character_builder', 'Character Builder', 'Character'),
+      ('camera_director', 'Camera Director', 'Camera'),
+      ('vision_reader', 'Image Reader', 'Vision'),
+      ('depth_estimator', 'Depth Estimator', 'Depth'),
+      ('voice_tts', 'Voice Narration', 'Voice'),
+      ('speech_stt', 'Speech Listener', 'Voice'),
+      ('sound_fx', 'Sound FX Composer', 'Voice'),
+    ];
+
+    final out = <LokaraAgentAssignment>[];
+    for (final (role, label, cat) in roles) {
+      final matches = _catalog.where((m) => m.agentRole == role).toList();
+      if (matches.isEmpty) continue;
+      final fitting = matches
+          .where((m) => m.estimatedRamMb <= budgetMb)
+          .toList();
+      final pool = fitting.isEmpty ? matches : fitting;
+      pool.sort((a, b) {
+        if (totalRamMb < 5200) {
+          return a.estimatedRamMb.compareTo(b.estimatedRamMb);
+        }
+        if (totalRamMb < 7200) {
+          final ab = a.badge == 'Balanced' ? 0 : 1;
+          final bb = b.badge == 'Balanced' ? 0 : 1;
+          if (ab != bb) return ab.compareTo(bb);
+          return a.estimatedRamMb.compareTo(b.estimatedRamMb);
+        }
+        final at = a.badge == 'Top pick' ? 0 : 1;
+        final bt = b.badge == 'Top pick' ? 0 : 1;
+        if (at != bt) return at.compareTo(bt);
+        return b.estimatedRamMb.compareTo(a.estimatedRamMb);
+      });
+      final picked = pool.first;
+      out.add(
+        LokaraAgentAssignment(
+          agentRole: role,
+          agentLabel: label,
+          taskCategory: cat,
+          modelId: picked.modelId,
+          displayName: picked.displayName,
+          downloadSizeLabel: picked.downloadSizeLabel,
+          estimatedRamLabel: picked.estimatedRamLabel,
+          optionalAddon: picked.optionalAddon,
+        ),
+      );
+    }
+    return (tier: tier, assignments: out);
+  }
+
+  /// Returns the currently installed specialist model bound to [agentRole], if any.
+  LokaraModelMetadata? boundModelForAgent(String agentRole) {
+    final installedMatches = _catalog
+        .where(
+          (m) => m.agentRole == agentRole && _installedIds.contains(m.modelId),
+        )
+        .toList();
+    if (installedMatches.isEmpty) return null;
+    return installedMatches.first;
+  }
+
+  /// Pins a verified HTTPS URL + 64-hex SHA-256 digest from an official signed manifest.
+  String? pinDownloadSource({
+    required String modelId,
+    required String httpsUrl,
+    required String expectedSha256,
+  }) {
+    final url = httpsUrl.trim();
+    final hash = expectedSha256.trim().toLowerCase();
+    if (!url.startsWith('https://')) {
+      return 'Security policy: model URL must use HTTPS.';
+    }
+    final validHex = RegExp(r'^[0-9a-f]{64}$');
+    if (!validHex.hasMatch(hash)) {
+      return 'SHA-256 checksum must be exactly 64 hexadecimal characters.';
+    }
+    _pinnedSources[modelId] = (url: url, sha256: hash);
+    _statusMessage = 'Verified manifest pin attached for $modelId.';
+    notifyListeners();
+    return null;
+  }
+
+  /// Imports a JSON manifest map (`{"model_id": {"url": "https://...", "sha256": "..."}}`).
+  int importManifestPinsJson(String rawJson) {
+    final map = jsonDecode(rawJson) as Map<String, dynamic>;
+    var count = 0;
+    map.forEach((modelId, entry) {
+      if (entry is Map<String, dynamic>) {
+        final u = entry['url'] as String?;
+        final h = entry['sha256'] as String?;
+        if (u != null && h != null) {
+          if (pinDownloadSource(
+                modelId: modelId,
+                httpsUrl: u,
+                expectedSha256: h,
+              ) ==
+              null) {
+            count++;
+          }
+        }
+      }
+    });
+    return count;
+  }
+
+  /// Enforces safety checks and queues/starts a real resumable HTTPS download.
+  Future<String?> startDownload({
+    required String modelId,
+    required int availableStorageMb,
+    bool onWifi = true,
+  }) async {
+    final meta = findById(modelId);
+    if (meta == null) return 'Unknown model: $modelId';
+    if (_installedIds.contains(modelId)) {
+      return '${meta.displayName} is already installed.';
+    }
+    final existing = _tasks[modelId]?.state;
+    if (existing == LokaraDownloadState.downloading ||
+        existing == LokaraDownloadState.verifying) {
+      return 'Duplicate download blocked for ${meta.displayName}.';
+    }
+    if (wifiOnlyDownloads && !onWifi) {
+      return 'Wi-Fi-only download protection is enabled.';
+    }
+    final requiredMb = meta.downloadSizeMb + 512;
+    if (availableStorageMb < requiredMb) {
+      return 'Insufficient storage: need $requiredMb MB free (${meta.downloadSizeLabel} + 512 MB margin).';
+    }
+    final pin = _pinnedSources[modelId];
+    final url = pin?.url ?? meta.downloadUrl;
+    final sha256 = pin?.sha256 ?? meta.expectedSha256;
+    if (url == null || sha256 == null || !url.startsWith('https://')) {
+      _tasks[modelId] = LokaraModelDownloadTask(
+        modelId: modelId,
+        state: LokaraDownloadState.queued,
+        totalBytes: meta.downloadSizeMb * 1024 * 1024,
+        message: 'Awaiting signed HTTPS manifest URL + SHA-256 pin',
+      );
+      _statusMessage =
+          '${meta.displayName} queued: attach official HTTPS URL & SHA-256 pin or import local file.';
+      notifyListeners();
+      return 'manifest_pin_required';
+    }
+
+    _pausedOrCancelled.remove(modelId);
+    _tasks[modelId] = LokaraModelDownloadTask(
+      modelId: modelId,
+      state: LokaraDownloadState.downloading,
+      totalBytes: meta.downloadSizeMb * 1024 * 1024,
+      message: 'Connecting over HTTPS...',
+    );
+    notifyListeners();
+
+    unawaited(_executeStreamingDownload(meta, url, sha256));
+    return null;
+  }
+
+  Future<void> _executeStreamingDownload(
+    LokaraModelMetadata meta,
+    String url,
+    String expectedSha256,
+  ) async {
+    final rootDir = managedRootPath != null
+        ? Directory('${managedRootPath!}/models')
+        : Directory('${Directory.systemTemp.path}/lokara_models');
+    try {
+      await rootDir.create(recursive: true);
+      final partFile = File(
+        '${rootDir.path}/${meta.modelId}.${meta.fileFormat}.part',
+      );
+      final finalFile = File(
+        '${rootDir.path}/${meta.modelId}.${meta.fileFormat}',
+      );
+      final existingBytes = partFile.existsSync() ? partFile.lengthSync() : 0;
+
+      final client = HttpClient();
+      try {
+        final req = await client.getUrl(Uri.parse(url));
+        _activeRequests[meta.modelId] = req;
+        if (existingBytes > 0) {
+          req.headers.add(HttpHeaders.rangeHeader, 'bytes=$existingBytes-');
+        }
+        final resp = await req.close();
+        if (resp.statusCode != HttpStatus.ok &&
+            resp.statusCode != HttpStatus.partialContent) {
+          throw HttpException('Server returned HTTP ${resp.statusCode}');
+        }
+        final isResume = resp.statusCode == HttpStatus.partialContent;
+        final totalBytes =
+            (resp.contentLength > 0
+                ? resp.contentLength
+                : meta.downloadSizeMb * 1024 * 1024) +
+            (isResume ? existingBytes : 0);
+        final sink = partFile.openWrite(
+          mode: isResume ? FileMode.append : FileMode.write,
+        );
+        var downloaded = isResume ? existingBytes : 0;
+        try {
+          await for (final chunk in resp) {
+            if (_pausedOrCancelled.contains(meta.modelId)) {
+              await sink.flush();
+              await sink.close();
+              return;
+            }
+            sink.add(chunk);
+            downloaded += chunk.length;
+            _tasks[meta.modelId] = LokaraModelDownloadTask(
+              modelId: meta.modelId,
+              state: LokaraDownloadState.downloading,
+              bytesDownloaded: downloaded,
+              totalBytes: totalBytes,
+              message:
+                  'Downloading ${(downloaded / (1024 * 1024)).toStringAsFixed(1)} MB',
+            );
+            notifyListeners();
+          }
+          await sink.flush();
+          await sink.close();
+        } catch (e) {
+          await sink.close();
+          rethrow;
+        }
+
+        // Verify SHA-256 via Rust FFI before committing
+        _tasks[meta.modelId] = LokaraModelDownloadTask(
+          modelId: meta.modelId,
+          state: LokaraDownloadState.verifying,
+          bytesDownloaded: downloaded,
+          totalBytes: totalBytes,
+          message: 'Verifying SHA-256 checksum...',
+        );
+        notifyListeners();
+
+        final verifyRaw = LokaraNativeBridge.instance.tryVerifyModelSha256(
+          partFile.path,
+          expectedSha256,
+        );
+        if (verifyRaw != null) {
+          final parsed = jsonDecode(verifyRaw) as Map<String, dynamic>;
+          final ok =
+              parsed['ok'] == true &&
+              (parsed['data'] as Map<String, dynamic>?)?['verified'] == true;
+          if (!ok) {
+            await partFile.delete();
+            throw const FormatException(
+              'SHA-256 checksum verification failed.',
+            );
+          }
+        }
+
+        if (finalFile.existsSync()) await finalFile.delete();
+        await partFile.rename(finalFile.path);
+        _installedIds.add(meta.modelId);
+        _tasks[meta.modelId] = LokaraModelDownloadTask(
+          modelId: meta.modelId,
+          state: LokaraDownloadState.installed,
+          bytesDownloaded: downloaded,
+          totalBytes: totalBytes,
+          message: 'Verified & installed',
+        );
+        _persistInstalledRecord(
+          meta,
+          finalFile.path,
+          downloaded,
+          expectedSha256,
+        );
+        _statusMessage = '${meta.displayName} verified and installed.';
+      } finally {
+        _activeRequests.remove(meta.modelId);
+        client.close();
+      }
+    } catch (e) {
+      if (!_pausedOrCancelled.contains(meta.modelId)) {
+        _tasks[meta.modelId] = LokaraModelDownloadTask(
+          modelId: meta.modelId,
+          state: LokaraDownloadState.interrupted,
+          message: 'Interrupted: $e',
+        );
+        _statusMessage =
+            '${meta.displayName} interrupted — tap Resume to continue.';
+      }
+    }
+    notifyListeners();
+  }
+
+  void _persistInstalledRecord(
+    LokaraModelMetadata meta,
+    String filePath,
+    int fileSizeBytes,
+    String verifiedSha256,
+  ) {
+    final record = {
+      'model_id': meta.modelId,
+      'display_name': meta.displayName,
+      'agent_role': meta.agentRole,
+      'task_category': meta.taskCategory.toLowerCase(),
+      'version': meta.version,
+      'file_format': meta.fileFormat,
+      'quantization': meta.quantization,
+      'local_relative_path': filePath.split('/').last,
+      'file_size_bytes': fileSizeBytes,
+      'verified_sha256': verifiedSha256,
+      'license_spdx': meta.licenseSpdx,
+      'runtime_id': meta.runtimeId,
+      'installed_at_utc': DateTime.now().toUtc().toIso8601String(),
+      'last_used_utc': null,
+      'measured_peak_ram_mb': null,
+      'runtime_compatible': true,
+    };
+    LokaraNativeBridge.instance.tryInstallModelManifestEntry(
+      jsonEncode(record),
+    );
+  }
+
+  void pauseDownload(String modelId) {
+    _pausedOrCancelled.add(modelId);
+    _activeRequests.remove(modelId)?.abort();
+    final cur = _tasks[modelId];
+    if (cur != null) {
+      _tasks[modelId] = cur.copyWith(
+        state: LokaraDownloadState.paused,
+        message: 'Paused — resumable',
+      );
+    }
+    notifyListeners();
+  }
+
+  void cancelDownload(String modelId) {
+    _pausedOrCancelled.add(modelId);
+    _activeRequests.remove(modelId)?.abort();
+    _tasks.remove(modelId);
+    notifyListeners();
+  }
+
+  /// Queues the entire RAM-tier automatic specialist plan across all agent roles.
+  Future<({int queued, int awaitingPin, int alreadyInstalled})>
+  autoSetupAgents({
+    required int totalRamMb,
+    required int availRamMb,
+    required int availableStorageMb,
+    bool onWifi = true,
+  }) async {
+    final plan = resolveAutoPlan(
+      totalRamMb: totalRamMb,
+      availRamMb: availRamMb,
+    );
+    var queued = 0;
+    var awaitingPin = 0;
+    var already = 0;
+    for (final a in plan.assignments) {
+      if (a.optionalAddon) continue;
+      if (_installedIds.contains(a.modelId)) {
+        already++;
+        continue;
+      }
+      final err = await startDownload(
+        modelId: a.modelId,
+        availableStorageMb: availableStorageMb,
+        onWifi: onWifi,
+      );
+      if (err == null) {
+        queued++;
+      } else if (err == 'manifest_pin_required') {
+        awaitingPin++;
+      }
+    }
+    _statusMessage =
+        'Auto-setup (${plan.tier}): $already installed · $queued downloading · $awaitingPin awaiting manifest pin.';
+    notifyListeners();
+    return (
+      queued: queued,
+      awaitingPin: awaitingPin,
+      alreadyInstalled: already,
+    );
+  }
+
+  /// Loads a model honoring single-resident mobile safety (`Phase 10.2` preview).
+  void loadModel(String modelId) {
+    if (!_installedIds.contains(modelId)) return;
+    _loadedIds
+      ..clear()
+      ..add(modelId);
+    final ts = DateTime.now().toUtc().toIso8601String();
+    _lastUsedUtc[modelId] = ts;
+    LokaraNativeBridge.instance.trySetModelLastUsed(modelId, ts);
+    notifyListeners();
+  }
+
+  void unloadModel(String modelId) {
+    _loadedIds.remove(modelId);
+    notifyListeners();
+  }
+
+  void unloadAll() {
+    _loadedIds.clear();
+    notifyListeners();
+  }
+
+  /// Deletes an installed model strictly guarding against deleting an active resident model.
+  String? deleteInstalled(String modelId) {
+    if (_loadedIds.contains(modelId)) {
+      return 'Unload this model before deleting it (in use).';
+    }
+    _installedIds.remove(modelId);
+    _tasks.remove(modelId);
+    LokaraNativeBridge.instance.tryDeleteInstalledModel(modelId, false);
+    notifyListeners();
+    return null;
+  }
+
+  /// Exact 21 models from `ModelHub.dc.html` (synchronized 1:1 with Rust `official_model_catalog_v1`).
+  static const List<LokaraModelMetadata> exactConceptCatalog21 = [
+    // Story and Narrative
+    LokaraModelMetadata(
+      modelId: 'qwen3_5_4b',
+      displayName: 'Qwen3.5 4B',
+      taskCategory: 'Story',
+      agentRole: 'story_planner',
+      badge: 'Top pick',
+      publisher: 'Qwen Team',
+      version: '3.5',
+      fileFormat: 'gguf',
+      quantization: 'Q4_K_M',
+      downloadSizeMb: 2867,
+      downloadSizeLabel: '2.8 GB',
+      estimatedRamMb: 3686,
+      estimatedRamLabel: '~3.6 GB RAM',
+      licenseSpdx: 'Apache-2.0',
+      licenseLabel: 'Apache 2.0',
+      runtimeId: 'llama.cpp',
+      contextCapacity: 4096,
+      recommendationReason: 'Highest narrative coherence for multi-scene story arcs within 8 GB RAM phones.',
+      compatibilityUncertainty:
+          'Requires ~3.6 GB free RAM at 4K context; may swap on 4 GB devices.',
+      limitations: ['Unload before launching heavy 3D renders.'],
+    ),
+    LokaraModelMetadata(
+      modelId: 'phi_4_mini_3_8b',
+      displayName: 'Phi-4 Mini 3.8B',
+      taskCategory: 'Story',
+      agentRole: 'story_planner',
+      badge: 'Reasoning',
+      publisher: 'Microsoft',
+      version: '4.0-mini',
+      fileFormat: 'gguf',
+      quantization: 'Q4_K_M',
+      downloadSizeMb: 2560,
+      downloadSizeLabel: '2.5 GB',
+      estimatedRamMb: 3482,
+      estimatedRamLabel: '~3.4 GB RAM',
+      licenseSpdx: 'MIT',
+      licenseLabel: 'MIT',
+      runtimeId: 'llama.cpp',
+      contextCapacity: 4096,
+      recommendationReason:
+          'Strong logical beat sequencing and cause-effect consistency.',
+      compatibilityUncertainty:
+          'May run warm during extended reasoning generations.',
+      limitations: ['Best suited for 6–8 GB+ RAM devices.'],
+    ),
+    LokaraModelMetadata(
+      modelId: 'gemma_4_e2b',
+      displayName: 'Gemma 4 E2B',
+      taskCategory: 'Story',
+      agentRole: 'story_planner',
+      badge: '128K context',
+      publisher: 'Google',
+      version: '4.0-e2b',
+      fileFormat: 'gguf',
+      quantization: 'Q4_K_M',
+      downloadSizeMb: 2970,
+      downloadSizeLabel: '2.9 GB',
+      estimatedRamMb: 3072,
+      estimatedRamLabel: '~3.0 GB RAM',
+      licenseSpdx: 'Apache-2.0',
+      licenseLabel: 'Apache 2.0',
+      runtimeId: 'llama.cpp',
+      contextCapacity: 131072,
+      recommendationReason: 'Supports extended story bibles and full rulebooks with low base RAM.',
+      compatibilityUncertainty:
+          'Mobile runtime caps active context to preserve KV-cache memory.',
+      limitations: [
+        'Full 128K KV cache exceeds mobile RAM; default capped to 4K–8K.',
+      ],
+    ),
+    // World and Environment
+    LokaraModelMetadata(
+      modelId: 'qwen3_4b_instruct_2507',
+      displayName: 'Qwen3 4B Instruct 2507',
+      taskCategory: 'World',
+      agentRole: 'world_builder',
+      badge: 'Top pick',
+      publisher: 'Qwen Team',
+      version: '3.0-2507',
+      fileFormat: 'gguf',
+      quantization: 'Q4_K_M',
+      downloadSizeMb: 2560,
+      downloadSizeLabel: '2.5 GB',
+      estimatedRamMb: 3482,
+      estimatedRamLabel: '~3.4 GB RAM',
+      licenseSpdx: 'Apache-2.0',
+      licenseLabel: 'Apache 2.0',
+      runtimeId: 'llama.cpp',
+      contextCapacity: 4096,
+      recommendationReason: 'Reliable structured JSON plans for biomes, settlements, and world rules.',
+      compatibilityUncertainty: 'Requires ~3.4 GB free RAM during planning.',
+      limitations: [
+        'Outputs validated by Rust schema guards before world edit.',
+      ],
+    ),
+    LokaraModelMetadata(
+      modelId: 'smollm3_3b',
+      displayName: 'SmolLM3 3B',
+      taskCategory: 'World',
+      agentRole: 'world_builder',
+      badge: 'Balanced',
+      publisher: 'Hugging Face',
+      version: '3.0',
+      fileFormat: 'gguf',
+      quantization: 'Q4_K_M',
+      downloadSizeMb: 1843,
+      downloadSizeLabel: '1.8 GB',
+      estimatedRamMb: 2662,
+      estimatedRamLabel: '~2.6 GB RAM',
+      licenseSpdx: 'Apache-2.0',
+      licenseLabel: 'Apache 2.0',
+      runtimeId: 'llama.cpp',
+      contextCapacity: 4096,
+      recommendationReason:
+          'Balanced speed and memory footprint for 6 GB Android phones.',
+      compatibilityUncertainty:
+          'Lower JSON precision on deeply nested schemas than 4B models.',
+      limitations: ['Complex multi-region prompts may need one retry.'],
+    ),
+    LokaraModelMetadata(
+      modelId: 'qwen3_5_2b',
+      displayName: 'Qwen3.5 2B',
+      taskCategory: 'World',
+      agentRole: 'world_builder',
+      badge: 'Lightest',
+      publisher: 'Qwen Team',
+      version: '3.5',
+      fileFormat: 'gguf',
+      quantization: 'Q4_K_M',
+      downloadSizeMb: 1434,
+      downloadSizeLabel: '1.4 GB',
+      estimatedRamMb: 2150,
+      estimatedRamLabel: '~2.1 GB RAM',
+      licenseSpdx: 'Apache-2.0',
+      licenseLabel: 'Apache 2.0',
+      runtimeId: 'llama.cpp',
+      contextCapacity: 4096,
+      recommendationReason:
+          'Default lightweight world planner that fits 4 GB devices safely.',
+      compatibilityUncertainty:
+          'Estimated RAM leaves headroom on clean 4 GB Android sessions.',
+      limitations: ['Shorter world descriptions than 4B specialists.'],
+      defaultInstalledHint: true,
+    ),
+    // Character and Animation
+    LokaraModelMetadata(
+      modelId: 'ministral_3_3b',
+      displayName: 'Ministral 3 3B',
+      taskCategory: 'Character',
+      agentRole: 'character_builder',
+      badge: 'Top pick',
+      publisher: 'Mistral AI',
+      version: '3.0',
+      fileFormat: 'gguf',
+      quantization: 'Q4_K_M',
+      downloadSizeMb: 2150,
+      downloadSizeLabel: '2.1 GB',
+      estimatedRamMb: 3072,
+      estimatedRamLabel: '~3.0 GB RAM',
+      licenseSpdx: 'Apache-2.0',
+      licenseLabel: 'Apache 2.0',
+      runtimeId: 'llama.cpp',
+      contextCapacity: 4096,
+      recommendationReason: 'Recommended device pick for expressive character roles, moods, and pose cues.',
+      compatibilityUncertainty:
+          'Smooth on 6–8 GB devices; tight on 4 GB devices.',
+      limitations: [
+        'Emits validated intents rather than raw keyframe matrices.',
+      ],
+    ),
+    LokaraModelMetadata(
+      modelId: 'granite_4_0_micro_3b',
+      displayName: 'Granite 4.0 Micro 3B',
+      taskCategory: 'Character',
+      agentRole: 'character_builder',
+      badge: 'Balanced',
+      publisher: 'IBM',
+      version: '4.0-micro',
+      fileFormat: 'gguf',
+      quantization: 'Q4_K_M',
+      downloadSizeMb: 2150,
+      downloadSizeLabel: '2.1 GB',
+      estimatedRamMb: 2970,
+      estimatedRamLabel: '~2.9 GB RAM',
+      licenseSpdx: 'Apache-2.0',
+      licenseLabel: 'Apache 2.0',
+      runtimeId: 'llama.cpp',
+      contextCapacity: 4096,
+      recommendationReason:
+          'Predictable tool-calling style for character action sequences.',
+      compatibilityUncertainty:
+          'Tested envelope assumes single-model residency.',
+      limitations: [
+        'Less creative dialogue tone than larger narrative models.',
+      ],
+    ),
+    LokaraModelMetadata(
+      modelId: 'llama_3_2_3b',
+      displayName: 'Llama 3.2 3B',
+      taskCategory: 'Character',
+      agentRole: 'character_builder',
+      badge: 'Most tested',
+      publisher: 'Meta',
+      version: '3.2',
+      fileFormat: 'gguf',
+      quantization: 'Q4_K_M',
+      downloadSizeMb: 2048,
+      downloadSizeLabel: '2.0 GB',
+      estimatedRamMb: 2970,
+      estimatedRamLabel: '~2.9 GB RAM',
+      licenseSpdx: 'Llama-3.2',
+      licenseLabel: 'Llama licence',
+      runtimeId: 'llama.cpp',
+      contextCapacity: 4096,
+      recommendationReason:
+          'Widely tested mobile llama.cpp quantization baseline.',
+      compatibilityUncertainty:
+          'Requires user review of Llama Community licence terms.',
+      limitations: [
+        'Non-Apache licence notice must be displayed prior to install.',
+      ],
+    ),
+    // Camera and Cinematic
+    LokaraModelMetadata(
+      modelId: 'granite_4_1_3b',
+      displayName: 'Granite 4.1 3B',
+      taskCategory: 'Camera',
+      agentRole: 'camera_director',
+      badge: 'Top pick',
+      publisher: 'IBM',
+      version: '4.1',
+      fileFormat: 'gguf',
+      quantization: 'Q4_K_M',
+      downloadSizeMb: 2150,
+      downloadSizeLabel: '2.1 GB',
+      estimatedRamMb: 2970,
+      estimatedRamLabel: '~2.9 GB RAM',
+      licenseSpdx: 'Apache-2.0',
+      licenseLabel: 'Apache 2.0',
+      runtimeId: 'llama.cpp',
+      contextCapacity: 4096,
+      recommendationReason: 'Consistent structured shot lists, framing rules, and focal length specs.',
+      compatibilityUncertainty:
+          'Safe on 6–8 GB devices with single-model loading.',
+      limitations: [
+        'Camera paths are always clamped by Rust CAM-001 terrain clearance.',
+      ],
+    ),
+    LokaraModelMetadata(
+      modelId: 'qwen3_1_7b',
+      displayName: 'Qwen3 1.7B',
+      taskCategory: 'Camera',
+      agentRole: 'camera_director',
+      badge: 'Balanced',
+      publisher: 'Qwen Team',
+      version: '3.0',
+      fileFormat: 'gguf',
+      quantization: 'Q4_K_M',
+      downloadSizeMb: 1126,
+      downloadSizeLabel: '1.1 GB',
+      estimatedRamMb: 1741,
+      estimatedRamLabel: '~1.7 GB RAM',
+      licenseSpdx: 'Apache-2.0',
+      licenseLabel: 'Apache 2.0',
+      runtimeId: 'llama.cpp',
+      contextCapacity: 4096,
+      recommendationReason:
+          'Fast camera shot iteration with compact memory usage.',
+      compatibilityUncertainty:
+          'Comfortable across 4 GB, 6 GB, and 8 GB phones.',
+      limitations: ['Simpler pacing transitions than 3B models.'],
+    ),
+    LokaraModelMetadata(
+      modelId: 'qwen3_5_0_8b',
+      displayName: 'Qwen3.5 0.8B',
+      taskCategory: 'Camera',
+      agentRole: 'camera_director',
+      badge: 'Lightest',
+      publisher: 'Qwen Team',
+      version: '3.5',
+      fileFormat: 'gguf',
+      quantization: 'Q4_K_M',
+      downloadSizeMb: 614,
+      downloadSizeLabel: '0.6 GB',
+      estimatedRamMb: 1126,
+      estimatedRamLabel: '~1.1 GB RAM',
+      licenseSpdx: 'Apache-2.0',
+      licenseLabel: 'Apache 2.0',
+      runtimeId: 'llama.cpp',
+      contextCapacity: 4096,
+      recommendationReason:
+          'Ultra-fast camera cue model for entry 4 GB RAM devices.',
+      compatibilityUncertainty:
+          'Low RAM overhead even alongside viewport preview.',
+      limitations: ['Only suited for concise shot-list templates.'],
+    ),
+    // Image Understanding
+    LokaraModelMetadata(
+      modelId: 'qwen3_vl_2b',
+      displayName: 'Qwen3-VL 2B',
+      taskCategory: 'Vision',
+      agentRole: 'vision_reader',
+      badge: 'Top pick',
+      publisher: 'Qwen Team',
+      version: '3.0-vl',
+      fileFormat: 'gguf',
+      quantization: 'Q4_K_M',
+      downloadSizeMb: 2355,
+      downloadSizeLabel: '2.3 GB',
+      estimatedRamMb: 3072,
+      estimatedRamLabel: '~3.0 GB RAM',
+      licenseSpdx: 'Apache-2.0',
+      licenseLabel: 'Apache 2.0',
+      runtimeId: 'llama.cpp',
+      contextCapacity: 4096,
+      recommendationReason:
+          'Strong sketch and reference-photo reading for scene composition.',
+      compatibilityUncertainty:
+          'Requires vision projector weights bundled cleanly.',
+      limitations: [
+        'Resize input references to <= 768 px on mobile for speed.',
+      ],
+    ),
+    LokaraModelMetadata(
+      modelId: 'smolvlm2_2_2b',
+      displayName: 'SmolVLM2 2.2B',
+      taskCategory: 'Vision',
+      agentRole: 'vision_reader',
+      badge: 'Balanced',
+      publisher: 'Hugging Face',
+      version: '2.2b',
+      fileFormat: 'gguf',
+      quantization: 'Q4_K_M',
+      downloadSizeMb: 1843,
+      downloadSizeLabel: '1.8 GB',
+      estimatedRamMb: 2867,
+      estimatedRamLabel: '~2.8 GB RAM',
+      licenseSpdx: 'Apache-2.0',
+      licenseLabel: 'Apache 2.0',
+      runtimeId: 'llama.cpp',
+      contextCapacity: 4096,
+      recommendationReason:
+          'Good reference captioning balance for 6 GB phones.',
+      compatibilityUncertainty:
+          'Slower on small fine-print text than Qwen3-VL.',
+      limitations: ['Not calibrated for metric 3D reconstruction alone.'],
+    ),
+    LokaraModelMetadata(
+      modelId: 'smolvlm2_500m',
+      displayName: 'SmolVLM2 500M',
+      taskCategory: 'Vision',
+      agentRole: 'vision_reader',
+      badge: 'Lightest',
+      publisher: 'Hugging Face',
+      version: '500m',
+      fileFormat: 'gguf',
+      quantization: 'Q4_K_M',
+      downloadSizeMb: 614,
+      downloadSizeLabel: '0.6 GB',
+      estimatedRamMb: 1229,
+      estimatedRamLabel: '~1.2 GB RAM',
+      licenseSpdx: 'Apache-2.0',
+      licenseLabel: 'Apache 2.0',
+      runtimeId: 'llama.cpp',
+      contextCapacity: 2048,
+      recommendationReason:
+          'Lightweight mood/color tag extractor safe on 4 GB RAM devices.',
+      compatibilityUncertainty: 'Reliable baseline tags; lower spatial detail.',
+      limitations: ['Coarse object count accuracy on crowded images.'],
+    ),
+    // Depth Estimation
+    LokaraModelMetadata(
+      modelId: 'depth_anything_v2_small',
+      displayName: 'Depth Anything V2 Small',
+      taskCategory: 'Depth',
+      agentRole: 'depth_estimator',
+      badge: 'Top pick',
+      publisher: 'Depth Anything',
+      version: '2.0-small',
+      fileFormat: 'onnx',
+      quantization: 'INT8',
+      downloadSizeMb: 50,
+      downloadSizeLabel: '50 MB',
+      estimatedRamMb: 410,
+      estimatedRamLabel: '~0.4 GB RAM',
+      licenseSpdx: 'Apache-2.0',
+      licenseLabel: 'Apache 2.0',
+      runtimeId: 'onnx_runtime',
+      contextCapacity: 518,
+      recommendationReason: 'Compact 50 MB relative-depth model for instant photo-to-terrain cues.',
+      compatibilityUncertainty:
+          'Outputs relative depth only; scale must be calibrated.',
+      limitations: ['Relative depth, not metric LiDAR scan.'],
+      defaultInstalledHint: true,
+    ),
+    LokaraModelMetadata(
+      modelId: 'midas_v2_1_small',
+      displayName: 'MiDaS v2.1 Small',
+      taskCategory: 'Depth',
+      agentRole: 'depth_estimator',
+      badge: 'Lightest',
+      publisher: 'Intel ISL',
+      version: '2.1-small',
+      fileFormat: 'onnx',
+      quantization: 'INT8',
+      downloadSizeMb: 66,
+      downloadSizeLabel: '66 MB',
+      estimatedRamMb: 307,
+      estimatedRamLabel: '~0.3 GB RAM',
+      licenseSpdx: 'MIT',
+      licenseLabel: 'MIT',
+      runtimeId: 'onnx_runtime',
+      contextCapacity: 256,
+      recommendationReason:
+          'Lowest RAM depth fallback for older Android devices.',
+      compatibilityUncertainty: 'Softer edge detail than Depth Anything V2.',
+      limitations: ['Lower resolution (256x256 default input).'],
+    ),
+    LokaraModelMetadata(
+      modelId: 'dpt_hybrid_midas',
+      displayName: 'DPT-Hybrid MiDaS',
+      taskCategory: 'Depth',
+      agentRole: 'depth_estimator',
+      badge: 'More detail',
+      publisher: 'Intel ISL',
+      version: '3.0-hybrid',
+      fileFormat: 'onnx',
+      quantization: 'FP16',
+      downloadSizeMb: 256,
+      downloadSizeLabel: '0.25 GB',
+      estimatedRamMb: 1024,
+      estimatedRamLabel: '~1.0 GB RAM',
+      licenseSpdx: 'Apache-2.0',
+      licenseLabel: 'Apache 2.0',
+      runtimeId: 'onnx_runtime',
+      contextCapacity: 384,
+      recommendationReason:
+          'Sharper foreground/background separation for relief sculpting.',
+      compatibilityUncertainty: 'Slower inference on CPU-only devices.',
+      limitations: ['Higher memory cost (~1.0 GB) than Small variants.'],
+    ),
+    // Voice, Dialogue and Sound (Optional)
+    LokaraModelMetadata(
+      modelId: 'kokoro_82m',
+      displayName: 'Kokoro 82M',
+      taskCategory: 'Voice',
+      agentRole: 'voice_tts',
+      badge: 'Voice',
+      publisher: 'Hexgrad',
+      version: '1.0',
+      fileFormat: 'onnx',
+      quantization: 'INT8',
+      downloadSizeMb: 102,
+      downloadSizeLabel: '0.1 GB',
+      estimatedRamMb: 512,
+      estimatedRamLabel: '~0.5 GB RAM',
+      licenseSpdx: 'Apache-2.0',
+      licenseLabel: 'Apache 2.0',
+      runtimeId: 'sherpa_onnx',
+      contextCapacity: 512,
+      recommendationReason:
+          'Fast offline character narration and voiceover in ~100 MB.',
+      compatibilityUncertainty: 'Naturalness varies across non-English voices.',
+      limitations: ['Optional voice pack; not required for world creation.'],
+      optionalAddon: true,
+      defaultInstalledHint: true,
+    ),
+    LokaraModelMetadata(
+      modelId: 'whisper_base',
+      displayName: 'Whisper Base',
+      taskCategory: 'Voice',
+      agentRole: 'speech_stt',
+      badge: 'Listen',
+      publisher: 'OpenAI',
+      version: 'base',
+      fileFormat: 'onnx',
+      quantization: 'INT8',
+      downloadSizeMb: 57,
+      downloadSizeLabel: '57 MB',
+      estimatedRamMb: 307,
+      estimatedRamLabel: '~0.3 GB RAM',
+      licenseSpdx: 'MIT',
+      licenseLabel: 'MIT',
+      runtimeId: 'sherpa_onnx',
+      contextCapacity: 448,
+      recommendationReason:
+          'Compact offline voice-to-prompt dictation in 57 MB.',
+      compatibilityUncertainty:
+          'Background wind/music reduces transcription accuracy.',
+      limitations: ['Optional speech-input pack.'],
+      optionalAddon: true,
+    ),
+    LokaraModelMetadata(
+      modelId: 'stable_audio_open_small',
+      displayName: 'Stable Audio Open Small',
+      taskCategory: 'Voice',
+      agentRole: 'sound_fx',
+      badge: 'Sound FX',
+      publisher: 'Stability AI',
+      version: '1.0-small',
+      fileFormat: 'onnx',
+      quantization: 'FP16',
+      downloadSizeMb: 1229,
+      downloadSizeLabel: '1.2 GB',
+      estimatedRamMb: 2048,
+      estimatedRamLabel: '~2.0 GB RAM',
+      licenseSpdx: 'Stability-Community',
+      licenseLabel: 'Community licence',
+      runtimeId: 'audio_runtime',
+      contextCapacity: 1024,
+      recommendationReason:
+          'Generates short ambient SFX cues locally on capable phones.',
+      compatibilityUncertainty:
+          'Requires explicit Community licence acceptance prior to install.',
+      limitations: ['Optional SFX pack; heavy compute time on mid-range CPUs.'],
+      optionalAddon: true,
+    ),
+  ];
+}

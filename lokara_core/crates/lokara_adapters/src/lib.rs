@@ -1509,3 +1509,119 @@ pub fn read_binary_stl_triangle_count(path: &Path) -> Result<u32, AppError> {
     }
     Ok(count)
 }
+
+/// Durable Phase 9.4 managed model library store (`models/library_manifest.json`)
+/// with atomic writes, `.bak` snapshot recovery, and `in_use` deletion locks.
+#[derive(Debug, Clone)]
+pub struct FileModelLibraryStore {
+    root: PathBuf,
+}
+
+impl FileModelLibraryStore {
+    pub fn new(root: impl Into<PathBuf>) -> Self {
+        Self { root: root.into() }
+    }
+
+    pub fn root_path(&self) -> &Path {
+        &self.root
+    }
+
+    fn manifest_path(&self) -> PathBuf {
+        self.root.join("library_manifest.json")
+    }
+
+    fn backup_path(&self) -> PathBuf {
+        self.root.join("library_manifest.json.bak")
+    }
+
+    pub fn load_manifest(
+        &self,
+    ) -> Result<lokara_domain::model_hub::ModelLibraryManifest, AppError> {
+        let primary = self.manifest_path();
+        let backup = self.backup_path();
+        if primary.exists() {
+            if let Ok(bytes) = fs::read(&primary) {
+                if let Ok(parsed) = serde_json::from_slice(&bytes) {
+                    return Ok(parsed);
+                }
+            }
+        }
+        if backup.exists() {
+            if let Ok(bytes) = fs::read(&backup) {
+                if let Ok(parsed) = serde_json::from_slice(&bytes) {
+                    return Ok(parsed);
+                }
+            }
+        }
+        Ok(lokara_domain::model_hub::ModelLibraryManifest::default())
+    }
+
+    pub fn save_manifest(
+        &self,
+        manifest: &lokara_domain::model_hub::ModelLibraryManifest,
+    ) -> Result<(), AppError> {
+        fs::create_dir_all(&self.root).map_err(|e| AppError::Project(e.to_string()))?;
+        let primary = self.manifest_path();
+        if primary.exists() {
+            let _ = fs::copy(&primary, self.backup_path());
+        }
+        let bytes =
+            serde_json::to_vec_pretty(manifest).map_err(|e| AppError::Project(e.to_string()))?;
+        let _checksum = atomic_write_with_snapshot(&primary, None, &bytes)?;
+        Ok(())
+    }
+
+    pub fn upsert_installed(
+        &self,
+        record: lokara_domain::model_hub::InstalledModelRecord,
+    ) -> Result<lokara_domain::model_hub::ModelLibraryManifest, AppError> {
+        lokara_domain::model_hub::validate_sha256_hex(&record.verified_sha256)
+            .map_err(AppError::Project)?;
+        let mut manifest = self.load_manifest()?;
+        manifest.installed.retain(|m| m.model_id != record.model_id);
+        manifest.installed.push(record);
+        self.save_manifest(&manifest)?;
+        Ok(manifest)
+    }
+
+    pub fn delete_installed(
+        &self,
+        model_id: &str,
+        in_use: bool,
+    ) -> Result<lokara_domain::model_hub::ModelLibraryManifest, AppError> {
+        if in_use {
+            return Err(AppError::Project(format!(
+                "ERR_MODEL_IN_USE: Unload '{model_id}' before deleting it."
+            )));
+        }
+        let mut manifest = self.load_manifest()?;
+        if let Some(pos) = manifest
+            .installed
+            .iter()
+            .position(|m| m.model_id == model_id)
+        {
+            let removed = manifest.installed.remove(pos);
+            let file_path = self.root.join(&removed.local_relative_path);
+            if file_path.exists() && file_path.starts_with(&self.root) {
+                let _ = fs::remove_file(file_path);
+            }
+            self.save_manifest(&manifest)?;
+        }
+        Ok(manifest)
+    }
+
+    pub fn mark_last_used(
+        &self,
+        model_id: &str,
+        timestamp_utc: &str,
+    ) -> Result<lokara_domain::model_hub::ModelLibraryManifest, AppError> {
+        let mut manifest = self.load_manifest()?;
+        for m in &mut manifest.installed {
+            if m.model_id == model_id {
+                m.last_used_utc = Some(timestamp_utc.to_string());
+            }
+        }
+        self.save_manifest(&manifest)?;
+        Ok(manifest)
+    }
+}

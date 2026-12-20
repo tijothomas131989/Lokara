@@ -11,6 +11,7 @@ pub mod geometry;
 pub mod lifecycle;
 pub mod logic;
 pub mod math;
+pub mod model_hub;
 pub mod product_spec;
 pub mod project;
 pub mod references;

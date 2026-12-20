@@ -3414,15 +3414,15 @@ void main() {
         'Reduce Motion',
         'Privacy and Security',
         'Keep Projects Private',
-        'Support and About',
+        'System and Health',
         'Diagnostics',
-        'About LOKARA',
-        'Sign Out',
       ]) {
         final f = find.text(label);
         await tester.scrollUntilVisible(f.first, 240, scrollable: scroll);
         expect(f, findsWidgets);
       }
+      expect(find.text('About LOKARA'), findsNothing);
+      expect(find.text('Sign Out'), findsNothing);
     },
   );
 
@@ -4381,22 +4381,30 @@ void main() {
       for (final label in const [
         'AI models for every creative task',
         'Device Fit',
+        'Auto-Setup Agents',
         'Recommended',
         'Ministral 3 3B',
         'Models by Task',
         'Story and Narrative',
+        'Qwen3.5 4B',
         'World and Environment',
         'Character and Animation',
         'Camera and Cinematic',
         'Image Understanding',
         'Depth Estimation',
         'Voice, Dialogue and Sound',
+        'Stable Audio Open Small',
         'Installed Models',
         'Check Updates',
         'Manage Storage',
       ]) {
         expect(find.text(label), findsWidgets);
       }
+
+      // Open Agent Plan -> shows RAM-tier specialist binding
+      await tester.tap(find.textContaining('Agent Plan ('));
+      await tester.pump();
+      expect(find.textContaining('Story Planner →'), findsOneWidget);
 
       // Filter by Depth -> hides Story and Narrative
       final depthChip = find.text('Depth').first;

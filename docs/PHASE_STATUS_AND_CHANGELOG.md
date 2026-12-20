@@ -89,6 +89,15 @@
 | **8.3** | Environmental effects (`WindField` + vegetation sway, bounded `Rain`/`Snow`/`Storm` particles, `FogConfig`, `TemperatureField`, river flow, Archimedes buoyancy & `RuleRegistry` retrieval) | **`DONE_VERIFIED`** (Rust + CI) | `lokara_engine::physics` env tests, reuses `lokara_engine::water` & Phase 3 `RuleRegistry` |
 | **8.4** | Fidelity & diagnostics (`Simplified`/`Balanced`/`Advanced`, approximation warnings, frame budgets, stress test, FFI + `Phase8PhysicsPanel` UI) | **`DONE_VERIFIED`** (CI) / **`IMPLEMENTED_NOT_VERIFIED`** (physical device) | `lokara_get_physics_system_spec`, `lokara_run_physics_simulation_preview`, `Phase8PhysicsPanel` & 20-theme widget test |
 
+## Phase 9 — Model Hub and Model Storage
+
+| Sub-Phase | Scope | Status | Verification Evidence |
+| :--- | :--- | :--- | :--- |
+| **9.1** | Model metadata schema (exact 21 `ModelHub.dc.html` models across 7 categories, RAM/size/licence/runtime/ABI/limitations/SHA-256 pin status) | **`DONE_VERIFIED`** (Rust + CI) | [01_model_hub_and_storage.md](phase_9/01_model_hub_and_storage.md), `lokara_domain::model_hub`, `official_catalog_matches_all_21_concept_models` |
+| **9.2** | Catalogue search/filters & RAM-tier automatic agent model assignment (`4 GB Safe`, `6 GB Balanced`, `8 GB+ Studio`) | **`DONE_VERIFIED`** (Rust + CI) | `filter_model_catalog`, `resolve_agent_auto_plan`, `lokara_resolve_agent_model_plan` FFI & `ModelHubScreen` Agent Plan UI |
+| **9.3** | Resumable HTTPS download manager (Range resume, pause/cancel, Wi-Fi/storage/duplicate guards, HTTPS-only, Rust SHA-256 verify; signed manifest URL/hash pinning required — no fake URLs) | **`DONE_VERIFIED`** (unit + CI) / **`IMPLEMENTED_NOT_VERIFIED`** (live mirror URL download) | `LokaraModelManager`, `lokara_verify_model_sha256` FFI, `download_safety_guards_enforce_https_sha256_storage_and_dedupe` |
+| **9.4** | Managed model library store (atomic `library_manifest.json` + `.bak` recovery, `last_used_utc`, `ERR_MODEL_IN_USE` lock, live `ModelHubScreen` controls) | **`DONE_VERIFIED`** (Rust + CI) | `FileModelLibraryStore`, `phase_9_model_hub_catalog_auto_plan_and_library_store_work` & `ModelHubScreen` widget test |
+
 ## Honest Status of Later Master Plan Phases
 
 | Gate / Scope | Honest Current State | Notes |

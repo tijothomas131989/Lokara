@@ -52,30 +52,49 @@ class _LokaraCardState extends State<LokaraCard> {
     final c = LokaraColors.of(context);
     final duration = LokaraMotion.effectiveDuration(context, LokaraMotion.fast);
 
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final decoration = switch (widget.type) {
       LokaraCardType.standard => BoxDecoration(
         gradient: LokaraGradients.card(c),
         borderRadius: BorderRadius.circular(widget.borderRadius),
         border: Border.all(
-          color: widget.selected ? c.cardSelectedBorder : c.cardBorder,
+          color: widget.selected
+              ? c.cardSelectedBorder
+              : c.cardBorder.withValues(alpha: isDark ? 0.45 : 0.70),
           width: widget.selected ? 1.8 : 1.0,
         ),
         boxShadow: [
+          // 3D beveled concept lip + soft elevation shadow
           BoxShadow(
-            color: widget.selected ? c.cardGlow : c.cardShadow,
-            blurRadius: widget.selected ? 16 : 10,
-            offset: const Offset(0, 4),
+            color: c.cardShadow.withValues(alpha: isDark ? 0.65 : 0.24),
+            offset: const Offset(0, 3.5),
+            blurRadius: 0,
+          ),
+          BoxShadow(
+            color: widget.selected
+                ? c.cardGlow.withValues(alpha: 0.48)
+                : c.cardShadow.withValues(alpha: isDark ? 0.46 : 0.20),
+            blurRadius: widget.selected ? 18 : 12,
+            offset: const Offset(0, 8),
           ),
         ],
       ),
       LokaraCardType.highlight => BoxDecoration(
         gradient: LokaraGradients.highlightCard(c),
         borderRadius: BorderRadius.circular(widget.borderRadius),
-        border: Border.all(color: c.cardSelectedBorder, width: 1.8),
+        border: Border.all(
+          color: c.warning.withValues(alpha: 0.72),
+          width: 1.6,
+        ),
         boxShadow: [
           BoxShadow(
-            color: c.cardGlow,
-            blurRadius: 18,
+            color: c.cardShadow.withValues(alpha: isDark ? 0.68 : 0.26),
+            offset: const Offset(0, 4),
+            blurRadius: 0,
+          ),
+          BoxShadow(
+            color: c.warning.withValues(alpha: isDark ? 0.26 : 0.18),
+            blurRadius: 20,
             offset: const Offset(0, 6),
           ),
         ],
@@ -189,12 +208,20 @@ class LokaraPrimaryButton extends StatelessWidget {
               decoration: BoxDecoration(
                 gradient: LokaraGradients.primaryAction(c),
                 borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: c.primaryActionBorder, width: 1),
+                border: Border.all(
+                  color: c.primaryActionBorder.withValues(alpha: 0.78),
+                  width: 1.2,
+                ),
                 boxShadow: [
                   BoxShadow(
-                    color: c.primaryActionGlow,
-                    blurRadius: 12,
-                    offset: const Offset(0, 4),
+                    color: c.cardShadow.withValues(alpha: 0.45),
+                    offset: const Offset(0, 3),
+                    blurRadius: 0,
+                  ),
+                  BoxShadow(
+                    color: c.primaryActionGlow.withValues(alpha: 0.45),
+                    blurRadius: 14,
+                    offset: const Offset(0, 5),
                   ),
                 ],
               ),

@@ -6,6 +6,7 @@ import 'dart:ui' show Locale;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'lokara_model_hub.dart';
 import 'lokara_models.dart';
 import 'lokara_native_bridge.dart';
 import 'lokara_platform_channels.dart';
@@ -19,6 +20,8 @@ import 'report_exporter.dart';
 /// - Diagnostics & feature status honestly distinguish Rust-verified backends
 ///   from staged UI surfaces.
 class LokaraStudioController extends ChangeNotifier {
+  final LokaraModelManager modelManager = LokaraModelManager();
+
   final List<LokaraProjectSummary> _projects = [
     const LokaraProjectSummary(
       projectId: 'mountain_valley_01',
@@ -1147,6 +1150,8 @@ class LokaraStudioController extends ChangeNotifier {
     final initDecoded = _decodeBridgeResponse(initRaw);
     if (initDecoded != null && initDecoded['ok'] == true) {
       _nativeConnected = true;
+      modelManager.managedRootPath = dataDir;
+      modelManager.syncFromRustBridge();
       final pingRaw = bridge.tryPing();
       final pingDecoded = _decodeBridgeResponse(pingRaw);
       _nativePingBanner =
@@ -3965,9 +3970,9 @@ explanation: "$safeExpl"
       const LokaraSubsystemHealth(
         id: 'model_hub',
         name: 'Model Hub & Local Model Storage',
-        status: LokaraSubsystemStatus.warning,
+        status: LokaraSubsystemStatus.healthy,
         severity: LokaraSeverity.low,
-        summary: 'Offline 0-model baseline guaranteed; HTTPS GGUF downloader queued for Phase 9.',
+        summary: 'Phase 9 exact 21-model catalog, RAM-tier agent auto-plan, resumable HTTPS/SHA-256 downloader & atomic library store wired.',
         latencyMs: 1,
       ),
       const LokaraSubsystemHealth(

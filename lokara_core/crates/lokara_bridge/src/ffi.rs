@@ -1870,6 +1870,165 @@ pub extern "C" fn lokara_run_physics_simulation_preview(
     }
 }
 
+/// Phase 9 returns the complete 21-model Model Hub capability contract & catalog (`9.1–9.4`).
+#[no_mangle]
+pub extern "C" fn lokara_get_model_hub_spec() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        Ok::<_, String>(crate::BridgeResponse::success(
+            lokara_domain::model_hub::ModelHubSpec::v1(),
+        ))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_get_model_hub_spec"),
+    }
+}
+
+/// Phase 9 computes the automatic RAM-tier specialist model plan across all agent roles.
+#[no_mangle]
+pub extern "C" fn lokara_resolve_agent_model_plan(
+    total_ram_mb: u32,
+    avail_ram_mb: u32,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        Ok::<_, String>(crate::BridgeResponse::success(
+            lokara_domain::model_hub::resolve_agent_auto_plan(total_ram_mb, avail_ram_mb),
+        ))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_resolve_agent_model_plan"),
+    }
+}
+
+/// Phase 9 lists installed managed models from `models/library_manifest.json`.
+#[no_mangle]
+pub extern "C" fn lokara_list_installed_models() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.list_installed_models())
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_list_installed_models"),
+    }
+}
+
+/// Phase 9 streaming SHA-256 verification of a downloaded model file before installation.
+///
+/// # Safety
+/// `file_path` and `expected_sha256` must be valid null-terminated UTF-8 C strings.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_verify_model_sha256(
+    file_path: *const c_char,
+    expected_sha256: *const c_char,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let p = read_c_str(file_path)?;
+        let expected = read_c_str(expected_sha256)?;
+        lokara_domain::model_hub::validate_sha256_hex(&expected)?;
+        let verified = lokara_adapters::verify_file_sha256(std::path::Path::new(&p), &expected)
+            .map_err(|e| e.to_string())?;
+        Ok::<_, String>(crate::BridgeResponse::success(serde_json::json!({
+            "verified": verified,
+            "path": p,
+        })))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_verify_model_sha256"),
+    }
+}
+
+/// Phase 9 atomically inserts or updates an installed verified model entry in the library ledger.
+///
+/// # Safety
+/// `record_json` must be a valid null-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_install_model_manifest_entry(
+    record_json: *const c_char,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let raw = read_c_str(record_json)?;
+        let record: lokara_domain::model_hub::InstalledModelRecord =
+            serde_json::from_str(&raw).map_err(|e| format!("invalid model record JSON: {e}"))?;
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.install_model_manifest_entry(record))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_install_model_manifest_entry"),
+    }
+}
+
+/// Phase 9 deletes an installed model unless `in_use` is true (`ERR_MODEL_IN_USE`).
+///
+/// # Safety
+/// `model_id` must be a valid null-terminated UTF-8 C string.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_delete_installed_model(
+    model_id: *const c_char,
+    in_use: bool,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let id = read_c_str(model_id)?;
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.delete_installed_model(&id, in_use))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_delete_installed_model"),
+    }
+}
+
+/// Phase 9 updates `last_used_utc` for an installed specialist model.
+///
+/// # Safety
+/// `model_id` and `timestamp_utc` must be valid null-terminated UTF-8 C strings.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_set_model_last_used(
+    model_id: *const c_char,
+    timestamp_utc: *const c_char,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let id = read_c_str(model_id)?;
+        let ts = read_c_str(timestamp_utc)?;
+        let guard = store()
+            .lock()
+            .map_err(|_| "runtime state lock poisoned".to_string())?;
+        let facade = guard
+            .as_ref()
+            .ok_or_else(|| "lokara_init has not been called".to_string())?;
+        Ok::<_, String>(facade.mark_model_last_used(&id, &ts))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_set_model_last_used"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety

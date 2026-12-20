@@ -138,6 +138,21 @@ typedef _LokaraPhysicsPreviewDart = ffi.Pointer<ffi.Char> Function(
   int,
 );
 
+typedef _LokaraTwoU32Native = ffi.Pointer<ffi.Char> Function(
+  ffi.Uint32,
+  ffi.Uint32,
+);
+typedef _LokaraTwoU32Dart = ffi.Pointer<ffi.Char> Function(int, int);
+
+typedef _LokaraStrBoolNative = ffi.Pointer<ffi.Char> Function(
+  ffi.Pointer<ffi.Char>,
+  ffi.Bool,
+);
+typedef _LokaraStrBoolDart = ffi.Pointer<ffi.Char> Function(
+  ffi.Pointer<ffi.Char>,
+  bool,
+);
+
 typedef _LokaraOneStrNative = ffi.Pointer<ffi.Char> Function(
   ffi.Pointer<ffi.Char>,
 );
@@ -535,6 +550,34 @@ class LokaraNativeBridge {
             _LokaraPhysicsPreviewNative,
             _LokaraPhysicsPreviewDart
           >('lokara_run_physics_simulation_preview');
+      _getModelHubSpec = _lib!
+          .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+            'lokara_get_model_hub_spec',
+          );
+      _resolveAgentPlan = _lib!
+          .lookupFunction<_LokaraTwoU32Native, _LokaraTwoU32Dart>(
+            'lokara_resolve_agent_model_plan',
+          );
+      _listInstalledModels = _lib!
+          .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+            'lokara_list_installed_models',
+          );
+      _verifyModelSha256 = _lib!
+          .lookupFunction<_LokaraTwoStrNative, _LokaraTwoStrDart>(
+            'lokara_verify_model_sha256',
+          );
+      _installModelEntry = _lib!
+          .lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
+            'lokara_install_model_manifest_entry',
+          );
+      _deleteInstalledModel = _lib!
+          .lookupFunction<_LokaraStrBoolNative, _LokaraStrBoolDart>(
+            'lokara_delete_installed_model',
+          );
+      _setModelLastUsed = _lib!
+          .lookupFunction<_LokaraTwoStrNative, _LokaraTwoStrDart>(
+            'lokara_set_model_last_used',
+          );
       _diag = _lib!.lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
         'lokara_run_diagnostics',
       );
@@ -676,6 +719,13 @@ class LokaraNativeBridge {
   _LokaraIntegratedWorldDart? _genIntegratedWorld;
   _LokaraNoArgDart? _getPhysicsSpec;
   _LokaraPhysicsPreviewDart? _runPhysicsPreview;
+  _LokaraNoArgDart? _getModelHubSpec;
+  _LokaraTwoU32Dart? _resolveAgentPlan;
+  _LokaraNoArgDart? _listInstalledModels;
+  _LokaraTwoStrDart? _verifyModelSha256;
+  _LokaraOneStrDart? _installModelEntry;
+  _LokaraStrBoolDart? _deleteInstalledModel;
+  _LokaraTwoStrDart? _setModelLastUsed;
   _LokaraOneStrDart? _diag;
   _LokaraOneStrDart? _saveUiState;
   _LokaraNoArgDart? _loadUiState;
@@ -1267,6 +1317,72 @@ class LokaraNativeBridge {
     return _consumeUtf8(
       fn(seed, fidelityCode, weatherCode, windSpeedMs, bodyCount, steps),
     );
+  }
+
+  String? tryGetModelHubSpec() {
+    final fn = _getModelHubSpec;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryResolveAgentModelPlan(int totalRamMb, int availRamMb) {
+    final fn = _resolveAgentPlan;
+    if (fn == null) return null;
+    return _consumeUtf8(fn(totalRamMb, availRamMb));
+  }
+
+  String? tryListInstalledModels() {
+    final fn = _listInstalledModels;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryVerifyModelSha256(String filePath, String expectedSha256) {
+    final fn = _verifyModelSha256;
+    if (fn == null) return null;
+    final p1 = _allocUtf8(filePath);
+    final p2 = _allocUtf8(expectedSha256);
+    try {
+      return _consumeUtf8(fn(p1, p2));
+    } finally {
+      _freeAlloc(p1);
+      _freeAlloc(p2);
+    }
+  }
+
+  String? tryInstallModelManifestEntry(String recordJson) {
+    final fn = _installModelEntry;
+    if (fn == null) return null;
+    final ptr = _allocUtf8(recordJson);
+    try {
+      return _consumeUtf8(fn(ptr));
+    } finally {
+      _freeAlloc(ptr);
+    }
+  }
+
+  String? tryDeleteInstalledModel(String modelId, bool inUse) {
+    final fn = _deleteInstalledModel;
+    if (fn == null) return null;
+    final ptr = _allocUtf8(modelId);
+    try {
+      return _consumeUtf8(fn(ptr, inUse));
+    } finally {
+      _freeAlloc(ptr);
+    }
+  }
+
+  String? trySetModelLastUsed(String modelId, String timestampUtc) {
+    final fn = _setModelLastUsed;
+    if (fn == null) return null;
+    final p1 = _allocUtf8(modelId);
+    final p2 = _allocUtf8(timestampUtc);
+    try {
+      return _consumeUtf8(fn(p1, p2));
+    } finally {
+      _freeAlloc(p1);
+      _freeAlloc(p2);
+    }
   }
 
   String? trySaveWorldState(String projectId, String worldStateJson) {

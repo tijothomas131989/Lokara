@@ -10,8 +10,8 @@ use crate::task_bridge::{
     BridgeProgressEvent, BridgeTaskRegistry, LogRingBuffer, LoggingPolicySnapshot,
 };
 use lokara_adapters::{
-    BasicSubsystemProbe, FileLogicRepository, FileProjectRepository, FileUiSessionStore,
-    OfflineSafeModelRuntime,
+    BasicSubsystemProbe, FileLogicRepository, FileModelLibraryStore, FileProjectRepository,
+    FileUiSessionStore, OfflineSafeModelRuntime,
 };
 use lokara_app::{
     AppError, DiagnosticsProbePort, LogicRepository, LogicUseCases, LokaraDiagnosticsAggregator,
@@ -120,6 +120,7 @@ pub struct LokaraRuntimeFacade {
     logic_repo: Arc<FileLogicRepository>,
     logic: LogicUseCases<FileLogicRepository>,
     ui_session: FileUiSessionStore,
+    model_store: FileModelLibraryStore,
     orchestrator: SequentialModelOrchestrator<OfflineSafeModelRuntime>,
     renderer: FilamentRendererAdapter,
     tasks: BridgeTaskRegistry,
@@ -184,6 +185,7 @@ impl LokaraRuntimeFacade {
             logic: LogicUseCases::new(logic_repo.clone()),
             logic_repo,
             ui_session: FileUiSessionStore::new(root.join("session")),
+            model_store: FileModelLibraryStore::new(root.join("models")),
             orchestrator: SequentialModelOrchestrator::new(runtime),
             renderer: FilamentRendererAdapter::default(),
             tasks: BridgeTaskRegistry::default(),
@@ -1047,6 +1049,47 @@ impl LokaraRuntimeFacade {
     ) -> BridgeResponse<Vec<lokara_engine::world_persistence::SavedTerritoryIdentity>> {
         match self.project_repo.load_territory_identities(project_id) {
             Ok(list) => BridgeResponse::success(list),
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    pub fn list_installed_models(
+        &self,
+    ) -> BridgeResponse<lokara_domain::model_hub::ModelLibraryManifest> {
+        match self.model_store.load_manifest() {
+            Ok(m) => BridgeResponse::success(m),
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    pub fn install_model_manifest_entry(
+        &self,
+        record: lokara_domain::model_hub::InstalledModelRecord,
+    ) -> BridgeResponse<lokara_domain::model_hub::ModelLibraryManifest> {
+        match self.model_store.upsert_installed(record) {
+            Ok(m) => BridgeResponse::success(m),
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    pub fn delete_installed_model(
+        &self,
+        model_id: &str,
+        in_use: bool,
+    ) -> BridgeResponse<lokara_domain::model_hub::ModelLibraryManifest> {
+        match self.model_store.delete_installed(model_id, in_use) {
+            Ok(m) => BridgeResponse::success(m),
+            Err(e) => BridgeResponse::from_app_error(e),
+        }
+    }
+
+    pub fn mark_model_last_used(
+        &self,
+        model_id: &str,
+        timestamp_utc: &str,
+    ) -> BridgeResponse<lokara_domain::model_hub::ModelLibraryManifest> {
+        match self.model_store.mark_last_used(model_id, timestamp_utc) {
+            Ok(m) => BridgeResponse::success(m),
             Err(e) => BridgeResponse::from_app_error(e),
         }
     }

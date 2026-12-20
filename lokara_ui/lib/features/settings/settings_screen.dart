@@ -39,7 +39,6 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  bool _wifiOnlyDownloads = true;
   bool _thermalProtection = true;
   bool _autoBackup = true;
   bool _reduceMotion = false;
@@ -761,51 +760,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               ],
                             ],
                           ),
-                          const SizedBox(height: 12),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: LokaraBevelButton(
-                                  label: 'Edit Profile',
-                                  icon: Icons.edit_rounded,
-                                  minHeight: 44,
-                                  onPressed: () {
-                                    ScaffoldMessenger.maybeOf(context)
-                                        ?.showSnackBar(
-                                          const SnackBar(
-                                            content: Text(
-                                              'Local offline profile ready',
-                                            ),
-                                          ),
-                                        );
-                                  },
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: OutlinedButton.icon(
-                                  style: OutlinedButton.styleFrom(
-                                    minimumSize: const Size(0, 44),
-                                    foregroundColor: c.heading,
-                                    side: BorderSide(color: gold),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(13),
-                                    ),
-                                  ),
-                                  onPressed: onOpenDiagnostics,
-                                  icon: Icon(
-                                    Icons.cloud_done_outlined,
-                                    size: 16,
-                                    color: gold,
-                                  ),
-                                  label: const FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    child: Text('Account and Sync'),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
                         ],
                       ),
                     ),
@@ -898,8 +852,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             icon: Icons.view_in_ar_rounded,
                             tint: c.accentLight,
                             title: 'Model Manager',
-                            subtitle: 'Installed models and versions',
-                            trailing: '3 installed',
+                            subtitle: '21 specialist models & auto-setup',
+                            trailing:
+                                '${studioController.modelManager.installedIds.length} installed',
                             onTap: widget.onOpenModelHub ?? onOpenDiagnostics,
                           ),
                           _rowDivider(c),
@@ -917,9 +872,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             tint: c.accent,
                             title: 'Download on Wi-Fi only',
                             subtitle: 'Large model downloads',
-                            value: _wifiOnlyDownloads,
-                            onChanged: (v) =>
-                                setState(() => _wifiOnlyDownloads = v),
+                            value:
+                                studioController.modelManager.wifiOnlyDownloads,
+                            onChanged: (v) => setState(
+                              () =>
+                                  studioController
+                                          .modelManager
+                                          .wifiOnlyDownloads =
+                                      v,
+                            ),
                           ),
                         ],
                       ),
@@ -1132,29 +1093,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             value: _appLock,
                             onChanged: (v) => setState(() => _appLock = v),
                           ),
-                          _rowDivider(c),
-                          _SettingsNavRow(
-                            icon: Icons.verified_user_outlined,
-                            tint: c.accent,
-                            title: 'Permissions',
-                            subtitle: 'Files, camera and microphone',
-                            onTap: onOpenDiagnostics,
-                          ),
-                          _rowDivider(c),
-                          _SettingsNavRow(
-                            icon: Icons.download_rounded,
-                            tint: c.error,
-                            title: 'Export or Delete My Data',
-                            subtitle: 'Local data sovereignty',
-                            onTap: onOpenDiagnostics,
-                          ),
                         ],
                       ),
                     ),
                     const SizedBox(height: 14),
 
-                    // SUPPORT AND ABOUT
-                    const LokaraSectionTitleBar(title: 'Support and About'),
+                    // SYSTEM AND HEALTH (cleaned: removed About LOKARA & redundant links)
+                    const LokaraSectionTitleBar(title: 'System and Health'),
                     const SizedBox(height: 8),
                     LokaraBevelCard(
                       borderRadius: 22,
@@ -1176,16 +1121,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             title: 'Performance Monitor',
                             subtitle: 'RAM, CPU, GPU and thermal',
                             onTap: onOpenDiagnostics,
-                          ),
-                          _rowDivider(c),
-                          _SettingsNavRow(
-                            icon: Icons.info_outline_rounded,
-                            tint: c.accentLight,
-                            title: 'About LOKARA',
-                            subtitle: 'Version, licences and credits',
-                            trailing:
-                                'v${studioController.buildInfo.appVersion}',
-                            onTap: () => _openProductSpecSheet(context),
                           ),
                         ],
                       ),
@@ -1504,53 +1439,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     ),
                     const SizedBox(height: 18),
 
-                    // SIGN OUT / FOOTER (Settings.dc.html)
-                    Semantics(
-                      button: true,
-                      label: 'Sign Out',
-                      child: GestureDetector(
-                        onTap: () {
-                          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                            const SnackBar(
-                              content: Text(
-                                'Local offline studio session stays active.',
-                              ),
-                            ),
-                          );
-                        },
-                        child: Container(
-                          constraints: const BoxConstraints(minHeight: 50),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(26),
-                            color: c.error.withValues(alpha: 0.16),
-                            border: Border.all(
-                              color: c.error.withValues(alpha: 0.78),
-                              width: 1.5,
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                Icons.logout_rounded,
-                                size: 18,
-                                color: c.error,
-                              ),
-                              const SizedBox(width: 9),
-                              Text(
-                                'Sign Out',
-                                style: Theme.of(context).textTheme.labelLarge
-                                    ?.copyWith(
-                                      color: c.error,
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 14,
-                                    ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
                     const SizedBox(height: 10),
                     Text(
                       'LOKARA v${studioController.buildInfo.appVersion} · Offline-first AI 3D studio',

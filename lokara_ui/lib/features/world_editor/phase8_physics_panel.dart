@@ -4,7 +4,6 @@ import '../../core/bridge/lokara_models.dart';
 import '../../core/bridge/lokara_studio_controller.dart';
 import '../../core/design_system/theme/lokara_color_tokens.dart';
 import '../../core/design_system/widgets/center_aligned_sections.dart';
-import '../../core/design_system/widgets/lokara_cards.dart';
 import '../../core/design_system/widgets/lokara_concept_primitives.dart';
 
 /// Phase 8 (`8.1–8.4`) — Interactive Physics & Environmental Simulation card
@@ -119,7 +118,9 @@ class _Phase8PhysicsPanelState extends State<Phase8PhysicsPanel> {
     final spec = widget.controller.physicsSystemSpec;
     final res = _lastResult;
 
-    return LokaraCard(
+    return LokaraBevelCard(
+      borderRadius: 22,
+      padding: const EdgeInsets.all(14),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

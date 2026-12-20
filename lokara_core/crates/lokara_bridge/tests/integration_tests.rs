@@ -1386,3 +1386,75 @@ fn phase_8_physics_spec_and_simulation_preview_ffi_work() {
         assert!(sim_json["data"]["buoyancy_force_n"].as_f64().unwrap() > 0.0);
     }
 }
+
+#[test]
+fn phase_9_model_hub_catalog_auto_plan_and_library_store_work() {
+    use lokara_adapters::FileModelLibraryStore;
+    use lokara_bridge::ffi::{
+        lokara_free_string, lokara_get_model_hub_spec, lokara_resolve_agent_model_plan,
+    };
+    use lokara_domain::model_hub::{AgentRole, InstalledModelRecord, ModelTaskCategory};
+    use std::ffi::CStr;
+
+    unsafe {
+        let spec_ptr = lokara_get_model_hub_spec();
+        let spec_json: serde_json::Value =
+            serde_json::from_str(CStr::from_ptr(spec_ptr).to_str().unwrap()).unwrap();
+        lokara_free_string(spec_ptr);
+        assert_eq!(spec_json["ok"], true);
+        assert_eq!(spec_json["data"]["catalog_count"], 21);
+
+        let plan_ptr = lokara_resolve_agent_model_plan(8192, 5200);
+        let plan_json: serde_json::Value =
+            serde_json::from_str(CStr::from_ptr(plan_ptr).to_str().unwrap()).unwrap();
+        lokara_free_string(plan_ptr);
+        assert_eq!(plan_json["ok"], true);
+        assert_eq!(plan_json["data"]["device_ram_tier"], "8 GB+ Studio");
+        assert_eq!(
+            plan_json["data"]["assignments"].as_array().unwrap().len(),
+            9
+        );
+    }
+
+    let tmp_dir = std::env::temp_dir().join("lokara_phase9_store_test");
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+    let store = FileModelLibraryStore::new(&tmp_dir);
+    let rec = InstalledModelRecord {
+        model_id: "qwen3_5_2b".into(),
+        display_name: "Qwen3.5 2B".into(),
+        agent_role: AgentRole::WorldBuilder,
+        task_category: ModelTaskCategory::World,
+        version: "3.5".into(),
+        file_format: "gguf".into(),
+        quantization: "Q4_K_M".into(),
+        local_relative_path: "qwen3_5_2b.gguf".into(),
+        file_size_bytes: 1_503_238_553,
+        verified_sha256: "a".repeat(64),
+        license_spdx: "Apache-2.0".into(),
+        runtime_id: "llama.cpp".into(),
+        installed_at_utc: "2026-12-20T09:00:00Z".into(),
+        last_used_utc: None,
+        measured_peak_ram_mb: Some(2040),
+        runtime_compatible: true,
+    };
+    let after_install = store.upsert_installed(rec).unwrap();
+    assert_eq!(after_install.installed.len(), 1);
+    assert!(store.delete_installed("qwen3_5_2b", true).is_err());
+
+    let updated = store
+        .mark_last_used("qwen3_5_2b", "2026-12-20T09:05:00Z")
+        .unwrap();
+    assert_eq!(
+        updated.installed[0].last_used_utc.as_deref(),
+        Some("2026-12-20T09:05:00Z")
+    );
+
+    // Corrupt primary and verify .bak recovery
+    std::fs::write(tmp_dir.join("library_manifest.json"), "{broken").unwrap();
+    let recovered = store.load_manifest().unwrap();
+    assert_eq!(recovered.installed.len(), 1);
+
+    let after_delete = store.delete_installed("qwen3_5_2b", false).unwrap();
+    assert!(after_delete.installed.is_empty());
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+}

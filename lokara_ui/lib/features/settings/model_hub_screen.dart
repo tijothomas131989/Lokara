@@ -1,12 +1,15 @@
 import 'package:flutter/material.dart';
 
+import '../../core/bridge/lokara_model_hub.dart';
 import '../../core/bridge/lokara_studio_controller.dart';
 import '../../core/design_system/layout/window_size_class.dart';
 import '../../core/design_system/theme/lokara_color_tokens.dart';
 import '../../core/design_system/widgets/lokara_concept_primitives.dart';
 
-/// Page 16 (`ModelHub.dc.html`) — 20-theme AI Model Hub built strictly from
-/// [LokaraColorTokens] primitives with zero hardcoded colors and zero new assets.
+/// Page 16 (`ModelHub.dc.html`) & Phase 9 (`9.1–9.4`) — Complete 20-theme
+/// Model Hub with **exact 21 concept models**, RAM-tier automatic agent-to-model
+/// setup pipeline, search + task/licence filtering, manifest URL + SHA-256 pin
+/// attachment, resumable HTTPS streaming downloads, and managed library actions.
 class ModelHubScreen extends StatefulWidget {
   const ModelHubScreen({
     super.key,
@@ -25,41 +28,13 @@ class ModelHubScreen extends StatefulWidget {
   State<ModelHubScreen> createState() => _ModelHubScreenState();
 }
 
-class _ModelEntry {
-  const _ModelEntry({
-    required this.name,
-    required this.badge,
-    required this.meta,
-  });
-
-  final String name;
-  final String badge;
-  final String meta;
-}
-
-class _TaskGroup {
-  const _TaskGroup({
-    required this.filterKey,
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-    required this.models,
-  });
-
-  final String filterKey;
-  final String title;
-  final String subtitle;
-  final IconData icon;
-  final List<_ModelEntry> models;
-}
-
 class _ModelHubScreenState extends State<ModelHubScreen> {
   String _taskFilter = 'All';
-  final Set<String> _installed = {
-    'Qwen3.5 2B',
-    'Depth Anything V2 Small',
-    'Kokoro 82M',
-  };
+  String _licenceFilter = 'All';
+  String _query = '';
+  bool _showAgentPlan = false;
+
+  LokaraModelManager get _mgr => widget.controller.modelManager;
 
   static const _filters = [
     'All',
@@ -72,187 +47,231 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
     'Voice',
   ];
 
-  static const _groups = <_TaskGroup>[
-    _TaskGroup(
-      filterKey: 'Story',
-      title: 'Story and Narrative',
-      subtitle: 'Plots, scenes and dialogue outlines',
-      icon: Icons.menu_book_rounded,
-      models: [
-        _ModelEntry(
-          name: 'Qwen3.5 4B',
-          badge: 'Top pick',
-          meta: '2.8 GB · ~3.6 GB RAM · Apache 2.0',
-        ),
-        _ModelEntry(
-          name: 'Phi-4 Mini 3.8B',
-          badge: 'Reasoning',
-          meta: '2.5 GB · ~3.4 GB RAM · MIT',
-        ),
-        _ModelEntry(
-          name: 'Gemma 4 E2B',
-          badge: '128K context',
-          meta: '2.9 GB · ~3.0 GB RAM · Apache 2.0',
-        ),
-      ],
+  static const _groupMeta = <String, (String, String, IconData)>{
+    'Story': (
+      'Story and Narrative',
+      'Plots, scenes and dialogue outlines',
+      Icons.menu_book_rounded,
     ),
-    _TaskGroup(
-      filterKey: 'World',
-      title: 'World and Environment',
-      subtitle: 'Biomes, layouts and world rules',
-      icon: Icons.public_rounded,
-      models: [
-        _ModelEntry(
-          name: 'Qwen3 4B Instruct 2507',
-          badge: 'Top pick',
-          meta: '2.5 GB · ~3.4 GB RAM · Apache 2.0',
-        ),
-        _ModelEntry(
-          name: 'SmolLM3 3B',
-          badge: 'Balanced',
-          meta: '1.8 GB · ~2.6 GB RAM · Apache 2.0',
-        ),
-        _ModelEntry(
-          name: 'Qwen3.5 2B',
-          badge: 'Lightest',
-          meta: '1.4 GB · ~2.1 GB RAM · Apache 2.0',
-        ),
-      ],
+    'World': (
+      'World and Environment',
+      'Biomes, layouts and world rules',
+      Icons.public_rounded,
     ),
-    _TaskGroup(
-      filterKey: 'Character',
-      title: 'Character and Animation',
-      subtitle: 'Roles, moods, actions and poses',
-      icon: Icons.accessibility_new_rounded,
-      models: [
-        _ModelEntry(
-          name: 'Ministral 3 3B',
-          badge: 'Top pick',
-          meta: '2.1 GB · ~3.0 GB RAM · Apache 2.0',
-        ),
-        _ModelEntry(
-          name: 'Granite 4.0 Micro 3B',
-          badge: 'Balanced',
-          meta: '2.1 GB · ~2.9 GB RAM · Apache 2.0',
-        ),
-        _ModelEntry(
-          name: 'Llama 3.2 3B',
-          badge: 'Most tested',
-          meta: '2.0 GB · ~2.9 GB RAM · Llama licence',
-        ),
-      ],
+    'Character': (
+      'Character and Animation',
+      'Roles, moods, actions and poses',
+      Icons.accessibility_new_rounded,
     ),
-    _TaskGroup(
-      filterKey: 'Camera',
-      title: 'Camera and Cinematic',
-      subtitle: 'Shot lists, lenses and camera moves',
-      icon: Icons.videocam_outlined,
-      models: [
-        _ModelEntry(
-          name: 'Granite 4.1 3B',
-          badge: 'Top pick',
-          meta: '2.1 GB · ~2.9 GB RAM · Apache 2.0',
-        ),
-        _ModelEntry(
-          name: 'Qwen3 1.7B',
-          badge: 'Balanced',
-          meta: '1.1 GB · ~1.7 GB RAM · Apache 2.0',
-        ),
-        _ModelEntry(
-          name: 'Qwen3.5 0.8B',
-          badge: 'Lightest',
-          meta: '0.6 GB · ~1.1 GB RAM · Apache 2.0',
-        ),
-      ],
+    'Camera': (
+      'Camera and Cinematic',
+      'Shot lists, lenses and camera moves',
+      Icons.videocam_outlined,
     ),
-    _TaskGroup(
-      filterKey: 'Vision',
-      title: 'Image Understanding',
-      subtitle: 'Read reference images and sketches',
-      icon: Icons.image_search_rounded,
-      models: [
-        _ModelEntry(
-          name: 'Qwen3-VL 2B',
-          badge: 'Top pick',
-          meta: '2.3 GB · ~3.0 GB RAM · Apache 2.0',
-        ),
-        _ModelEntry(
-          name: 'SmolVLM2 2.2B',
-          badge: 'Balanced',
-          meta: '1.8 GB · ~2.8 GB RAM · Apache 2.0',
-        ),
-        _ModelEntry(
-          name: 'SmolVLM2 500M',
-          badge: 'Lightest',
-          meta: '0.6 GB · ~1.2 GB RAM · Apache 2.0',
-        ),
-      ],
+    'Vision': (
+      'Image Understanding',
+      'Read reference images and sketches',
+      Icons.image_search_rounded,
     ),
-    _TaskGroup(
-      filterKey: 'Depth',
-      title: 'Depth Estimation',
-      subtitle: 'Turn a photo into scene depth',
-      icon: Icons.layers_rounded,
-      models: [
-        _ModelEntry(
-          name: 'Depth Anything V2 Small',
-          badge: 'Top pick',
-          meta: '50 MB · ~0.4 GB RAM · Apache 2.0',
-        ),
-        _ModelEntry(
-          name: 'MiDaS v2.1 Small',
-          badge: 'Lightest',
-          meta: '66 MB · ~0.3 GB RAM · MIT',
-        ),
-        _ModelEntry(
-          name: 'DPT-Hybrid MiDaS',
-          badge: 'More detail',
-          meta: '0.25 GB · ~1.0 GB RAM · Apache 2.0',
-        ),
-      ],
+    'Depth': (
+      'Depth Estimation',
+      'Turn a photo into scene depth',
+      Icons.layers_outlined,
     ),
-    _TaskGroup(
-      filterKey: 'Voice',
-      title: 'Voice, Dialogue and Sound',
-      subtitle: 'Narration, listening and sound effects',
-      icon: Icons.graphic_eq_rounded,
-      models: [
-        _ModelEntry(
-          name: 'Kokoro 82M',
-          badge: 'Voice',
-          meta: '0.1 GB · ~0.5 GB RAM · Apache 2.0',
-        ),
-        _ModelEntry(
-          name: 'Whisper Base',
-          badge: 'Listen',
-          meta: '57 MB · ~0.3 GB RAM · MIT',
-        ),
-        _ModelEntry(
-          name: 'Stable Audio Open Small',
-          badge: 'Sound FX',
-          meta: '1.2 GB · ~2.0 GB RAM · Community licence',
-        ),
-      ],
+    'Voice': (
+      'Voice, Dialogue and Sound',
+      'Narration, listening and sound effects',
+      Icons.graphic_eq_rounded,
     ),
-  ];
+  };
 
-  void _toggleInstall(String name) {
-    setState(() {
-      if (_installed.contains(name)) {
-        _installed.remove(name);
-      } else {
-        _installed.add(name);
-      }
-    });
-    ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-      SnackBar(
-        content: Text(
-          _installed.contains(name)
-              ? 'Queued "$name" for local install.'
-              : 'Removed "$name" from active selection.',
-        ),
-      ),
+  void _showMsg(String msg) {
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  Future<void> _handleGetModel(LokaraModelMetadata model) async {
+    final err = await _mgr.startDownload(
+      modelId: model.modelId,
+      availableStorageMb: widget.controller.deviceAvailStorageMb > 0
+          ? widget.controller.deviceAvailStorageMb
+          : 24 * 1024,
+      onWifi: true,
     );
+    if (!mounted) return;
+    if (err == 'manifest_pin_required') {
+      _openModelDetailSheet(model, promptForPin: true);
+    } else if (err != null) {
+      _showMsg(err);
+    } else {
+      _showMsg('Downloading ${model.displayName} with SHA-256 verification.');
+    }
+  }
+
+  Future<void> _handleAutoSetup() async {
+    final totalRam = widget.controller.deviceTotalRamMb > 0
+        ? widget.controller.deviceTotalRamMb
+        : 8192;
+    final availRam = widget.controller.deviceAvailRamMb > 0
+        ? widget.controller.deviceAvailRamMb
+        : 5200;
+    final availStorage = widget.controller.deviceAvailStorageMb > 0
+        ? widget.controller.deviceAvailStorageMb
+        : 24 * 1024;
+    final summary = await _mgr.autoSetupAgents(
+      totalRamMb: totalRam,
+      availRamMb: availRam,
+      availableStorageMb: availStorage,
+    );
+    if (!mounted) return;
+    _showMsg(
+      'Auto-setup: ${summary.alreadyInstalled} installed, ${summary.queued} downloading, ${summary.awaitingPin} awaiting signed manifest pin.',
+    );
+  }
+
+  void _openModelDetailSheet(
+    LokaraModelMetadata model, {
+    bool promptForPin = false,
+  }) {
+    final urlCtrl = TextEditingController(text: model.downloadUrl ?? '');
+    final shaCtrl = TextEditingController(text: model.expectedSha256 ?? '');
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: LokaraColors.of(context).elevatedSurfaceMiddle,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        final c = LokaraColors.of(ctx);
+        final gold = LokaraConceptPalette.goldMid(ctx);
+        return Padding(
+          padding: EdgeInsets.fromLTRB(
+            18,
+            18,
+            18,
+            18 + MediaQuery.viewInsetsOf(ctx).bottom,
+          ),
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  model.displayName,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(ctx).textTheme.titleLarge
+                      ?.copyWith(color: c.heading, fontWeight: FontWeight.w800),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  '${model.taskCategory} · ${model.publisher} · v${model.version} · ${model.licenseLabel}',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(ctx).textTheme.bodySmall
+                      ?.copyWith(color: c.textSecondary),
+                ),
+                const SizedBox(height: 12),
+                LokaraBevelCard(
+                  borderRadius: 16,
+                  lipHeight: 2,
+                  padding: const EdgeInsets.all(10),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Why recommended: ${model.recommendationReason}',
+                        style: Theme.of(ctx).textTheme.bodySmall
+                            ?.copyWith(color: c.heading),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'Format: ${model.fileFormat.toUpperCase()} (${model.quantization}) · Runtime: ${model.runtimeId} · Context: ${model.contextCapacity}',
+                        style: Theme.of(ctx).textTheme.bodySmall
+                            ?.copyWith(color: c.textSecondary),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        'RAM note: ${model.compatibilityUncertainty}',
+                        style: Theme.of(ctx).textTheme.bodySmall
+                            ?.copyWith(color: c.warning),
+                      ),
+                      for (final lim in model.limitations) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          '• $lim',
+                          style: Theme.of(ctx).textTheme.bodySmall
+                              ?.copyWith(color: c.textMuted),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  promptForPin
+                      ? 'Attach Verified HTTPS Download Source (SHA-256 Required)'
+                      : 'Optional Manifest Pin (HTTPS + SHA-256)',
+                  style: Theme.of(ctx).textTheme.labelMedium
+                      ?.copyWith(color: gold, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 6),
+                TextField(
+                  controller: urlCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'HTTPS model URL',
+                    hintText: 'https://.../model.gguf',
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: shaCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Expected SHA-256 (64 hex)',
+                    isDense: true,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.of(ctx).pop(),
+                        child: const Text('Close'),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: LokaraBevelButton(
+                        label: 'Save Pin & Get',
+                        minHeight: 42,
+                        borderRadius: 12,
+                        onPressed: () async {
+                          final err = _mgr.pinDownloadSource(
+                            modelId: model.modelId,
+                            httpsUrl: urlCtrl.text,
+                            expectedSha256: shaCtrl.text,
+                          );
+                          if (err != null) {
+                            _showMsg(err);
+                            return;
+                          }
+                          Navigator.of(ctx).pop();
+                          await _handleGetModel(model);
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    ).whenComplete(() {
+      urlCtrl.dispose();
+      shaCtrl.dispose();
+    });
   }
 
   @override
@@ -261,239 +280,406 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
     final metrics = LokaraAdaptiveMetrics.fromContext(context);
     final isCompact = metrics.sizeClass == LokaraWindowSizeClass.compact;
     final gold = LokaraConceptPalette.goldMid(context);
-    final ramGb = (widget.controller.deviceTotalRamMb / 1024).round().clamp(
-      4,
-      16,
-    );
-    final visibleGroups = _taskFilter == 'All'
-        ? _groups
-        : _groups.where((g) => g.filterKey == _taskFilter).toList();
 
-    return LokaraAmbientGlowBackdrop(
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 680),
-          child: ListView(
-            padding: EdgeInsets.fromLTRB(0, 0, 0, isCompact ? 118 : 28),
-            children: [
-              LokaraConceptSubpageHeader(
-                title: 'Model Hub',
-                subtitle: 'AI models for every creative task',
-                icon: Icons.hub_rounded,
-                onBack: widget.onBack,
-                onRightAction: widget.onOpenRuntime,
-                rightActionIcon: Icons.memory_rounded,
-                rightActionTooltip: 'AI Runtime',
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // DEVICE FIT
-                    const LokaraSectionTitleBar(title: 'Device Fit'),
-                    const SizedBox(height: 8),
-                    LokaraBevelCard(
-                      highlight: true,
-                      borderRadius: 20,
-                      padding: const EdgeInsets.all(12),
-                      child: Row(
-                        children: [
-                          LokaraThemeIconBadge(
-                            icon: Icons.phone_android_rounded,
-                            tint: c.success,
-                            size: 38,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Every pick fits an $ramGb GB phone',
-                                  style: Theme.of(context).textTheme.titleSmall
-                                      ?.copyWith(
-                                        color: c.heading,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  'Peak RAM stays under 3.7 GB · one model at a time',
-                                  style: Theme.of(context).textTheme.bodySmall
-                                      ?.copyWith(
-                                        color: c.textSecondary,
-                                        fontSize: 11,
-                                      ),
-                                ),
-                                const SizedBox(height: 2),
-                                Text(
-                                  'RAM is an estimate with a 4K context. LOKARA measures real use on your phone after install.',
-                                  style: Theme.of(context).textTheme.bodySmall
-                                      ?.copyWith(
-                                        color: c.textMuted,
-                                        fontSize: 10.2,
-                                      ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 14),
+    return ListenableBuilder(
+      listenable: _mgr,
+      builder: (context, _) {
+        final totalRam = widget.controller.deviceTotalRamMb > 0
+            ? widget.controller.deviceTotalRamMb
+            : 8192;
+        final availRam = widget.controller.deviceAvailRamMb > 0
+            ? widget.controller.deviceAvailRamMb
+            : 5200;
+        final autoPlan = _mgr.resolveAutoPlan(
+          totalRamMb: totalRam,
+          availRamMb: availRam,
+        );
+        final usedGb = _mgr.installedDiskGb;
+        final quotaGb = 24.0;
+        final q = _query.trim().toLowerCase();
 
-                    // RECOMMENDED
-                    const LokaraSectionTitleBar(title: 'Recommended'),
-                    const SizedBox(height: 8),
-                    LokaraBevelCard(
-                      goldTrim: true,
-                      borderRadius: 20,
-                      padding: const EdgeInsets.all(12),
-                      child: Row(
-                        children: [
-                          LokaraThemeIconBadge(
-                            icon: Icons.auto_awesome_rounded,
-                            tint: gold,
-                            size: 40,
-                            circular: true,
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  'Ministral 3 3B',
-                                  style: Theme.of(context).textTheme.titleSmall
-                                      ?.copyWith(
-                                        color: c.heading,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                ),
-                                Text(
-                                  'Character and Animation · 2.1 GB · ~3.0 GB RAM',
-                                  style: Theme.of(context).textTheme.bodySmall
-                                      ?.copyWith(
-                                        color: c.textSecondary,
-                                        fontSize: 10.8,
-                                      ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          SizedBox(
-                            width: 96,
-                            child: LokaraBevelButton(
-                              label: _installed.contains('Ministral 3 3B')
-                                  ? 'Installed'
-                                  : 'Download',
-                              minHeight: 36,
-                              borderRadius: 12,
-                              onPressed: () => _toggleInstall('Ministral 3 3B'),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 14),
+        final filtered = _mgr.catalog.where((m) {
+          if (_taskFilter != 'All' && m.taskCategory != _taskFilter) {
+            return false;
+          }
+          if (_licenceFilter != 'All' &&
+              !m.licenseLabel.toLowerCase().contains(
+                _licenceFilter.toLowerCase(),
+              )) {
+            return false;
+          }
+          if (q.isNotEmpty) {
+            final hay =
+                '${m.displayName} ${m.taskCategory} ${m.badge} ${m.publisher} ${m.licenseLabel}'
+                    .toLowerCase();
+            if (!hay.contains(q)) return false;
+          }
+          return true;
+        }).toList();
 
-                    // MODELS BY TASK
-                    const LokaraSectionTitleBar(title: 'Models by Task'),
-                    const SizedBox(height: 8),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
+        final visibleKeys = _groupMeta.keys
+            .where((k) => filtered.any((m) => m.taskCategory == k))
+            .toList();
+
+        final installedModels = _mgr.catalog
+            .where((m) => _mgr.isInstalled(m.modelId))
+            .toList();
+
+        return LokaraAmbientGlowBackdrop(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 680),
+              child: ListView(
+                padding: EdgeInsets.fromLTRB(0, 0, 0, isCompact ? 118 : 28),
+                children: [
+                  LokaraConceptSubpageHeader(
+                    title: 'Model Hub',
+                    subtitle: 'AI models for every creative task',
+                    icon: Icons.hub_rounded,
+                    onBack: widget.onBack,
+                    onRightAction: widget.onOpenRuntime,
+                    rightActionIcon: Icons.memory_rounded,
+                    rightActionTooltip: 'AI Runtime',
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        for (final filter in _filters)
-                          ChoiceChip(
-                            label: Text(filter),
-                            selected: _taskFilter == filter,
-                            selectedColor: c.chipSelected,
-                            backgroundColor: c.chipBackground,
-                            onSelected: (_) =>
-                                setState(() => _taskFilter = filter),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    for (final group in visibleGroups) ...[
-                      LokaraBevelCard(
-                        borderRadius: 20,
-                        padding: const EdgeInsets.all(12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Row(
-                              children: [
-                                LokaraThemeIconBadge(
-                                  icon: group.icon,
-                                  tint: c.info,
-                                  size: 32,
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        group.title,
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .labelLarge
-                                            ?.copyWith(
-                                              color: c.heading,
-                                              fontWeight: FontWeight.w700,
-                                            ),
-                                      ),
-                                      Text(
-                                        group.subtitle,
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodySmall
-                                            ?.copyWith(
-                                              color: c.textMuted,
-                                              fontSize: 10.6,
-                                            ),
-                                      ),
-                                    ],
+                        // DEVICE FIT + AUTO-DOWNLOAD AGENT PIPELINE
+                        const LokaraSectionTitleBar(title: 'Device Fit'),
+                        const SizedBox(height: 8),
+                        LokaraBevelCard(
+                          highlight: true,
+                          goldTrim: true,
+                          borderRadius: 22,
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  LokaraThemeIconBadge(
+                                    icon: Icons.phone_android_rounded,
+                                    tint: c.success,
+                                    size: 38,
                                   ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          'Every pick fits an 8 GB phone',
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .labelLarge
+                                              ?.copyWith(
+                                                color: c.heading,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                        ),
+                                        Text(
+                                          'Peak RAM stays under 3.7 GB · one model at a time',
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodySmall
+                                              ?.copyWith(
+                                                color: c.textSecondary,
+                                                fontSize: 11,
+                                              ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                'RAM is an estimate with a 4K context. LOKARA measures real use on your phone after install.',
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(
+                                      color: c.textMuted,
+                                      fontSize: 10.6,
+                                    ),
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        minimumSize: const Size(0, 40),
+                                        foregroundColor: c.heading,
+                                        side: BorderSide(
+                                          color: c.cardBorder.withValues(
+                                            alpha: 0.55,
+                                          ),
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
+                                        ),
+                                      ),
+                                      onPressed: () => setState(
+                                        () => _showAgentPlan = !_showAgentPlan,
+                                      ),
+                                      icon: Icon(
+                                        _showAgentPlan
+                                            ? Icons.expand_less_rounded
+                                            : Icons.auto_awesome_mosaic_rounded,
+                                        size: 16,
+                                        color: gold,
+                                      ),
+                                      label: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Text(
+                                          'Agent Plan (${autoPlan.tier})',
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: LokaraBevelButton(
+                                      label: 'Auto-Setup Agents',
+                                      icon: Icons.download_for_offline_rounded,
+                                      minHeight: 40,
+                                      borderRadius: 12,
+                                      onPressed: _handleAutoSetup,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (_showAgentPlan) ...[
+                                const SizedBox(height: 10),
+                                for (final a in autoPlan.assignments)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 5),
+                                    child: Row(
+                                      children: [
+                                        Icon(
+                                          _mgr.isInstalled(a.modelId)
+                                              ? Icons.check_circle_rounded
+                                              : Icons.schedule_rounded,
+                                          size: 14,
+                                          color: _mgr.isInstalled(a.modelId)
+                                              ? c.success
+                                              : gold,
+                                        ),
+                                        const SizedBox(width: 6),
+                                        Expanded(
+                                          child: Text(
+                                            '${a.agentLabel} → ${a.displayName}',
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .bodySmall
+                                                ?.copyWith(
+                                                  color: c.heading,
+                                                  fontSize: 11,
+                                                ),
+                                          ),
+                                        ),
+                                        Text(
+                                          a.downloadSizeLabel,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .labelSmall
+                                              ?.copyWith(
+                                                color: c.textMuted,
+                                                fontSize: 10,
+                                              ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                              ],
+                              if (_mgr.statusMessage != null) ...[
+                                const SizedBox(height: 6),
+                                Text(
+                                  _mgr.statusMessage!,
+                                  style: Theme.of(context).textTheme.bodySmall
+                                      ?.copyWith(color: gold, fontSize: 10.6),
                                 ),
                               ],
-                            ),
-                            const SizedBox(height: 8),
-                            for (var m = 0; m < group.models.length; m++) ...[
-                              if (m > 0)
-                                Divider(
-                                  height: 10,
-                                  color: c.divider.withValues(alpha: 0.35),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+
+                        // RECOMMENDED PICK
+                        const LokaraSectionTitleBar(title: 'Recommended'),
+                        const SizedBox(height: 8),
+                        LokaraBevelCard(
+                          borderRadius: 20,
+                          padding: const EdgeInsets.all(12),
+                          onTap: () {
+                            final m = _mgr.findById('ministral_3_3b');
+                            if (m != null) _openModelDetailSheet(m);
+                          },
+                          child: Row(
+                            children: [
+                              LokaraThemeIconBadge(
+                                icon: Icons.star_rounded,
+                                tint: gold,
+                                size: 42,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Recommended for your device',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelSmall
+                                          ?.copyWith(
+                                            color: gold,
+                                            fontWeight: FontWeight.w700,
+                                            fontSize: 10.5,
+                                          ),
+                                    ),
+                                    Text(
+                                      'Ministral 3 3B',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleSmall
+                                          ?.copyWith(
+                                            color: c.heading,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                    ),
+                                    Text(
+                                      'Character and Animation · 2.1 GB · ~3.0 GB RAM',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .bodySmall
+                                          ?.copyWith(
+                                            color: c.textSecondary,
+                                            fontSize: 10.8,
+                                          ),
+                                    ),
+                                  ],
                                 ),
-                              Builder(
-                                builder: (_) {
-                                  final model = group.models[m];
-                                  final isInst = _installed.contains(
-                                    model.name,
-                                  );
-                                  return Row(
+                              ),
+                              SizedBox(
+                                width: 102,
+                                child: LokaraBevelButton(
+                                  label: _mgr.isInstalled('ministral_3_3b')
+                                      ? 'Installed'
+                                      : 'Download',
+                                  minHeight: 36,
+                                  borderRadius: 12,
+                                  onPressed: () {
+                                    final m = _mgr.findById('ministral_3_3b');
+                                    if (m != null) _handleGetModel(m);
+                                  },
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+
+                        // SEARCH + MODELS BY TASK (All 21 models)
+                        const LokaraSectionTitleBar(title: 'Models by Task'),
+                        const SizedBox(height: 8),
+                        TextField(
+                          onChanged: (v) => setState(() => _query = v),
+                          decoration: InputDecoration(
+                            hintText: 'Search all 21 specialist models...',
+                            prefixIcon: const Icon(
+                              Icons.search_rounded,
+                              size: 18,
+                            ),
+                            isDense: true,
+                            filled: true,
+                            fillColor: c.backgroundStart.withValues(alpha: 0.5),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(14),
+                              borderSide: BorderSide(
+                                color: c.cardBorder.withValues(alpha: 0.45),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final key in _filters)
+                              ChoiceChip(
+                                label: Text(key),
+                                selected: _taskFilter == key,
+                                selectedColor: c.chipSelected,
+                                backgroundColor: c.chipBackground,
+                                onSelected: (_) =>
+                                    setState(() => _taskFilter = key),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final lic in const [
+                              'All',
+                              'Apache 2.0',
+                              'MIT',
+                            ])
+                              FilterChip(
+                                label: Text(
+                                  lic == 'All' ? 'All Licences' : lic,
+                                  style: const TextStyle(fontSize: 11),
+                                ),
+                                selected: _licenceFilter == lic,
+                                selectedColor: c.chipSelected,
+                                backgroundColor: c.chipBackground,
+                                onSelected: (_) =>
+                                    setState(() => _licenceFilter = lic),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        for (final key in visibleKeys) ...[
+                          Builder(
+                            builder: (_) {
+                              final meta = _groupMeta[key]!;
+                              final rows = filtered
+                                  .where((m) => m.taskCategory == key)
+                                  .toList();
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: LokaraBevelCard(
+                                  borderRadius: 20,
+                                  padding: const EdgeInsets.all(10),
+                                  child: Column(
                                     children: [
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Wrap(
-                                              spacing: 6,
-                                              runSpacing: 2,
+                                      Row(
+                                        children: [
+                                          LokaraThemeIconBadge(
+                                            icon: meta.$3,
+                                            tint: c.info,
+                                            size: 34,
+                                          ),
+                                          const SizedBox(width: 10),
+                                          Expanded(
+                                            child: Column(
                                               crossAxisAlignment:
-                                                  WrapCrossAlignment.center,
+                                                  CrossAxisAlignment.start,
                                               children: [
                                                 Text(
-                                                  model.name,
+                                                  meta.$1,
                                                   style: Theme.of(context)
                                                       .textTheme
-                                                      .labelMedium
+                                                      .labelLarge
                                                       ?.copyWith(
                                                         color: c.heading,
                                                         fontWeight:
@@ -501,220 +687,363 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                                                       ),
                                                 ),
                                                 Text(
-                                                  model.badge,
+                                                  meta.$2,
                                                   style: Theme.of(context)
                                                       .textTheme
-                                                      .labelSmall
+                                                      .bodySmall
                                                       ?.copyWith(
-                                                        color: gold,
-                                                        fontSize: 10,
-                                                        fontWeight:
-                                                            FontWeight.w700,
+                                                        color: c.textMuted,
+                                                        fontSize: 10.6,
                                                       ),
                                                 ),
                                               ],
                                             ),
-                                            Text(
-                                              model.meta,
-                                              style: Theme.of(context)
-                                                  .textTheme
-                                                  .bodySmall
-                                                  ?.copyWith(
-                                                    color: c.textMuted,
-                                                    fontSize: 10.2,
-                                                  ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                      const SizedBox(width: 6),
-                                      OutlinedButton(
-                                        style: OutlinedButton.styleFrom(
-                                          minimumSize: const Size(68, 32),
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 10,
                                           ),
-                                          foregroundColor: isInst
-                                              ? c.success
-                                              : c.heading,
-                                          side: BorderSide(
-                                            color: isInst
-                                                ? c.success
-                                                : gold.withValues(alpha: 0.65),
+                                          Text(
+                                            key == 'Voice'
+                                                ? 'Optional'
+                                                : '${rows.length} models',
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .labelSmall
+                                                ?.copyWith(
+                                                  color: c.textSecondary,
+                                                  fontSize: 10,
+                                                ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 8),
+                                      for (final m in rows) ...[
+                                        Divider(
+                                          height: 1,
+                                          color: c.divider.withValues(
+                                            alpha: 0.25,
                                           ),
                                         ),
-                                        onPressed: () =>
-                                            _toggleInstall(model.name),
-                                        child: Text(
-                                          isInst ? 'Installed' : 'Get',
-                                          style: const TextStyle(fontSize: 11),
-                                        ),
-                                      ),
+                                        _buildModelRow(m, c, gold),
+                                      ],
                                     ],
-                                  );
-                                },
-                              ),
-                            ],
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 10),
-                    ],
-
-                    // INSTALLED MODELS
-                    const LokaraSectionTitleBar(title: 'Installed Models'),
-                    const SizedBox(height: 8),
-                    LokaraBevelCard(
-                      borderRadius: 20,
-                      padding: const EdgeInsets.all(12),
-                      child: Column(
-                        children: [
-                          for (final (idx, name, sub, status, tone) in [
-                            (
-                              0,
-                              'Qwen3.5 2B',
-                              'World planning · 1.4 GB',
-                              'Loaded',
-                              c.success,
-                            ),
-                            (
-                              1,
-                              'Depth Anything V2 Small',
-                              'Depth · 50 MB',
-                              'Idle',
-                              c.textSecondary,
-                            ),
-                            (
-                              2,
-                              'Kokoro 82M',
-                              'Voice · 0.1 GB',
-                              'Update',
-                              c.warning,
-                            ),
-                          ]) ...[
-                            if (idx > 0)
-                              Divider(
-                                height: 12,
-                                color: c.divider.withValues(alpha: 0.35),
-                              ),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        name,
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .labelLarge
-                                            ?.copyWith(
-                                              color: c.heading,
-                                              fontWeight: FontWeight.w600,
-                                              fontSize: 13,
-                                            ),
-                                      ),
-                                      Text(
-                                        sub,
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .bodySmall
-                                            ?.copyWith(
-                                              color: c.textMuted,
-                                              fontSize: 10.6,
-                                            ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Text(
-                                  status,
-                                  style: Theme.of(context).textTheme.labelSmall
-                                      ?.copyWith(
-                                        color: tone,
-                                        fontWeight: FontWeight.w700,
-                                      ),
-                                ),
-                              ],
-                            ),
-                          ],
-                          const SizedBox(height: 12),
-                          Row(
-                            children: [
-                              Expanded(
-                                child: Text(
-                                  'Model storage',
-                                  style: Theme.of(context).textTheme.bodySmall
-                                      ?.copyWith(color: c.textSecondary),
-                                ),
-                              ),
-                              Text(
-                                '1.6 GB of 24 GB',
-                                style: Theme.of(context).textTheme.labelSmall
-                                    ?.copyWith(
-                                      color: c.heading,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 5),
-                          const LokaraProgressBar(fraction: 0.08, height: 6),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-
-                    Row(
-                      children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            style: OutlinedButton.styleFrom(
-                              minimumSize: const Size(0, 46),
-                              foregroundColor: c.heading,
-                              side: BorderSide(color: gold),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(15),
-                              ),
-                            ),
-                            onPressed: () {
-                              ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-                                const SnackBar(
-                                  content: Text(
-                                    'All model manifests checked (offline catalog).',
                                   ),
                                 ),
                               );
                             },
-                            icon: Icon(
-                              Icons.refresh_rounded,
-                              size: 16,
-                              color: gold,
-                            ),
-                            label: const FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: Text('Check Updates'),
-                            ),
+                          ),
+                        ],
+
+                        const SizedBox(height: 6),
+
+                        // INSTALLED MODELS & STORAGE
+                        const LokaraSectionTitleBar(title: 'Installed Models'),
+                        const SizedBox(height: 8),
+                        LokaraBevelCard(
+                          borderRadius: 20,
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              for (final m in installedModels) ...[
+                                Row(
+                                  children: [
+                                    LokaraThemeIconBadge(
+                                      icon: _mgr.isLoaded(m.modelId)
+                                          ? Icons.bolt_rounded
+                                          : Icons.check_circle_outline_rounded,
+                                      tint: _mgr.isLoaded(m.modelId)
+                                          ? c.success
+                                          : c.info,
+                                      size: 32,
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            m.displayName,
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .labelMedium
+                                                ?.copyWith(
+                                                  color: c.heading,
+                                                  fontWeight: FontWeight.w700,
+                                                ),
+                                          ),
+                                          Text(
+                                            '${m.taskCategory} · ${m.downloadSizeLabel} · ${_mgr.isLoaded(m.modelId) ? "Loaded" : "Idle"}',
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .bodySmall
+                                                ?.copyWith(
+                                                  color: c.textSecondary,
+                                                  fontSize: 10.5,
+                                                ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    IconButton(
+                                      tooltip: _mgr.isLoaded(m.modelId)
+                                          ? 'Unload'
+                                          : 'Load',
+                                      icon: Icon(
+                                        _mgr.isLoaded(m.modelId)
+                                            ? Icons.eject_rounded
+                                            : Icons.play_arrow_rounded,
+                                        size: 18,
+                                        color: gold,
+                                      ),
+                                      onPressed: () {
+                                        if (_mgr.isLoaded(m.modelId)) {
+                                          _mgr.unloadModel(m.modelId);
+                                        } else {
+                                          _mgr.loadModel(m.modelId);
+                                        }
+                                      },
+                                    ),
+                                    IconButton(
+                                      tooltip: 'Delete model',
+                                      icon: Icon(
+                                        Icons.delete_outline_rounded,
+                                        size: 18,
+                                        color: c.error,
+                                      ),
+                                      onPressed: () {
+                                        final err = _mgr.deleteInstalled(
+                                          m.modelId,
+                                        );
+                                        _showMsg(
+                                          err ?? 'Deleted ${m.displayName}.',
+                                        );
+                                      },
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                              ],
+                              const SizedBox(height: 4),
+                              Row(
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    'Model storage',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelSmall
+                                        ?.copyWith(color: c.textSecondary),
+                                  ),
+                                  Text(
+                                    '${usedGb.toStringAsFixed(1)} GB of ${quotaGb.toInt()} GB',
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelSmall
+                                        ?.copyWith(
+                                          color: c.heading,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              LokaraProgressBar(
+                                fraction: (usedGb / quotaGb).clamp(0.02, 1.0),
+                                height: 7,
+                              ),
+                            ],
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: LokaraBevelButton(
-                            label: 'Manage Storage',
-                            icon: Icons.storage_rounded,
-                            minHeight: 46,
-                            borderRadius: 15,
-                            onPressed: widget.onOpenStorage,
-                          ),
+                        const SizedBox(height: 12),
+
+                        // FOOTER ACTIONS
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                style: OutlinedButton.styleFrom(
+                                  minimumSize: const Size(0, 46),
+                                  foregroundColor: c.heading,
+                                  side: BorderSide(
+                                    color: c.cardBorder.withValues(alpha: 0.55),
+                                  ),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(15),
+                                  ),
+                                ),
+                                onPressed: () {
+                                  _mgr.syncFromRustBridge();
+                                  _showMsg(
+                                    'Catalog verified: ${_mgr.catalog.length} models synchronized.',
+                                  );
+                                },
+                                icon: Icon(
+                                  Icons.sync_rounded,
+                                  size: 16,
+                                  color: c.info,
+                                ),
+                                label: const FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text('Check Updates'),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: LokaraBevelButton(
+                                label: 'Manage Storage',
+                                icon: Icons.storage_rounded,
+                                minHeight: 46,
+                                borderRadius: 15,
+                                onPressed: widget.onOpenStorage,
+                              ),
+                            ),
+                          ],
                         ),
                       ],
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
-            ],
+            ),
           ),
+        );
+      },
+    );
+  }
+
+  Widget _buildModelRow(
+    LokaraModelMetadata m,
+    LokaraColorTokens c,
+    Color gold,
+  ) {
+    final installed = _mgr.isInstalled(m.modelId);
+    final task = _mgr.taskFor(m.modelId);
+    final activeDl =
+        task != null &&
+        (task.state == LokaraDownloadState.downloading ||
+            task.state == LokaraDownloadState.verifying);
+
+    return InkWell(
+      onTap: () => _openModelDetailSheet(m),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Column(
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Wrap(
+                        spacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            m.displayName,
+                            style: Theme.of(context).textTheme.labelLarge
+                                ?.copyWith(
+                                  color: c.heading,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 12.6,
+                                ),
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(8),
+                              color: gold.withValues(alpha: 0.16),
+                            ),
+                            child: Text(
+                              m.badge,
+                              style: Theme.of(context).textTheme.labelSmall
+                                  ?.copyWith(
+                                    color: gold,
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        '${m.downloadSizeLabel} · ${m.estimatedRamLabel} · ${m.licenseLabel}',
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: c.textSecondary, fontSize: 10.6),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 8),
+                if (installed)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 9,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(11),
+                      color: c.success.withValues(alpha: 0.2),
+                      border: Border.all(
+                        color: c.success.withValues(alpha: 0.6),
+                      ),
+                    ),
+                    child: Text(
+                      'Installed',
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: c.success,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 10.5,
+                      ),
+                    ),
+                  )
+                else if (activeDl)
+                  IconButton(
+                    tooltip: 'Pause',
+                    icon: Icon(Icons.pause_rounded, size: 18, color: gold),
+                    onPressed: () => _mgr.pauseDownload(m.modelId),
+                  )
+                else
+                  OutlinedButton(
+                    style: OutlinedButton.styleFrom(
+                      minimumSize: const Size(56, 32),
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      foregroundColor: c.heading,
+                      side: BorderSide(color: gold.withValues(alpha: 0.65)),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(11),
+                      ),
+                    ),
+                    onPressed: () => _handleGetModel(m),
+                    child: Text(
+                      task?.state == LokaraDownloadState.paused ||
+                              task?.state == LokaraDownloadState.interrupted
+                          ? 'Resume'
+                          : 'Get',
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                  ),
+              ],
+            ),
+            if (task != null && !installed) ...[
+              const SizedBox(height: 5),
+              LokaraProgressBar(fraction: task.progress, height: 5),
+              if (task.message != null)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    task.message!,
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: c.textMuted, fontSize: 9.8),
+                  ),
+                ),
+            ],
+          ],
         ),
       ),
     );

@@ -135,6 +135,13 @@ class LokaraNativeBridge {
     int bodyCount,
     int steps,
   ) => null;
+  String? tryGetModelHubSpec() => null;
+  String? tryResolveAgentModelPlan(int totalRamMb, int availRamMb) => null;
+  String? tryListInstalledModels() => null;
+  String? tryVerifyModelSha256(String filePath, String expectedSha256) => null;
+  String? tryInstallModelManifestEntry(String recordJson) => null;
+  String? tryDeleteInstalledModel(String modelId, bool inUse) => null;
+  String? trySetModelLastUsed(String modelId, String timestampUtc) => null;
   String? tryRunDiagnostics(String auditedAtUtc) => null;
   String? trySaveUiState(String stateJson) => null;
   String? tryLoadUiState() => null;
