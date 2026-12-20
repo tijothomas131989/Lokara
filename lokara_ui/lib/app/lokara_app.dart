@@ -14,8 +14,11 @@ import '../features/home/home_screen.dart';
 import '../features/library/library_screen.dart';
 import '../features/projects/project_detail_screen.dart';
 import '../features/projects/projects_screen.dart';
+import '../features/settings/ai_runtime_screen.dart';
 import '../features/settings/model_hub_screen.dart';
+import '../features/settings/notification_center_screen.dart';
 import '../features/settings/settings_screen.dart';
+import '../features/settings/storage_downloads_screen.dart';
 import '../features/studio_hub/ai_director_screen.dart';
 import '../features/studio_hub/camera_studio_screen.dart';
 import '../features/studio_hub/character_studio_screen.dart';
@@ -25,6 +28,7 @@ import '../features/studio_hub/render_studio_screen.dart';
 import '../features/studio_hub/studio_hub_screens.dart';
 import '../features/studio_hub/timeline_editor_screen.dart';
 import '../features/world_editor/world_editor_screen.dart';
+import '../features/world_logic/agents_logic_screen.dart';
 import '../features/world_logic/world_logic_screen.dart';
 
 class LokaraApp extends StatefulWidget {
@@ -40,6 +44,7 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
   final GlobalKey<NavigatorState> _navKey = GlobalKey<NavigatorState>();
   int _selectedIndex = 0;
   bool _viewingProjectDetail = false;
+  bool _viewingAgentsLogic = false;
   String? _studioSubpage;
   String? _settingsSubpage;
 
@@ -124,6 +129,7 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
     setState(() {
       _selectedIndex = safeIndex;
       _viewingProjectDetail = false;
+      _viewingAgentsLogic = false;
       _studioSubpage = null;
       _settingsSubpage = null;
     });
@@ -373,9 +379,51 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
                   onBack: () => _selectTab(0),
                   onOpenSettings: () => _selectTab(7),
                 ),
-                6 => WorldLogicScreen(controller: _studioController),
+                6 =>
+                  _viewingAgentsLogic
+                      ? AgentsLogicScreen(
+                          controller: _studioController,
+                          onBack: () =>
+                              setState(() => _viewingAgentsLogic = false),
+                          onOpenWorldLogic: () =>
+                              setState(() => _viewingAgentsLogic = false),
+                        )
+                      : WorldLogicScreen(
+                          controller: _studioController,
+                          onOpenAgentsLogic: () =>
+                              setState(() => _viewingAgentsLogic = true),
+                        ),
                 _ => switch (_settingsSubpage) {
                   'model_hub' => ModelHubScreen(
+                    controller: _studioController,
+                    onBack: () => setState(() => _settingsSubpage = null),
+                    onOpenRuntime: () =>
+                        setState(() => _settingsSubpage = 'ai_runtime'),
+                    onOpenStorage: () =>
+                        setState(() => _settingsSubpage = 'storage'),
+                  ),
+                  'ai_runtime' => AIRuntimeScreen(
+                    controller: _studioController,
+                    onBack: () => setState(() => _settingsSubpage = null),
+                    onOpenModelHub: () =>
+                        setState(() => _settingsSubpage = 'model_hub'),
+                  ),
+                  'notifications' => NotificationCenterScreen(
+                    controller: _studioController,
+                    onBack: () => setState(() => _settingsSubpage = null),
+                    onOpenWorldEditor: () => _selectTab(5),
+                    onOpenRenderStudio: () => setState(() {
+                      _selectedIndex = 3;
+                      _settingsSubpage = null;
+                      _studioSubpage = 'render';
+                    }),
+                    onOpenAiDirector: () => setState(() {
+                      _selectedIndex = 3;
+                      _settingsSubpage = null;
+                      _studioSubpage = 'ai_director';
+                    }),
+                  ),
+                  'storage' => StorageDownloadsScreen(
                     controller: _studioController,
                     onBack: () => setState(() => _settingsSubpage = null),
                   ),
@@ -385,6 +433,12 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
                     onOpenDiagnostics: _openDiagnostics,
                     onOpenModelHub: () =>
                         setState(() => _settingsSubpage = 'model_hub'),
+                    onOpenAiRuntime: () =>
+                        setState(() => _settingsSubpage = 'ai_runtime'),
+                    onOpenNotifications: () =>
+                        setState(() => _settingsSubpage = 'notifications'),
+                    onOpenStorage: () =>
+                        setState(() => _settingsSubpage = 'storage'),
                     onBack: () => _selectTab(0),
                   ),
                 },

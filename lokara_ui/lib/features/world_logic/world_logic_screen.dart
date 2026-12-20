@@ -13,9 +13,14 @@ import 'safe_execution_sheet.dart';
 import 'testing_history_screen.dart';
 
 class WorldLogicScreen extends StatefulWidget {
-  const WorldLogicScreen({super.key, required this.controller});
+  const WorldLogicScreen({
+    super.key,
+    required this.controller,
+    this.onOpenAgentsLogic,
+  });
 
   final LokaraStudioController controller;
+  final VoidCallback? onOpenAgentsLogic;
 
   @override
   State<WorldLogicScreen> createState() => _WorldLogicScreenState();
@@ -479,6 +484,12 @@ class _WorldLogicScreenState extends State<WorldLogicScreen> {
                         icon: const Icon(Icons.shield_outlined),
                         label: const Text('Safe Execution (3.7)'),
                       ),
+                      if (widget.onOpenAgentsLogic != null)
+                        OutlinedButton.icon(
+                          onPressed: widget.onOpenAgentsLogic,
+                          icon: const Icon(Icons.auto_awesome_mosaic_outlined),
+                          label: const Text('Agents & Logic'),
+                        ),
                       OutlinedButton.icon(
                         onPressed: _openTestingHistoryScreen,
                         icon: const Icon(Icons.history_edu_outlined),

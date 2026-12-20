@@ -20,6 +20,9 @@ class SettingsScreen extends StatefulWidget {
     required this.onOpenDiagnostics,
     this.onBack,
     this.onOpenModelHub,
+    this.onOpenAiRuntime,
+    this.onOpenNotifications,
+    this.onOpenStorage,
   });
 
   final LokaraThemeController themeController;
@@ -27,6 +30,9 @@ class SettingsScreen extends StatefulWidget {
   final VoidCallback onOpenDiagnostics;
   final VoidCallback? onBack;
   final VoidCallback? onOpenModelHub;
+  final VoidCallback? onOpenAiRuntime;
+  final VoidCallback? onOpenNotifications;
+  final VoidCallback? onOpenStorage;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
@@ -522,7 +528,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     (studioController.lowMemoryWarningActive ? 1 : 0) +
                     2,
                 onBack: widget.onBack,
-                onTapNotifications: onOpenDiagnostics,
+                onTapNotifications:
+                    widget.onOpenNotifications ?? onOpenDiagnostics,
               ),
               Padding(
                 padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
@@ -902,7 +909,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             title: 'AI Runtime',
                             subtitle: 'Loading and memory management',
                             trailing: 'Auto',
-                            onTap: onOpenDiagnostics,
+                            onTap: widget.onOpenAiRuntime ?? onOpenDiagnostics,
                           ),
                           _rowDivider(c),
                           _SettingsSwitchRow(
@@ -983,7 +990,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             subtitle: 'Projects, cache, models, assets',
                             trailing:
                                 '${studioController.deviceAvailStorageMb} MB free',
-                            onTap: onOpenDiagnostics,
+                            onTap: widget.onOpenStorage ?? onOpenDiagnostics,
                           ),
                           _rowDivider(c),
                           _SettingsSwitchRow(
@@ -1082,7 +1089,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             title: 'Notification Center',
                             subtitle: 'Render, download and system alerts',
                             trailing: '3 new',
-                            onTap: onOpenDiagnostics,
+                            onTap:
+                                widget.onOpenNotifications ?? onOpenDiagnostics,
                           ),
                           _rowDivider(c),
                           _SettingsSwitchRow(

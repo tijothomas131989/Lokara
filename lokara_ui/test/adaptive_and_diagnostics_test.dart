@@ -13,8 +13,11 @@ import 'package:lokara_ui/features/home/home_screen.dart';
 import 'package:lokara_ui/features/library/library_screen.dart';
 import 'package:lokara_ui/features/projects/project_detail_screen.dart';
 import 'package:lokara_ui/features/projects/projects_screen.dart';
+import 'package:lokara_ui/features/settings/ai_runtime_screen.dart';
 import 'package:lokara_ui/features/settings/model_hub_screen.dart';
+import 'package:lokara_ui/features/settings/notification_center_screen.dart';
 import 'package:lokara_ui/features/settings/settings_screen.dart';
+import 'package:lokara_ui/features/settings/storage_downloads_screen.dart';
 import 'package:lokara_ui/features/studio_hub/ai_director_screen.dart';
 import 'package:lokara_ui/features/studio_hub/camera_studio_screen.dart';
 import 'package:lokara_ui/features/studio_hub/character_studio_screen.dart';
@@ -25,6 +28,7 @@ import 'package:lokara_ui/features/studio_hub/studio_hub_screens.dart';
 import 'package:lokara_ui/features/studio_hub/timeline_editor_screen.dart';
 import 'package:lokara_ui/features/world_editor/software_viewport_painter.dart';
 import 'package:lokara_ui/features/world_editor/world_editor_screen.dart';
+import 'package:lokara_ui/features/world_logic/agents_logic_screen.dart';
 import 'package:lokara_ui/features/world_logic/world_logic_screen.dart';
 
 void main() {
@@ -4400,6 +4404,286 @@ void main() {
       await tester.pump();
       expect(find.text('Depth Estimation'), findsOneWidget);
       expect(find.text('Story and Narrative'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Concept AIRuntime page renders AIRuntime.dc.html sections, unload/optimise controls, and all 20 themes',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final ctrl = LokaraStudioController();
+      final themeCtrl = LokaraThemeController();
+      addTearDown(ctrl.dispose);
+      addTearDown(themeCtrl.dispose);
+
+      var backCalls = 0;
+
+      for (final family in LokaraThemeFamily.values) {
+        for (final mode in LokaraThemeMode.values) {
+          themeCtrl.setFamily(family);
+          themeCtrl.setMode(mode);
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: LokaraThemeFactory.buildThemeData(
+                family: themeCtrl.family,
+                mode: themeCtrl.mode,
+              ),
+              home: Scaffold(
+                body: ListenableBuilder(
+                  listenable: Listenable.merge([ctrl, themeCtrl]),
+                  builder: (context, _) => AIRuntimeScreen(
+                    controller: ctrl,
+                    onBack: () => backCalls++,
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(find.text('AI Runtime'), findsOneWidget);
+        }
+      }
+
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pump();
+      expect(backCalls, 1);
+
+      for (final label in const [
+        'Model loading and memory',
+        'Status',
+        'Runtime Active',
+        'Loaded Models',
+        'Story Planner',
+        'World Generator',
+        'Character Builder',
+        'Audio Composer',
+        'Runtime Settings',
+        'Auto-unload idle models',
+        'Low-memory mode',
+        'Runtime Performance',
+        'Unload All',
+        'Optimise Memory',
+      ]) {
+        expect(find.text(label), findsWidgets);
+      }
+
+      final unloadAllBtn = find.text('Unload All');
+      await tester.ensureVisible(unloadAllBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(unloadAllBtn);
+      await tester.pump();
+      expect(find.text('Runtime Idle'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Concept AgentsLogic page renders AgentsLogic.dc.html sections, conflict resolution, and all 20 themes',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final ctrl = LokaraStudioController();
+      final themeCtrl = LokaraThemeController();
+      addTearDown(ctrl.dispose);
+      addTearDown(themeCtrl.dispose);
+
+      var backCalls = 0;
+
+      for (final family in LokaraThemeFamily.values) {
+        for (final mode in LokaraThemeMode.values) {
+          themeCtrl.setFamily(family);
+          themeCtrl.setMode(mode);
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: LokaraThemeFactory.buildThemeData(
+                family: themeCtrl.family,
+                mode: themeCtrl.mode,
+              ),
+              home: Scaffold(
+                body: ListenableBuilder(
+                  listenable: Listenable.merge([ctrl, themeCtrl]),
+                  builder: (context, _) => AgentsLogicScreen(
+                    controller: ctrl,
+                    onBack: () => backCalls++,
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(find.text('Agents and Logic'), findsOneWidget);
+        }
+      }
+
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pump();
+      expect(backCalls, 1);
+
+      for (final label in const [
+        'AI agents and world rules',
+        'Overview',
+        'AI Agents',
+        'Story Planner',
+        'World Builder',
+        'Logic Agent',
+        'World Logic Rules',
+        'Physics',
+        'Water and Weather',
+        'Rule Conflicts',
+        'Rope strength vs ark weight',
+        'Rain vs indoor lighting',
+        'Rule History',
+        'Add Rule',
+      ]) {
+        expect(find.text(label), findsWidgets);
+      }
+
+      final resolveBtn = find.text('Resolve').first;
+      await tester.ensureVisible(resolveBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(resolveBtn);
+      await tester.pump();
+      expect(find.text('Rope strength vs ark weight'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Concept NotificationCenter page renders NotificationCenter.dc.html sections, filter/mark-read, and all 20 themes',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final ctrl = LokaraStudioController();
+      final themeCtrl = LokaraThemeController();
+      addTearDown(ctrl.dispose);
+      addTearDown(themeCtrl.dispose);
+
+      var backCalls = 0;
+
+      for (final family in LokaraThemeFamily.values) {
+        for (final mode in LokaraThemeMode.values) {
+          themeCtrl.setFamily(family);
+          themeCtrl.setMode(mode);
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: LokaraThemeFactory.buildThemeData(
+                family: themeCtrl.family,
+                mode: themeCtrl.mode,
+              ),
+              home: Scaffold(
+                body: ListenableBuilder(
+                  listenable: Listenable.merge([ctrl, themeCtrl]),
+                  builder: (context, _) => NotificationCenterScreen(
+                    controller: ctrl,
+                    onBack: () => backCalls++,
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(find.text('Notifications'), findsOneWidget);
+        }
+      }
+
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pump();
+      expect(backCalls, 1);
+
+      for (final label in const [
+        'Generation, downloads and system alerts',
+        'Mark all read',
+        'Today',
+        'Earlier',
+        'World generated',
+        'Rendering 64%',
+        'Model installed',
+        'Download interrupted',
+        'Memory warning',
+        'Director plan ready',
+        'Backup completed',
+        'Alerts',
+      ]) {
+        expect(find.text(label), findsWidgets);
+      }
+
+      await tester.tap(find.text('Downloads').first);
+      await tester.pump();
+      expect(find.text('Model installed'), findsOneWidget);
+      expect(find.text('World generated'), findsNothing);
+    },
+  );
+
+  testWidgets(
+    'Concept StorageDownloads page renders StorageDownloads.dc.html sections, cache clear, and all 20 themes',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final ctrl = LokaraStudioController();
+      final themeCtrl = LokaraThemeController();
+      addTearDown(ctrl.dispose);
+      addTearDown(themeCtrl.dispose);
+
+      var backCalls = 0;
+
+      for (final family in LokaraThemeFamily.values) {
+        for (final mode in LokaraThemeMode.values) {
+          themeCtrl.setFamily(family);
+          themeCtrl.setMode(mode);
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: LokaraThemeFactory.buildThemeData(
+                family: themeCtrl.family,
+                mode: themeCtrl.mode,
+              ),
+              home: Scaffold(
+                body: ListenableBuilder(
+                  listenable: Listenable.merge([ctrl, themeCtrl]),
+                  builder: (context, _) => StorageDownloadsScreen(
+                    controller: ctrl,
+                    onBack: () => backCalls++,
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(find.text('Storage'), findsWidgets);
+        }
+      }
+
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pump();
+      expect(backCalls, 1);
+
+      for (final label in const [
+        'Space, cache and downloads',
+        'Clean Up',
+        'Unused models',
+        'Old render previews',
+        'Downloads',
+        'Terrain Pack',
+        'World Generator v2.0',
+        'Audio Composer',
+        'Pause All',
+        'Clear Cache',
+      ]) {
+        expect(find.text(label), findsWidgets);
+      }
+
+      final clearBtn = find.text('Clear Cache');
+      await tester.ensureVisible(clearBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(clearBtn);
+      await tester.pump();
+      expect(find.text('Cache 0.0 GB'), findsOneWidget);
     },
   );
 }
