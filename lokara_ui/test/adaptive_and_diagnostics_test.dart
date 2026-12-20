@@ -23,6 +23,7 @@ import 'package:lokara_ui/features/studio_hub/camera_studio_screen.dart';
 import 'package:lokara_ui/features/studio_hub/character_studio_screen.dart';
 import 'package:lokara_ui/features/studio_hub/export_center_screen.dart';
 import 'package:lokara_ui/features/studio_hub/lighting_studio_screen.dart';
+import 'package:lokara_ui/features/studio_hub/print_studio_screen.dart';
 import 'package:lokara_ui/features/studio_hub/render_studio_screen.dart';
 import 'package:lokara_ui/features/studio_hub/studio_hub_screens.dart';
 import 'package:lokara_ui/features/studio_hub/timeline_editor_screen.dart';
@@ -4684,6 +4685,167 @@ void main() {
       await tester.tap(clearBtn);
       await tester.pump();
       expect(find.text('Cache 0.0 GB'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'Concept DiagnosticsPage renders DiagnosticsPage.dc.html sections across all 20 themes',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final ctrl = LokaraStudioController();
+      final themeCtrl = LokaraThemeController();
+      addTearDown(ctrl.dispose);
+      addTearDown(themeCtrl.dispose);
+
+      for (final family in LokaraThemeFamily.values) {
+        for (final mode in LokaraThemeMode.values) {
+          themeCtrl.setFamily(family);
+          themeCtrl.setMode(mode);
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: LokaraThemeFactory.buildThemeData(
+                family: themeCtrl.family,
+                mode: themeCtrl.mode,
+              ),
+              home: ListenableBuilder(
+                listenable: Listenable.merge([ctrl, themeCtrl]),
+                builder: (context, _) => DiagnosticsControlCenterScreen(
+                  controller: ctrl,
+                  themeController: themeCtrl,
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(find.text('Diagnostics'), findsOneWidget);
+        }
+      }
+
+      await tester.pumpAndSettle();
+      for (final label in const [
+        'Health, speed and device status',
+        'System Health',
+        'App',
+        'Rust Core',
+        'GPU and Vulkan',
+        'AI Runtime',
+        'Performance Monitor',
+        'RAM',
+        'CPU',
+        'GPU',
+        'Temperature',
+        'Frame Rate',
+        'Avg fps',
+        'Lowest',
+        'Frame time',
+        'Device and Build',
+        'Export Report',
+        'Run Diagnostics',
+        'CURRENT HEALTH',
+      ]) {
+        expect(find.text(label), findsWidgets);
+      }
+
+      expect(ctrl.diagnosticsReport, isNotNull);
+      expect(ctrl.diagnosticsReport!.subsystems.length, 14);
+    },
+  );
+
+  testWidgets(
+    'Concept PrintStudio page renders PrintStudio.dc.html sections, format/repair controls, and all 20 themes',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final ctrl = LokaraStudioController();
+      final themeCtrl = LokaraThemeController();
+      addTearDown(ctrl.dispose);
+      addTearDown(themeCtrl.dispose);
+
+      var backCalls = 0;
+
+      for (final family in LokaraThemeFamily.values) {
+        for (final mode in LokaraThemeMode.values) {
+          themeCtrl.setFamily(family);
+          themeCtrl.setMode(mode);
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: LokaraThemeFactory.buildThemeData(
+                family: themeCtrl.family,
+                mode: themeCtrl.mode,
+              ),
+              home: Scaffold(
+                body: ListenableBuilder(
+                  listenable: Listenable.merge([ctrl, themeCtrl]),
+                  builder: (context, _) => PrintStudioScreen(
+                    controller: ctrl,
+                    onBack: () => backCalls++,
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(find.text('3D Print Studio'), findsOneWidget);
+        }
+      }
+
+      await tester.tap(find.byTooltip('Back'));
+      await tester.pump();
+      expect(backCalls, 1);
+
+      for (final label in const [
+        'Prepare models for printing',
+        'Ark_Model.glb',
+        '148k triangles',
+        'Model',
+        'Layers',
+        'Supports',
+        'Mesh Validation',
+        'Watertight',
+        'Non-manifold edges',
+        'Wall thickness',
+        'Overhangs',
+        'Surface normals',
+        'Print Settings',
+        'Export format',
+        'STL',
+        '3MF',
+        'OBJ',
+        'Model Scale',
+        'Wall Thickness',
+        'Hollow model',
+        'Add supports',
+        'Flat base',
+        'Estimate',
+        'Volume',
+        'Filament',
+        'Size in mm',
+        'Repair Mesh',
+        'Export 3MF',
+      ]) {
+        expect(find.text(label), findsWidgets);
+      }
+
+      // Repair Mesh fixes thin wall warning -> changes Fix button to Passed
+      final repairBtn = find.text('Repair Mesh');
+      await tester.ensureVisible(repairBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(repairBtn);
+      await tester.pump();
+      expect(find.text('Fix'), findsNothing);
+
+      // Switch format to STL -> updates primary button to Export STL
+      final stlOpt = find.text('STL').first;
+      await tester.ensureVisible(stlOpt);
+      await tester.pumpAndSettle();
+      await tester.tap(stlOpt);
+      await tester.pump();
+      expect(find.text('Export STL'), findsOneWidget);
     },
   );
 }

@@ -14,11 +14,13 @@ class ExportCenterScreen extends StatefulWidget {
     required this.controller,
     this.onBack,
     this.onOpenSettings,
+    this.onOpenPrintStudio,
   });
 
   final LokaraStudioController controller;
   final VoidCallback? onBack;
   final VoidCallback? onOpenSettings;
+  final VoidCallback? onOpenPrintStudio;
 
   @override
   State<ExportCenterScreen> createState() => _ExportCenterScreenState();
@@ -523,6 +525,11 @@ class _ExportCenterScreenState extends State<ExportCenterScreen> {
                             minHeight: 46,
                             borderRadius: 15,
                             onPressed: () {
+                              if (_exportType == '3D Print' &&
+                                  widget.onOpenPrintStudio != null) {
+                                widget.onOpenPrintStudio!();
+                                return;
+                              }
                               ScaffoldMessenger.maybeOf(context)?.showSnackBar(
                                 SnackBar(
                                   content: Text(

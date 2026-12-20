@@ -24,6 +24,7 @@ import '../features/studio_hub/camera_studio_screen.dart';
 import '../features/studio_hub/character_studio_screen.dart';
 import '../features/studio_hub/export_center_screen.dart';
 import '../features/studio_hub/lighting_studio_screen.dart';
+import '../features/studio_hub/print_studio_screen.dart';
 import '../features/studio_hub/render_studio_screen.dart';
 import '../features/studio_hub/studio_hub_screens.dart';
 import '../features/studio_hub/timeline_editor_screen.dart';
@@ -344,6 +345,13 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
                   'export' => ExportCenterScreen(
                     controller: _studioController,
                     onBack: () => setState(() => _studioSubpage = 'render'),
+                    onOpenSettings: () => _selectTab(7),
+                    onOpenPrintStudio: () =>
+                        setState(() => _studioSubpage = 'print'),
+                  ),
+                  'print' => PrintStudioScreen(
+                    controller: _studioController,
+                    onBack: () => setState(() => _studioSubpage = 'export'),
                     onOpenSettings: () => _selectTab(7),
                   ),
                   _ => StudioProductionScreen(
