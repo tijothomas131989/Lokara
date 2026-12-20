@@ -536,6 +536,9 @@ class _ExportCenterScreenState extends State<ExportCenterScreen> {
                                 widget.onOpenPrintStudio!();
                                 return;
                               }
+                              final messenger = ScaffoldMessenger.maybeOf(
+                                context,
+                              );
                               setState(() => _exporting = true);
                               final res = await widget.controller
                                   .exportProjectMedia(
@@ -546,7 +549,7 @@ class _ExportCenterScreenState extends State<ExportCenterScreen> {
                                   );
                               if (!mounted) return;
                               setState(() => _exporting = false);
-                              ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                              messenger?.showSnackBar(
                                 SnackBar(content: Text(res.message)),
                               );
                             },

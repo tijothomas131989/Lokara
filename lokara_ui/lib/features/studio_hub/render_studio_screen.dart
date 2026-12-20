@@ -201,8 +201,7 @@ class _RenderStudioScreenState extends State<RenderStudioScreen> {
                                         .getProjectSnapshotPath(
                                           project.projectId,
                                         ),
-                                    seed: project.seed,
-                                    fit: BoxFit.cover,
+                                    title: project.title,
                                   ),
                                   DecoratedBox(
                                     decoration: BoxDecoration(

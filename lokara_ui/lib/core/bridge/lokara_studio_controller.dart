@@ -4514,12 +4514,13 @@ explanation: "$safeExpl"
           outputPath: null,
         );
       }
+      final safeFps = fps.clamp(15, 60);
       final outPath = '$root/${pid}_$stamp.mp4';
       final result = await LokaraPlatformChannels.startVideoExport(
         outputPath: outPath,
         width: est.width.clamp(320, 1920),
         height: est.height.clamp(240, 1080),
-        fps: est.fps,
+        fps: safeFps,
         durationSeconds: durationS.clamp(0.5, 10.0),
       );
       if (result == null) {
@@ -4540,7 +4541,7 @@ explanation: "$safeExpl"
             'profile': est.codecProfile,
             'width': est.width,
             'height': est.height,
-            'fps': est.fps,
+            'fps': safeFps,
             'duration_s': durationS,
             'exported_at_utc': DateTime.now().toUtc().toIso8601String(),
           }),
