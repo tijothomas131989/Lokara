@@ -515,7 +515,7 @@ class LokaraPlatformChannels {
     required String content,
   }) async {
     try {
-      final res = await _runtimeChannel.invokeMapMethod<String, dynamic>(
+      final res = await _runtimeEnvChannel.invokeMapMethod<String, dynamic>(
         'exportTextReport',
         {'fileName': fileName, 'content': content},
       );
@@ -531,7 +531,7 @@ class LokaraPlatformChannels {
     required String content,
   }) async {
     try {
-      return await _runtimeChannel.invokeMethod<bool>('shareTextReport', {
+      return await _runtimeEnvChannel.invokeMethod<bool>('shareTextReport', {
             'title': title,
             'content': content,
           }) ??
@@ -552,7 +552,7 @@ class LokaraPlatformChannels {
     required String currentStatus,
   }) async {
     try {
-      await _runtimeChannel.invokeMethod<bool>('recordIncident', {
+      await _runtimeEnvChannel.invokeMethod<bool>('recordIncident', {
         'incidentId': incidentId,
         'subsystemName': subsystemName,
         'timestampUtc': timestampUtc,
@@ -569,7 +569,7 @@ class LokaraPlatformChannels {
 
   static Future<List<Map<String, dynamic>>> listIncidents() async {
     try {
-      final raw = await _runtimeChannel.invokeListMethod<dynamic>(
+      final raw = await _runtimeEnvChannel.invokeListMethod<dynamic>(
         'listIncidents',
       );
       if (raw == null) return const [];
@@ -584,7 +584,7 @@ class LokaraPlatformChannels {
 
   static Future<bool> clearIncidents() async {
     try {
-      return await _runtimeChannel.invokeMethod<bool>('clearIncidents') ??
+      return await _runtimeEnvChannel.invokeMethod<bool>('clearIncidents') ??
           false;
     } on MissingPluginException {
       return false;
@@ -593,7 +593,7 @@ class LokaraPlatformChannels {
 
   static Future<bool> openBatteryOptimizationSettings() async {
     try {
-      return await _runtimeChannel.invokeMethod<bool>(
+      return await _runtimeEnvChannel.invokeMethod<bool>(
             'openBatteryOptimizationSettings',
           ) ??
           false;

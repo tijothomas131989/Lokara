@@ -957,8 +957,9 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                                         color: c.error,
                                       ),
                                       onPressed: () {
-                                        final err = _mgr.deleteInstalled(
+                                        final err = _mgr.deleteInstalledModel(
                                           m.modelId,
+                                          inUse: _mgr.isLoaded(m.modelId),
                                         );
                                         _showMsg(
                                           err ?? 'Deleted ${m.displayName}.',
