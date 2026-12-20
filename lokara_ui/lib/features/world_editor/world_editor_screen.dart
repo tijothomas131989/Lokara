@@ -2761,6 +2761,8 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       _ => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          const LokaraSectionTitleBar(title: 'Selected Object'),
+          const SizedBox(height: 8),
           WorldEditorSelectedObjectCard(
             name: selectedNode.label,
             typeLabel: 'Scene Node · ${_gizmoMode.toUpperCase()}',

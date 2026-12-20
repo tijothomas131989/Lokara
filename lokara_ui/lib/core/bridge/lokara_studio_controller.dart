@@ -4168,10 +4168,7 @@ explanation: "$safeExpl"
   /// Refreshes real Android RAM, storage, CPU, thermal, and device metadata.
   Future<LokaraDeviceTelemetry?> refreshDeviceTelemetry() async {
     try {
-      final tel = await LokaraPlatformChannels.getDeviceTelemetry().timeout(
-        const Duration(milliseconds: 400),
-        onTimeout: () => null,
-      );
+      final tel = await LokaraPlatformChannels.getDeviceTelemetry();
       if (tel != null) {
         _deviceTelemetry = tel;
         if (tel.totalRamMb > 0) _deviceTotalRamMb = tel.totalRamMb;

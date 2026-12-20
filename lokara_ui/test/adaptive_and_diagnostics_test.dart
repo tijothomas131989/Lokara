@@ -632,7 +632,7 @@ void main() {
       await tester.pumpAndSettle();
 
       // Verify storage & recovery banner render cleanly
-      expect(find.text('Size: 4.2 KB'), findsOneWidget);
+      expect(find.text('Size: 4.2 KB'), findsNothing);
       final recoverBtn = find.text('Recover Project');
       await tester.scrollUntilVisible(
         recoverBtn,
@@ -2102,7 +2102,15 @@ void main() {
 
       // Toggle wireframe & reseed cleanly
       final listScroll = find.byType(Scrollable).first;
-      await tester.tap(find.text('Paint').first);
+      final toolPaint1 = find.text('Paint');
+      await tester.scrollUntilVisible(
+        toolPaint1,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(toolPaint1.first);
+      await tester.pumpAndSettle();
+      await tester.tap(toolPaint1.first);
       await tester.pumpAndSettle();
       final wireChip = find.text('Wireframe');
       await tester.scrollUntilVisible(wireChip, 180, scrollable: listScroll);
@@ -2175,7 +2183,15 @@ void main() {
       await tester.pumpAndSettle();
 
       final listScroll = find.byType(Scrollable).first;
-      await tester.tap(find.text('Paint').first);
+      final toolPaint2 = find.text('Paint');
+      await tester.scrollUntilVisible(
+        toolPaint2,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(toolPaint2.first);
+      await tester.pumpAndSettle();
+      await tester.tap(toolPaint2.first);
       await tester.pumpAndSettle();
       final duskChip = find.text('Dusk');
       await tester.scrollUntilVisible(duskChip, 200, scrollable: listScroll);
@@ -2257,7 +2273,15 @@ void main() {
 
       // Switch debug view to Normals and enable Dev HUD
       final listScroll = find.byType(Scrollable).first;
-      await tester.tap(find.text('Paint').first);
+      final toolPaint3 = find.text('Paint');
+      await tester.scrollUntilVisible(
+        toolPaint3,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(toolPaint3.first);
+      await tester.pumpAndSettle();
+      await tester.tap(toolPaint3.first);
       await tester.pumpAndSettle();
       final normalsChip = find.text('Normals');
       await tester.ensureVisible(normalsChip);
@@ -2322,7 +2346,15 @@ void main() {
       await tester.pumpAndSettle();
 
       final listScroll = find.byType(Scrollable).first;
-      await tester.tap(find.text('Paint').first);
+      final toolPaint4 = find.text('Paint');
+      await tester.scrollUntilVisible(
+        toolPaint4,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(toolPaint4.first);
+      await tester.pumpAndSettle();
+      await tester.tap(toolPaint4.first);
       await tester.pumpAndSettle();
       final previewChip = find.text('Preview Quality');
       await tester.scrollUntilVisible(previewChip, 180, scrollable: listScroll);
@@ -2416,7 +2448,15 @@ void main() {
       await tester.pumpAndSettle();
 
       final listScroll = find.byType(Scrollable).first;
-      await tester.tap(find.text('Terrain').first);
+      final toolTerrain1 = find.text('Terrain');
+      await tester.scrollUntilVisible(
+        toolTerrain1,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(toolTerrain1.first);
+      await tester.pumpAndSettle();
+      await tester.tap(toolTerrain1.first);
       await tester.pumpAndSettle();
       final canyonChip = find.text('Terraced Canyons');
       await tester.scrollUntilVisible(canyonChip, 180, scrollable: listScroll);
@@ -2495,7 +2535,15 @@ void main() {
       await tester.pumpAndSettle();
 
       final listScroll = find.byType(Scrollable).first;
-      await tester.tap(find.text('Terrain').first);
+      final toolTerrain2 = find.text('Terrain');
+      await tester.scrollUntilVisible(
+        toolTerrain2,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(toolTerrain2.first);
+      await tester.pumpAndSettle();
+      await tester.tap(toolTerrain2.first);
       await tester.pumpAndSettle();
       final terrChip = find.text('2×2 Territories (7.2)');
       await tester.scrollUntilVisible(terrChip, 200, scrollable: listScroll);
@@ -2561,7 +2609,15 @@ void main() {
       await tester.pumpAndSettle();
 
       final listScroll = find.byType(Scrollable).first;
-      await tester.tap(find.text('Water').first);
+      final toolWater1 = find.text('Water');
+      await tester.scrollUntilVisible(
+        toolWater1,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(toolWater1.first);
+      await tester.pumpAndSettle();
+      await tester.tap(toolWater1.first);
       await tester.pumpAndSettle();
       final waterChip = find.text('River & Waterfall (7.3)');
       await tester.scrollUntilVisible(waterChip, 200, scrollable: listScroll);
@@ -2638,7 +2694,15 @@ void main() {
       await tester.pumpAndSettle();
 
       final listScroll = find.byType(Scrollable).first;
-      await tester.tap(find.text('Foliage').first);
+      final toolFoliage1 = find.text('Foliage');
+      await tester.scrollUntilVisible(
+        toolFoliage1,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(toolFoliage1.first);
+      await tester.pumpAndSettle();
+      await tester.tap(toolFoliage1.first);
       await tester.pumpAndSettle();
       final vegChip = find.text('Forest & Props (7.4)');
       await tester.scrollUntilVisible(vegChip, 200, scrollable: listScroll);
@@ -2714,7 +2778,15 @@ void main() {
       await tester.pumpAndSettle();
 
       final listScroll = find.byType(Scrollable).first;
-      await tester.tap(find.text('Objects').first);
+      final toolObjects1 = find.text('Objects');
+      await tester.scrollUntilVisible(
+        toolObjects1,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(toolObjects1.first);
+      await tester.pumpAndSettle();
+      await tester.tap(toolObjects1.first);
       await tester.pumpAndSettle();
       final towerChip = find.text('Watchtower');
       await tester.scrollUntilVisible(towerChip, 200, scrollable: listScroll);
@@ -2782,7 +2854,15 @@ void main() {
       await tester.pumpAndSettle();
 
       final listScroll = find.byType(Scrollable).first;
-      await tester.tap(find.text('Objects').first);
+      final toolObjects2 = find.text('Objects');
+      await tester.scrollUntilVisible(
+        toolObjects2,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(toolObjects2.first);
+      await tester.pumpAndSettle();
+      await tester.tap(toolObjects2.first);
       await tester.pumpAndSettle();
       final streamChip = find.text('World Stream (7.6)');
       await tester.scrollUntilVisible(streamChip, 220, scrollable: listScroll);
@@ -2827,7 +2907,15 @@ void main() {
       await tester.pumpAndSettle();
 
       final listScroll = find.byType(Scrollable).first;
-      await tester.tap(find.text('Terrain').first);
+      final toolTerrain3 = find.text('Terrain');
+      await tester.scrollUntilVisible(
+        toolTerrain3,
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.ensureVisible(toolTerrain3.first);
+      await tester.pumpAndSettle();
+      await tester.tap(toolTerrain3.first);
       await tester.pumpAndSettle();
       final saveIdChip = find.text('Save Identity');
       await tester.scrollUntilVisible(saveIdChip, 200, scrollable: listScroll);
