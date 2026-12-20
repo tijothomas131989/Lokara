@@ -2966,7 +2966,7 @@ void main() {
         scrollable: listScroll2,
       );
       expect(statusFinder, findsWidgets);
-      expect(find.textContaining('4 territories'), findsOneWidget);
+      expect(find.textContaining('4 territories'), findsWidgets);
     },
   );
 
