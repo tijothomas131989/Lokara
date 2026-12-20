@@ -1,6 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:io' show Directory;
+import 'dart:io' show Directory, File;
 import 'dart:ui' show Locale;
 
 import 'package:flutter/foundation.dart';
@@ -4311,7 +4311,7 @@ explanation: "$safeExpl"
     if (_runtimeDataDir.isEmpty) return 0;
     try {
       for (final p in _projects) {
-        clearProjectCache(p.projectId);
+        clearProjectGeneratedCache(p.projectId);
       }
     } catch (_) {}
     final cacheDir = Directory('$_runtimeDataDir/cache');

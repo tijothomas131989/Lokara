@@ -1531,7 +1531,7 @@ class LokaraProjectSnapshot extends StatelessWidget {
                 fit: BoxFit.cover,
                 width: width,
                 height: height,
-                errorBuilder: (_, _, _) => _fallback(context, c),
+                errorBuilder: (ctx, err, stack) => _fallback(ctx, c),
               )
             : _fallback(context, c),
       ),

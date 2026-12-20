@@ -211,6 +211,12 @@ class LokaraModelManager extends ChangeNotifier {
 
   List<LokaraModelMetadata> get catalog => List.unmodifiable(_catalog);
   Set<String> get installedIds => Set.unmodifiable(_installedIds);
+  Map<String, LokaraModelDownloadTask> get tasks => Map.unmodifiable(_tasks);
+
+  Directory _resolvedModelsDir() =>
+      managedRootPath != null && managedRootPath!.isNotEmpty
+      ? Directory('${managedRootPath!}/models')
+      : Directory('${Directory.systemTemp.path}/lokara_models');
   Set<String> get loadedIds => Set.unmodifiable(_loadedIds);
   String? get statusMessage => _statusMessage;
 
@@ -647,12 +653,10 @@ class LokaraModelManager extends ChangeNotifier {
     _pausedOrCancelled.add(modelId);
     _activeRequests.remove(modelId)?.abort();
     _tasks.remove(modelId);
-    if (_modelsDir != null) {
-      try {
-        final part = File('${_modelsDir!.path}/$modelId.part');
-        if (part.existsSync()) part.deleteSync();
-      } catch (_) {}
-    }
+    try {
+      final part = File('${_resolvedModelsDir().path}/$modelId.part');
+      if (part.existsSync()) part.deleteSync();
+    } catch (_) {}
     notifyListeners();
   }
 
@@ -678,11 +682,12 @@ class LokaraModelManager extends ChangeNotifier {
       return raw;
     }
     final meta = findById(modelId);
-    if (_modelsDir != null && meta != null) {
+    if (meta != null) {
       try {
-        final f = File('${_modelsDir!.path}/$modelId.${meta.fileFormat}');
+        final dir = _resolvedModelsDir();
+        final f = File('${dir.path}/$modelId.${meta.fileFormat}');
         if (f.existsSync()) f.deleteSync();
-        final p = File('${_modelsDir!.path}/$modelId.part');
+        final p = File('${dir.path}/$modelId.part');
         if (p.existsSync()) p.deleteSync();
       } catch (_) {}
     }
