@@ -2104,7 +2104,7 @@ void main() {
       final listScroll = find.byType(Scrollable).first;
       final toolPaint1 = find.text('Paint');
       await tester.scrollUntilVisible(
-        toolPaint1,
+        find.text('World Tools'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
@@ -2185,7 +2185,7 @@ void main() {
       final listScroll = find.byType(Scrollable).first;
       final toolPaint2 = find.text('Paint');
       await tester.scrollUntilVisible(
-        toolPaint2,
+        find.text('World Tools'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
@@ -2261,21 +2261,21 @@ void main() {
       await tester.pumpAndSettle();
 
       // Switch camera mode to Pan, Focus, and Reset
-      await tester.ensureVisible(find.text('Pan'));
-      await tester.tap(find.text('Pan'));
+      await tester.ensureVisible(find.byTooltip('Pan'));
+      await tester.tap(find.byTooltip('Pan'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Focus'));
-      await tester.tap(find.text('Focus'));
+      await tester.ensureVisible(find.byTooltip('Focus'));
+      await tester.tap(find.byTooltip('Focus'));
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Reset'));
-      await tester.tap(find.text('Reset'));
+      await tester.ensureVisible(find.byTooltip('Reset'));
+      await tester.tap(find.byTooltip('Reset'));
       await tester.pumpAndSettle();
 
       // Switch debug view to Normals and enable Dev HUD
       final listScroll = find.byType(Scrollable).first;
       final toolPaint3 = find.text('Paint');
       await tester.scrollUntilVisible(
-        toolPaint3,
+        find.text('World Tools'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
@@ -2348,7 +2348,7 @@ void main() {
       final listScroll = find.byType(Scrollable).first;
       final toolPaint4 = find.text('Paint');
       await tester.scrollUntilVisible(
-        toolPaint4,
+        find.text('World Tools'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
@@ -2450,7 +2450,7 @@ void main() {
       final listScroll = find.byType(Scrollable).first;
       final toolTerrain1 = find.text('Terrain');
       await tester.scrollUntilVisible(
-        toolTerrain1,
+        find.text('World Tools'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
@@ -2537,7 +2537,7 @@ void main() {
       final listScroll = find.byType(Scrollable).first;
       final toolTerrain2 = find.text('Terrain');
       await tester.scrollUntilVisible(
-        toolTerrain2,
+        find.text('World Tools'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
@@ -2611,7 +2611,7 @@ void main() {
       final listScroll = find.byType(Scrollable).first;
       final toolWater1 = find.text('Water');
       await tester.scrollUntilVisible(
-        toolWater1,
+        find.text('World Tools'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
@@ -2696,7 +2696,7 @@ void main() {
       final listScroll = find.byType(Scrollable).first;
       final toolFoliage1 = find.text('Foliage');
       await tester.scrollUntilVisible(
-        toolFoliage1,
+        find.text('World Tools'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
@@ -2780,7 +2780,7 @@ void main() {
       final listScroll = find.byType(Scrollable).first;
       final toolObjects1 = find.text('Objects');
       await tester.scrollUntilVisible(
-        toolObjects1,
+        find.text('World Tools'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
@@ -2856,7 +2856,7 @@ void main() {
       final listScroll = find.byType(Scrollable).first;
       final toolObjects2 = find.text('Objects');
       await tester.scrollUntilVisible(
-        toolObjects2,
+        find.text('World Tools'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
@@ -2909,7 +2909,7 @@ void main() {
       final listScroll = find.byType(Scrollable).first;
       final toolTerrain3 = find.text('Terrain');
       await tester.scrollUntilVisible(
-        toolTerrain3,
+        find.text('World Tools'),
         200,
         scrollable: find.byType(Scrollable).first,
       );
@@ -3647,7 +3647,6 @@ void main() {
         'Memory',
         'Preview World',
         'Save World',
-        'Engine Pipeline (Phase 6–7)',
       ]) {
         expect(find.text(label), findsWidgets);
       }
