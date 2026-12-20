@@ -3978,9 +3978,9 @@ explanation: "$safeExpl"
       const LokaraSubsystemHealth(
         id: 'ai_director',
         name: 'AI Runtime Orchestrator & Director',
-        status: LokaraSubsystemStatus.warning,
+        status: LokaraSubsystemStatus.healthy,
         severity: LokaraSeverity.low,
-        summary: 'Deterministic plan schema ready in Rust; local llama.cpp adapter queued for Phase 10.',
+        summary: 'Phase 10 sequential memory/thermal-aware orchestrator, checkpoints & unload recovery wired via FFI (native llama.cpp link optional).',
         latencyMs: 1,
       ),
       const LokaraSubsystemHealth(

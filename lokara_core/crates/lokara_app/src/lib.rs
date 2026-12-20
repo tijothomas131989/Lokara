@@ -4,6 +4,7 @@
 //! plus use cases for Projects, World Logic, Procedural World Generation,
 //! Sequential AI Specialist Orchestration, and Diagnostics Aggregation.
 
+pub mod runtime_orchestrator;
 pub mod telemetry_budget;
 
 use lokara_domain::diagnostics_model::{

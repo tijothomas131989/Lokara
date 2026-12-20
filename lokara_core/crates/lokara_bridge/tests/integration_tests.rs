@@ -1458,3 +1458,38 @@ fn phase_9_model_hub_catalog_auto_plan_and_library_store_work() {
     assert!(after_delete.installed.is_empty());
     let _ = std::fs::remove_dir_all(&tmp_dir);
 }
+
+#[test]
+fn phase_10_runtime_orchestrator_ffi_runs_sequential_handoff() {
+    use lokara_bridge::ffi::{
+        lokara_estimate_model_memory, lokara_free_string, lokara_get_runtime_orchestrator_spec,
+        lokara_run_orchestrator_demo,
+    };
+    use std::ffi::CStr;
+
+    unsafe {
+        let spec_ptr = lokara_get_runtime_orchestrator_spec();
+        let spec: serde_json::Value =
+            serde_json::from_str(CStr::from_ptr(spec_ptr).to_str().unwrap()).unwrap();
+        lokara_free_string(spec_ptr);
+        assert_eq!(spec["ok"], true);
+        assert_eq!(spec["data"]["default_max_resident_models"], 1);
+
+        let est_ptr = lokara_estimate_model_memory(1434, 4096, false);
+        let est: serde_json::Value =
+            serde_json::from_str(CStr::from_ptr(est_ptr).to_str().unwrap()).unwrap();
+        lokara_free_string(est_ptr);
+        assert_eq!(est["ok"], true);
+        assert!(est["data"]["total_required_mb"].as_u64().unwrap() > 2000);
+
+        let demo_ptr = lokara_run_orchestrator_demo(5200);
+        let demo: serde_json::Value =
+            serde_json::from_str(CStr::from_ptr(demo_ptr).to_str().unwrap()).unwrap();
+        lokara_free_string(demo_ptr);
+        assert_eq!(demo["ok"], true);
+        let arr = demo["data"].as_array().unwrap();
+        assert_eq!(arr.len(), 2);
+        assert_eq!(arr[0]["checkpoint_saved"], true);
+        assert_eq!(arr[1]["memory_after_unload_mb"], 5200);
+    }
+}

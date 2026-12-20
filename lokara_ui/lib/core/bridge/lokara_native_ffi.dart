@@ -153,6 +153,13 @@ typedef _LokaraStrBoolDart = ffi.Pointer<ffi.Char> Function(
   bool,
 );
 
+typedef _LokaraEstimateMemNative = ffi.Pointer<ffi.Char> Function(
+  ffi.Uint64,
+  ffi.Uint32,
+  ffi.Bool,
+);
+typedef _LokaraEstimateMemDart = ffi.Pointer<ffi.Char> Function(int, int, bool);
+
 typedef _LokaraOneStrNative = ffi.Pointer<ffi.Char> Function(
   ffi.Pointer<ffi.Char>,
 );
@@ -578,6 +585,18 @@ class LokaraNativeBridge {
           .lookupFunction<_LokaraTwoStrNative, _LokaraTwoStrDart>(
             'lokara_set_model_last_used',
           );
+      _getRuntimeSpec = _lib!
+          .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+            'lokara_get_runtime_orchestrator_spec',
+          );
+      _estimateModelMem = _lib!
+          .lookupFunction<_LokaraEstimateMemNative, _LokaraEstimateMemDart>(
+            'lokara_estimate_model_memory',
+          );
+      _runOrchestratorDemo = _lib!
+          .lookupFunction<_LokaraU64Native, _LokaraU64Dart>(
+            'lokara_run_orchestrator_demo',
+          );
       _diag = _lib!.lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
         'lokara_run_diagnostics',
       );
@@ -726,6 +745,9 @@ class LokaraNativeBridge {
   _LokaraOneStrDart? _installModelEntry;
   _LokaraStrBoolDart? _deleteInstalledModel;
   _LokaraTwoStrDart? _setModelLastUsed;
+  _LokaraNoArgDart? _getRuntimeSpec;
+  _LokaraEstimateMemDart? _estimateModelMem;
+  _LokaraU64Dart? _runOrchestratorDemo;
   _LokaraOneStrDart? _diag;
   _LokaraOneStrDart? _saveUiState;
   _LokaraNoArgDart? _loadUiState;
@@ -1383,6 +1405,28 @@ class LokaraNativeBridge {
       _freeAlloc(p1);
       _freeAlloc(p2);
     }
+  }
+
+  String? tryGetRuntimeOrchestratorSpec() {
+    final fn = _getRuntimeSpec;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryEstimateModelMemory(
+    int weightsMb,
+    int contextTokens,
+    bool gpuOffload,
+  ) {
+    final fn = _estimateModelMem;
+    if (fn == null) return null;
+    return _consumeUtf8(fn(weightsMb, contextTokens, gpuOffload));
+  }
+
+  String? tryRunOrchestratorDemo(int freeRamMb) {
+    final fn = _runOrchestratorDemo;
+    if (fn == null) return null;
+    return _consumeUtf8(fn(freeRamMb));
   }
 
   String? trySaveWorldState(String projectId, String worldStateJson) {

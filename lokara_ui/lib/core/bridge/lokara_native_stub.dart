@@ -142,6 +142,13 @@ class LokaraNativeBridge {
   String? tryInstallModelManifestEntry(String recordJson) => null;
   String? tryDeleteInstalledModel(String modelId, bool inUse) => null;
   String? trySetModelLastUsed(String modelId, String timestampUtc) => null;
+  String? tryGetRuntimeOrchestratorSpec() => null;
+  String? tryEstimateModelMemory(
+    int weightsMb,
+    int contextTokens,
+    bool gpuOffload,
+  ) => null;
+  String? tryRunOrchestratorDemo(int freeRamMb) => null;
   String? tryRunDiagnostics(String auditedAtUtc) => null;
   String? trySaveUiState(String stateJson) => null;
   String? tryLoadUiState() => null;

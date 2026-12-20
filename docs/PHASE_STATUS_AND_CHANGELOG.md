@@ -98,6 +98,14 @@
 | **9.3** | Resumable HTTPS download manager (Range resume, pause/cancel, Wi-Fi/storage/duplicate guards, HTTPS-only, Rust SHA-256 verify; signed manifest URL/hash pinning required — no fake URLs) | **`DONE_VERIFIED`** (unit + CI) / **`IMPLEMENTED_NOT_VERIFIED`** (live mirror URL download) | `LokaraModelManager`, `lokara_verify_model_sha256` FFI, `download_safety_guards_enforce_https_sha256_storage_and_dedupe` |
 | **9.4** | Managed model library store (atomic `library_manifest.json` + `.bak` recovery, `last_used_utc`, `ERR_MODEL_IN_USE` lock, live `ModelHubScreen` controls) | **`DONE_VERIFIED`** (Rust + CI) | `FileModelLibraryStore`, `phase_9_model_hub_catalog_auto_plan_and_library_store_work` & `ModelHubScreen` widget test |
 
+## Phase 10 — AI Runtime Orchestrator
+
+| Sub-Phase | Scope | Status | Verification Evidence |
+| :--- | :--- | :--- | :--- |
+| **10.1** | Runtime adapters (`InferenceAdapterPort`, load/infer/stream/cancel/unload DTOs, structured `RuntimeErrorKind` mapping) | **`DONE_VERIFIED`** (Rust + CI) | [01_ai_runtime_orchestrator.md](phase_10/01_ai_runtime_orchestrator.md), `lokara_app::runtime_orchestrator`, `lokara_get_runtime_orchestrator_spec` |
+| **10.2** | Memory & thermal-aware scheduler (weights + KV + runtime + GPU + headroom estimate, single-model residency, auto-downgrade ctx, checkpoint-before-unload & memory recovery) | **`DONE_VERIFIED`** (Rust + CI) | `phase_10_acceptance_runs_two_models_sequentially_with_memory_recovery`, `lokara_estimate_model_memory`, `lokara_run_orchestrator_demo` |
+| **10.3** | Reliability (safe-only retry policy, malformed JSON guard, pause/low-memory unload & timing telemetry ring buffer) | **`DONE_VERIFIED`** (Rust + CI) / **`IMPLEMENTED_NOT_VERIFIED`** (native `llama.cpp` link opt-in) | `memory_downgrade_thermal_gate_and_safe_retry_work` & `phase_10_runtime_orchestrator_ffi_runs_sequential_handoff` |
+
 ## Honest Status of Later Master Plan Phases
 
 | Gate / Scope | Honest Current State | Notes |

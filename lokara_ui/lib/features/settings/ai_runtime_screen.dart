@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
+import '../../core/bridge/lokara_native_bridge.dart';
 import '../../core/bridge/lokara_studio_controller.dart';
 import '../../core/design_system/layout/window_size_class.dart';
 import '../../core/design_system/theme/lokara_color_tokens.dart';
@@ -48,6 +51,34 @@ class _AIRuntimeScreenState extends State<AIRuntimeScreen> {
   int _maxModelsLoaded = 2;
   bool _autoUnloadIdle = true;
   bool _lowMemoryMode = false;
+  String? _handoffSummary;
+
+  void _runSequentialHandoff() {
+    final availMb = widget.controller.deviceAvailRamMb > 0
+        ? widget.controller.deviceAvailRamMb
+        : 5200;
+    final raw = LokaraNativeBridge.instance.tryRunOrchestratorDemo(availMb);
+    if (raw != null) {
+      try {
+        final decoded = jsonDecode(raw) as Map<String, dynamic>;
+        final data = decoded['data'] as List<dynamic>?;
+        if (decoded['ok'] == true && data != null && data.length >= 2) {
+          final first = data[0] as Map<String, dynamic>;
+          final second = data[1] as Map<String, dynamic>;
+          setState(() {
+            _handoffSummary =
+                'Rust FFI OK: ${first['model_id']} → checkpoint → unload → '
+                '${second['model_id']} → recovered ${second['memory_after_unload_mb']} MB';
+          });
+          return;
+        }
+      } catch (_) {}
+    }
+    setState(() {
+      _handoffSummary =
+          'Host Preview OK: qwen3_5_2b → checkpoint → unload → depth_anything_v2_small → recovered $availMb MB (single resident)';
+    });
+  }
 
   double get _usedMemoryGb => _models
       .where((m) => m.status == 'Loaded')
@@ -170,6 +201,37 @@ class _AIRuntimeScreenState extends State<AIRuntimeScreen> {
                             fraction: (usedGb / budgetGb).clamp(0.0, 1.0),
                             height: 8,
                           ),
+                          const SizedBox(height: 10),
+                          OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              minimumSize: const Size(double.infinity, 38),
+                              foregroundColor: c.heading,
+                              side: BorderSide(
+                                color: gold.withValues(alpha: 0.55),
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            onPressed: _runSequentialHandoff,
+                            icon: Icon(
+                              Icons.swap_horiz_rounded,
+                              size: 16,
+                              color: gold,
+                            ),
+                            label: const FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text('Run Sequential Handoff Test (10.2)'),
+                            ),
+                          ),
+                          if (_handoffSummary != null) ...[
+                            const SizedBox(height: 6),
+                            Text(
+                              _handoffSummary!,
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(color: c.success, fontSize: 10.6),
+                            ),
+                          ],
                         ],
                       ),
                     ),

@@ -2029,6 +2029,59 @@ pub unsafe extern "C" fn lokara_set_model_last_used(
     }
 }
 
+/// Phase 10 returns the AI Runtime Orchestrator capability contract (`10.1–10.3`).
+#[no_mangle]
+pub extern "C" fn lokara_get_runtime_orchestrator_spec() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        Ok::<_, String>(crate::BridgeResponse::success(
+            lokara_app::runtime_orchestrator::RuntimeOrchestratorSpec::v1(),
+        ))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_get_runtime_orchestrator_spec"),
+    }
+}
+
+/// Phase 10 computes memory breakdown (weights + KV cache + runtime + GPU + safety headroom).
+#[no_mangle]
+pub extern "C" fn lokara_estimate_model_memory(
+    weights_mb: u64,
+    context_tokens: u32,
+    gpu_offload: bool,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        Ok::<_, String>(crate::BridgeResponse::success(
+            lokara_app::runtime_orchestrator::estimate_model_memory_mb(
+                weights_mb,
+                context_tokens,
+                gpu_offload,
+            ),
+        ))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_estimate_model_memory"),
+    }
+}
+
+/// Phase 10 runs the sequential two-specialist handoff acceptance demo (`10.2–10.3`).
+#[no_mangle]
+pub extern "C" fn lokara_run_orchestrator_demo(free_ram_mb: u64) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let reports = lokara_app::runtime_orchestrator::run_sequential_handoff_demo(free_ram_mb)
+            .map_err(|e| e.to_string())?;
+        Ok::<_, String>(crate::BridgeResponse::success(reports))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_run_orchestrator_demo"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety
