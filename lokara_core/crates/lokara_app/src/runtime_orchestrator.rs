@@ -701,7 +701,8 @@ mod tests {
 
     #[test]
     fn memory_downgrade_thermal_gate_and_safe_retry_work() {
-        let adapter = Arc::new(DeterministicSimAdapter::new(2600));
+        // 2350 MB free < 2458 MB (4096 ctx) but >= 2330 MB (2048 ctx) -> triggers downgrade
+        let adapter = Arc::new(DeterministicSimAdapter::new(2350));
         adapter.inject_transient_failure_once(RuntimeErrorKind::Timeout);
         let scheduler = MemoryAwareRuntimeScheduler::new(adapter.clone());
         let cancel = CancellationToken::default();
