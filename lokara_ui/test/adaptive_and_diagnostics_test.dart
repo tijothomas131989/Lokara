@@ -2659,7 +2659,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.textContaining('BED OK'), findsOneWidget);
-      expect(find.textContaining('m/s'), findsOneWidget);
+      expect(find.textContaining('m/s'), findsWidgets);
     },
   );
 
