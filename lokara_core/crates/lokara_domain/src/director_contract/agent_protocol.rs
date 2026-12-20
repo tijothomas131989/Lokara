@@ -702,11 +702,11 @@ pub fn build_deterministic_director_bundle(
         revision: 1,
         deterministic_seed: seed,
         quality_target: if total_ram_mb < 5200 {
-            QualityTier::MobileSafe
+            QualityTier::Simplified
         } else if total_ram_mb < 7200 {
             QualityTier::Balanced
         } else {
-            QualityTier::Balanced
+            QualityTier::Advanced
         },
         premise: effective_brief.to_string(),
         anchors,
