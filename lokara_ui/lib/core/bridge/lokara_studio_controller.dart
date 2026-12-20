@@ -4080,8 +4080,46 @@ explanation: "$safeExpl"
     }
 
     LokaraIncidentLog.configure(_runtimeDataDir);
-    final incidents = await LokaraIncidentLog.loadAll();
+    final syncIncidents = LokaraIncidentLog.snapshotSync();
 
+    _diagnosticsReport = LokaraDiagnosticsReport(
+      auditedAtUtc: nowUtc,
+      healthScore: score.clamp(0, 100),
+      checksPassed: passed,
+      warningsCount: warnings,
+      activeIssuesCount: activeIssues,
+      resolvedIncidentsCount: syncIncidents.length,
+      subsystems: items,
+      incidentHistory: syncIncidents,
+    );
+
+    _diagnosticsRunning = false;
+    notifyListeners();
+
+    if (Platform.isAndroid) {
+      unawaited(
+        _hydrateNativeIncidents(
+          nowUtc,
+          score,
+          passed,
+          warnings,
+          activeIssues,
+          items,
+        ),
+      );
+    }
+  }
+
+  Future<void> _hydrateNativeIncidents(
+    String nowUtc,
+    int score,
+    int passed,
+    int warnings,
+    int activeIssues,
+    List<LokaraSubsystemHealth> items,
+  ) async {
+    final incidents = await LokaraIncidentLog.loadAll();
+    if (incidents.isEmpty) return;
     _diagnosticsReport = LokaraDiagnosticsReport(
       auditedAtUtc: nowUtc,
       healthScore: score.clamp(0, 100),
@@ -4092,8 +4130,6 @@ explanation: "$safeExpl"
       subsystems: items,
       incidentHistory: incidents,
     );
-
-    _diagnosticsRunning = false;
     notifyListeners();
   }
 
