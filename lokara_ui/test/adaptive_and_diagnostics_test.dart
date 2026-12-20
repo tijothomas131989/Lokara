@@ -2961,7 +2961,7 @@ void main() {
       await tester.pumpAndSettle();
       final statusFinder = find.textContaining('Restored mode=integrated');
       await tester.scrollUntilVisible(
-        statusFinder,
+        find.text('Save World'),
         200,
         scrollable: listScroll2,
       );
