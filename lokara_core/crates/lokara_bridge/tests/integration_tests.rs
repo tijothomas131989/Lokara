@@ -1493,3 +1493,53 @@ fn phase_10_runtime_orchestrator_ffi_runs_sequential_handoff() {
         assert_eq!(arr[1]["memory_after_unload_mb"], 5200);
     }
 }
+
+#[test]
+fn phase_11_ai_director_pipeline_ffi_produces_validated_pbr_bundle() {
+    use lokara_bridge::ffi::{
+        lokara_free_string, lokara_get_director_protocol_spec, lokara_run_ai_director_pipeline,
+    };
+    use std::ffi::{CStr, CString};
+
+    unsafe {
+        let spec_ptr = lokara_get_director_protocol_spec();
+        let spec: serde_json::Value =
+            serde_json::from_str(CStr::from_ptr(spec_ptr).to_str().unwrap()).unwrap();
+        lokara_free_string(spec_ptr);
+        assert_eq!(spec["ok"], true);
+        assert_eq!(spec["data"]["pbr_surface_count"], 8);
+
+        let pid = CString::new("mountain_valley_01").unwrap();
+        let brief = CString::new(
+            "A traveller crosses a rainy mountain forest, passes a stone house, reaches a waterfall and sees a deer.",
+        )
+        .unwrap();
+        let run_ptr = lokara_run_ai_director_pipeline(
+            pid.as_ptr(),
+            brief.as_ptr(),
+            98765,
+            8192,
+            5200,
+            true,
+            false,
+        );
+        let run: serde_json::Value =
+            serde_json::from_str(CStr::from_ptr(run_ptr).to_str().unwrap()).unwrap();
+        lokara_free_string(run_ptr);
+        assert_eq!(run["ok"], true);
+        assert_eq!(run["data"]["max_concurrent_resident_models"], 1);
+        assert_eq!(run["data"]["agent_handoffs"].as_array().unwrap().len(), 6);
+        assert_eq!(
+            run["data"]["bundle"]["pbr_details"]["surfaces"]
+                .as_array()
+                .unwrap()
+                .len(),
+            8
+        );
+        assert_eq!(run["data"]["bundle"]["validation"]["schema_valid"], true);
+        assert_eq!(
+            run["data"]["bundle"]["validation"]["continuity_valid"],
+            true
+        );
+    }
+}

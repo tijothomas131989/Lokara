@@ -2082,6 +2082,58 @@ pub extern "C" fn lokara_run_orchestrator_demo(free_ram_mb: u64) -> *mut c_char 
     }
 }
 
+/// Phase 11 returns the AI Director & Agent Protocol capability contract (`11.1–11.6`).
+#[no_mangle]
+pub extern "C" fn lokara_get_director_protocol_spec() -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        Ok::<_, String>(crate::BridgeResponse::success(
+            lokara_domain::director_contract::agent_protocol::DirectorProtocolSpec::v1(),
+        ))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_get_director_protocol_spec"),
+    }
+}
+
+/// Phase 11 runs the multi-agent AI Director pipeline with automatic sequential model load/unload
+/// and emits validated Story/World/Character/Cinematic plans plus PBR micro-detail specs.
+///
+/// # Safety
+/// `project_id` and `brief` must be valid null-terminated UTF-8 C strings.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_run_ai_director_pipeline(
+    project_id: *const c_char,
+    brief: *const c_char,
+    seed: u64,
+    total_ram_mb: u32,
+    avail_ram_mb: u32,
+    has_references: bool,
+    include_audio: bool,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let pid = read_c_str(project_id)?;
+        let brief_s = read_c_str(brief)?;
+        let run = lokara_app::director_pipeline::run_ai_director_pipeline(
+            &pid,
+            &brief_s,
+            seed,
+            total_ram_mb,
+            avail_ram_mb,
+            has_references,
+            include_audio,
+        )
+        .map_err(|e| e.to_string())?;
+        Ok::<_, String>(crate::BridgeResponse::success(run))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_run_ai_director_pipeline"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety

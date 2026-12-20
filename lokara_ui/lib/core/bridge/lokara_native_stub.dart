@@ -149,6 +149,16 @@ class LokaraNativeBridge {
     bool gpuOffload,
   ) => null;
   String? tryRunOrchestratorDemo(int freeRamMb) => null;
+  String? tryGetDirectorProtocolSpec() => null;
+  String? tryRunAiDirectorPipeline({
+    required String projectId,
+    required String brief,
+    required int seed,
+    required int totalRamMb,
+    required int availRamMb,
+    required bool hasReferences,
+    required bool includeAudio,
+  }) => null;
   String? tryRunDiagnostics(String auditedAtUtc) => null;
   String? trySaveUiState(String stateJson) => null;
   String? tryLoadUiState() => null;

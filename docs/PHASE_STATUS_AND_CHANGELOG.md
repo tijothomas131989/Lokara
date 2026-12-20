@@ -106,6 +106,14 @@
 | **10.2** | Memory & thermal-aware scheduler (weights + KV + runtime + GPU + headroom estimate, single-model residency, auto-downgrade ctx, checkpoint-before-unload & memory recovery) | **`DONE_VERIFIED`** (Rust + CI) | `phase_10_acceptance_runs_two_models_sequentially_with_memory_recovery`, `lokara_estimate_model_memory`, `lokara_run_orchestrator_demo` |
 | **10.3** | Reliability (safe-only retry policy, malformed JSON guard, pause/low-memory unload & timing telemetry ring buffer) | **`DONE_VERIFIED`** (Rust + CI) / **`IMPLEMENTED_NOT_VERIFIED`** (native `llama.cpp` link opt-in) | `memory_downgrade_thermal_gate_and_safe_retry_work` & `phase_10_runtime_orchestrator_ffi_runs_sequential_handoff` |
 
+## Phase 11 — AI Director and Agent Protocol
+
+| Sub-Phase | Scope | Status | Verification Evidence |
+| :--- | :--- | :--- | :--- |
+| **11.1** | Agent protocol (`AgentRequest`/`Response`, capability declarations, approval boundaries, audit log & rule refs) | **`DONE_VERIFIED`** (Rust + CI) | [01_ai_director_and_agent_protocol.md](phase_11/01_ai_director_and_agent_protocol.md), `lokara_domain::director_contract::agent_protocol`, `lokara_get_director_protocol_spec` |
+| **11.2–11.5** | Story, World, Character/Asset & Cinematic planning + 8-surface PBR micro-detail specs (`face_skin`, `cloth_fabric`, `mud_soil`, `grass_plants`, `wildflowers`, `house_details`, `water_surface`, `mountain_rock`) | **`DONE_VERIFIED`** (Rust + CI) / **`PARTIALLY_IMPLEMENTED`** (raytraced SSS/Filament PBR deferred) | `phase_11_acceptance_story_creates_valid_bundle_with_pbr_details` |
+| **11.6** | Validation & automatic multi-agent load/unload pipeline (RAM-tier assignment, checkpoint-before-unload, zero dual residency, `AIDirectorScreen` trace UI) | **`DONE_VERIFIED`** (Rust + CI) | `director_pipeline_auto_loads_and_unloads_every_agent_sequentially`, `lokara_run_ai_director_pipeline` & `AIDirectorScreen` |
+
 ## Honest Status of Later Master Plan Phases
 
 | Gate / Scope | Honest Current State | Notes |

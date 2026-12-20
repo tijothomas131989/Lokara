@@ -160,6 +160,25 @@ typedef _LokaraEstimateMemNative = ffi.Pointer<ffi.Char> Function(
 );
 typedef _LokaraEstimateMemDart = ffi.Pointer<ffi.Char> Function(int, int, bool);
 
+typedef _LokaraDirectorPipelineNative = ffi.Pointer<ffi.Char> Function(
+  ffi.Pointer<ffi.Char>,
+  ffi.Pointer<ffi.Char>,
+  ffi.Uint64,
+  ffi.Uint32,
+  ffi.Uint32,
+  ffi.Bool,
+  ffi.Bool,
+);
+typedef _LokaraDirectorPipelineDart = ffi.Pointer<ffi.Char> Function(
+  ffi.Pointer<ffi.Char>,
+  ffi.Pointer<ffi.Char>,
+  int,
+  int,
+  int,
+  bool,
+  bool,
+);
+
 typedef _LokaraOneStrNative = ffi.Pointer<ffi.Char> Function(
   ffi.Pointer<ffi.Char>,
 );
@@ -597,6 +616,15 @@ class LokaraNativeBridge {
           .lookupFunction<_LokaraU64Native, _LokaraU64Dart>(
             'lokara_run_orchestrator_demo',
           );
+      _getDirectorSpec = _lib!
+          .lookupFunction<_LokaraNoArgNative, _LokaraNoArgDart>(
+            'lokara_get_director_protocol_spec',
+          );
+      _runDirectorPipeline = _lib!
+          .lookupFunction<
+            _LokaraDirectorPipelineNative,
+            _LokaraDirectorPipelineDart
+          >('lokara_run_ai_director_pipeline');
       _diag = _lib!.lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
         'lokara_run_diagnostics',
       );
@@ -748,6 +776,8 @@ class LokaraNativeBridge {
   _LokaraNoArgDart? _getRuntimeSpec;
   _LokaraEstimateMemDart? _estimateModelMem;
   _LokaraU64Dart? _runOrchestratorDemo;
+  _LokaraNoArgDart? _getDirectorSpec;
+  _LokaraDirectorPipelineDart? _runDirectorPipeline;
   _LokaraOneStrDart? _diag;
   _LokaraOneStrDart? _saveUiState;
   _LokaraNoArgDart? _loadUiState;
@@ -1427,6 +1457,35 @@ class LokaraNativeBridge {
     final fn = _runOrchestratorDemo;
     if (fn == null) return null;
     return _consumeUtf8(fn(freeRamMb));
+  }
+
+  String? tryGetDirectorProtocolSpec() {
+    final fn = _getDirectorSpec;
+    if (fn == null) return null;
+    return _consumeUtf8(fn());
+  }
+
+  String? tryRunAiDirectorPipeline({
+    required String projectId,
+    required String brief,
+    required int seed,
+    required int totalRamMb,
+    required int availRamMb,
+    required bool hasReferences,
+    required bool includeAudio,
+  }) {
+    final fn = _runDirectorPipeline;
+    if (fn == null) return null;
+    final p1 = _allocUtf8(projectId);
+    final p2 = _allocUtf8(brief);
+    try {
+      return _consumeUtf8(
+        fn(p1, p2, seed, totalRamMb, availRamMb, hasReferences, includeAudio),
+      );
+    } finally {
+      _freeAlloc(p1);
+      _freeAlloc(p2);
+    }
   }
 
   String? trySaveWorldState(String projectId, String worldStateJson) {

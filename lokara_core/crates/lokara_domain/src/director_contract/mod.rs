@@ -1,5 +1,7 @@
 //! Versioned AI Director Data Contract (Spec §12, Phase 11).
 
+pub mod agent_protocol;
+
 use crate::project::QualityTier;
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;

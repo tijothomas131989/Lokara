@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../core/bridge/lokara_native_bridge.dart';
 import '../../core/bridge/lokara_studio_controller.dart';
 import '../../core/design_system/layout/window_size_class.dart';
 import '../../core/design_system/theme/lokara_color_tokens.dart';
@@ -46,6 +47,19 @@ class _AIDirectorScreenState extends State<AIDirectorScreen> {
   int _planRevision = 4;
   bool _planGenerated = false;
   bool _planApproved = false;
+  List<({String label, String model, String memNote})> _auditHandoffs =
+      const [];
+  List<String> _pbrSurfaceTags = const [
+    'Face & Skin SSS',
+    'Cloth Sheen',
+    'Wet Mud',
+    'Grass & Foliage',
+    'Wildflowers',
+    'House Timber & Stone',
+    'Water Reflections',
+    'Cliff Rock',
+  ];
+  String _pipelineSource = 'Ready';
 
   @override
   void initState() {
@@ -129,10 +143,83 @@ class _AIDirectorScreenState extends State<AIDirectorScreen> {
   }
 
   void _generatePlan() {
+    final project = widget.controller.activeProject;
+    final totalRam = widget.controller.deviceTotalRamMb > 0
+        ? widget.controller.deviceTotalRamMb
+        : 8192;
+    final availRam = widget.controller.deviceAvailRamMb > 0
+        ? widget.controller.deviceAvailRamMb
+        : 5200;
+
+    final raw = LokaraNativeBridge.instance.tryRunAiDirectorPipeline(
+      projectId: project.projectId,
+      brief: _briefController.text.trim(),
+      seed: project.seed,
+      totalRamMb: totalRam,
+      availRamMb: availRam,
+      hasReferences: _references.isNotEmpty,
+      includeAudio: false,
+    );
+
+    List<({String label, String model, String memNote})> handoffs = const [];
+    var sourceLabel = 'Offline Host Plan (all agents single-resident)';
+    var surfaceTags = _pbrSurfaceTags;
+
+    if (raw != null) {
+      try {
+        final decoded = jsonDecode(raw) as Map<String, dynamic>;
+        final data = decoded['data'] as Map<String, dynamic>?;
+        if (decoded['ok'] == true && data != null) {
+          sourceLabel = 'Rust FFI Live · ${data['device_ram_tier'] ?? "8 GB+"}';
+          final rawAudit = (data['audit_log'] as List<dynamic>?) ?? const [];
+          handoffs = rawAudit.map((e) {
+            final m = e as Map<String, dynamic>;
+            return (
+              label: (m['agent_label'] as String?) ?? 'Agent',
+              model: (m['model_id'] as String?) ?? '',
+              memNote: '${m['memory_after_unload_mb'] ?? availRam} MB free',
+            );
+          }).toList();
+          final bundle = data['bundle'] as Map<String, dynamic>?;
+          final pbr = bundle?['pbr_details'] as Map<String, dynamic>?;
+          final rawSurf = (pbr?['surfaces'] as List<dynamic>?) ?? const [];
+          if (rawSurf.isNotEmpty) {
+            surfaceTags = rawSurf
+                .map(
+                  (e) =>
+                      ((e as Map<String, dynamic>)['display_name']
+                          as String?) ??
+                      '',
+                )
+                .where((s) => s.isNotEmpty)
+                .toList();
+          }
+        }
+      } catch (_) {}
+    } else {
+      final plan = widget.controller.modelManager.resolveAutoPlan(
+        totalRamMb: totalRam,
+        availRamMb: availRam,
+      );
+      handoffs = plan.assignments
+          .where((a) => !a.optionalAddon)
+          .map(
+            (a) => (
+              label: a.agentLabel,
+              model: a.displayName,
+              memNote: 'Auto-unload → $availRam MB free',
+            ),
+          )
+          .toList();
+    }
+
     setState(() {
       _planGenerated = true;
       _planApproved = false;
       _planRevision += 1;
+      _auditHandoffs = handoffs;
+      _pbrSurfaceTags = surfaceTags;
+      _pipelineSource = sourceLabel;
     });
     ScaffoldMessenger.maybeOf(context)?.showSnackBar(
       SnackBar(
@@ -483,6 +570,115 @@ class _AIDirectorScreenState extends State<AIDirectorScreen> {
                               tint: stages[i].$5,
                             ),
                           ],
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+
+                    // PHASE 11: PBR MICRO-DETAIL & AUTO-LOAD/UNLOAD TRACE
+                    const LokaraSectionTitleBar(title: 'Cinematic PBR Details'),
+                    const SizedBox(height: 8),
+                    LokaraBevelCard(
+                      borderRadius: 20,
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            _pipelineSource,
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(
+                                  color: gold,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: [
+                              for (final tag in _pbrSurfaceTags)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(10),
+                                    color: c.backgroundStart.withValues(
+                                      alpha: 0.50,
+                                    ),
+                                    border: Border.all(
+                                      color: c.cardBorder.withValues(
+                                        alpha: 0.45,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Text(
+                                    tag,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelSmall
+                                        ?.copyWith(
+                                          color: c.heading,
+                                          fontSize: 10.2,
+                                        ),
+                                  ),
+                                ),
+                            ],
+                          ),
+                          if (_auditHandoffs.isNotEmpty) ...[
+                            const SizedBox(height: 10),
+                            Divider(
+                              height: 1,
+                              color: c.divider.withValues(alpha: 0.35),
+                            ),
+                            const SizedBox(height: 8),
+                            for (final h in _auditHandoffs)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 4),
+                                child: Row(
+                                  children: [
+                                    Icon(
+                                      Icons.check_circle_rounded,
+                                      size: 13,
+                                      color: c.success,
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Expanded(
+                                      child: Text(
+                                        '${h.label} (${h.model})',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .bodySmall
+                                            ?.copyWith(
+                                              color: c.heading,
+                                              fontSize: 10.6,
+                                            ),
+                                      ),
+                                    ),
+                                    Text(
+                                      h.memNote,
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .labelSmall
+                                          ?.copyWith(
+                                            color: c.textMuted,
+                                            fontSize: 9.8,
+                                          ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                          ],
+                          const SizedBox(height: 6),
+                          Text(
+                            'Specs export ready for glTF 2.0 / Cycles / deferred Filament PBR (ADR-0002 Rev 2). Android live preview uses GLES30.',
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: c.textMuted, fontSize: 10.0),
+                          ),
                         ],
                       ),
                     ),
