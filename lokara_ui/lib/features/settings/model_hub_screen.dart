@@ -295,7 +295,7 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
           availRamMb: availRam,
         );
         final usedGb = _mgr.installedDiskGb;
-        final quotaGb = 24.0;
+        const quotaGb = 24.0;
         final q = _query.trim().toLowerCase();
 
         final filtered = _mgr.catalog.where((m) {

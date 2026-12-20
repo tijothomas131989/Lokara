@@ -305,7 +305,7 @@ class LokaraModelManager extends ChangeNotifier {
         ? 3100
         : 3800;
 
-    final roles = const <(String, String, String)>[
+    const roles = <(String, String, String)>[
       ('story_planner', 'Story Planner', 'Story'),
       ('world_builder', 'World Builder', 'World'),
       ('character_builder', 'Character Builder', 'Character'),
