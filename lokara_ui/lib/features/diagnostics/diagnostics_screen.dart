@@ -800,7 +800,7 @@ class _PerfMetricTile extends StatelessWidget {
                 ?.copyWith(color: c.heading, fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 8),
-          LokaraProgressBar(value: progress, height: 7),
+          LokaraProgressBar(fraction: progress, height: 7),
           const SizedBox(height: 6),
           Text(
             footnote,
@@ -833,10 +833,10 @@ class _FpsChartPainter extends CustomPainter {
     final gridPaint = Paint()
       ..color = gridColor
       ..strokeWidth = 1;
-    final leftPad = 20.0;
-    final rightPad = 4.0;
-    final topPad = 10.0;
-    final bottomPad = 10.0;
+    const leftPad = 20.0;
+    const rightPad = 4.0;
+    const topPad = 10.0;
+    const bottomPad = 10.0;
     final plotW = math.max(1.0, size.width - leftPad - rightPad);
     final plotH = math.max(1.0, size.height - topPad - bottomPad);
 
