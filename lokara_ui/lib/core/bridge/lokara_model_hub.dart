@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 
+import 'lokara_incident_log.dart';
 import 'lokara_native_bridge.dart';
+import 'lokara_platform_channels.dart';
 
 /// Phase 9.3 download lifecycle state matching Rust `DownloadState`.
 enum LokaraDownloadState {
@@ -207,7 +210,74 @@ class LokaraModelManager extends ChangeNotifier {
   final Map<String, String> _lastUsedUtc = {};
   final Map<String, HttpClientRequest> _activeRequests = {};
   final Set<String> _pausedOrCancelled = {};
+  StreamSubscription<Map<String, dynamic>>? _bgSub;
   String? _statusMessage;
+
+  /// Attaches live event listener for Android Foreground Service background transfers.
+  void attachBackgroundEvents() {
+    if (!Platform.isAndroid || _bgSub != null) return;
+    _bgSub = LokaraPlatformChannels.backgroundJobEvents().listen(
+      _onBackgroundEvent,
+      onError: (_) {},
+    );
+  }
+
+  void _onBackgroundEvent(Map<String, dynamic> event) {
+    if (event['kind'] != 'model_download') return;
+    final id = (event['jobId'] as String?) ?? '';
+    if (id.isEmpty) return;
+    final meta = findById(id);
+    final rawState = (event['state'] as String?) ?? '';
+    final downloaded = ((event['bytesDownloaded'] as num?) ?? 0).toInt();
+    final total = ((event['totalBytes'] as num?) ?? 0).toInt();
+    final msg = event['message'] as String?;
+
+    final state = switch (rawState) {
+      'downloading' => LokaraDownloadState.downloading,
+      'paused' => LokaraDownloadState.paused,
+      'verifying' => LokaraDownloadState.verifying,
+      'installed' => LokaraDownloadState.installed,
+      'cancelled' => LokaraDownloadState.cancelled,
+      'interrupted' => LokaraDownloadState.interrupted,
+      _ => LokaraDownloadState.queued,
+    };
+
+    if (state == LokaraDownloadState.cancelled) {
+      _tasks.remove(id);
+      _statusMessage = '${meta?.displayName ?? id} cancelled.';
+      notifyListeners();
+      return;
+    }
+
+    _tasks[id] = LokaraModelDownloadTask(
+      modelId: id,
+      state: state,
+      bytesDownloaded: downloaded,
+      totalBytes: total,
+      message: msg,
+    );
+
+    if (state == LokaraDownloadState.installed && meta != null) {
+      _installedIds.add(id);
+      final filePath =
+          (event['filePath'] as String?) ??
+          '${_resolvedModelsDir().path}/${meta.modelId}.${meta.fileFormat}';
+      final sha =
+          (event['verifiedSha256'] as String?) ?? meta.expectedSha256 ?? '';
+      _persistInstalledRecord(meta, filePath, downloaded, sha);
+      _statusMessage = '${meta.displayName} verified and installed.';
+    } else if (state == LokaraDownloadState.interrupted && meta != null) {
+      _statusMessage =
+          '${meta.displayName} interrupted — tap Resume to continue.';
+    }
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _bgSub?.cancel();
+    super.dispose();
+  }
 
   List<LokaraModelMetadata> get catalog => List.unmodifiable(_catalog);
   Set<String> get installedIds => Set.unmodifiable(_installedIds);
@@ -462,9 +532,23 @@ class LokaraModelManager extends ChangeNotifier {
       modelId: modelId,
       state: LokaraDownloadState.downloading,
       totalBytes: meta.downloadSizeMb * 1024 * 1024,
-      message: 'Connecting over HTTPS...',
+      message: 'Starting background download...',
     );
     notifyListeners();
+
+    if (Platform.isAndroid) {
+      attachBackgroundEvents();
+      unawaited(LokaraPlatformChannels.requestNotificationPermission());
+      final started = await LokaraPlatformChannels.startBackgroundModelDownload(
+        modelId: meta.modelId,
+        displayName: meta.displayName,
+        fileFormat: meta.fileFormat,
+        url: url,
+        sha256: sha256,
+        sizeBytes: meta.downloadSizeMb * 1024 * 1024,
+      );
+      if (started) return null;
+    }
 
     unawaited(_executeStreamingDownload(meta, url, sha256));
     return null;
@@ -475,9 +559,7 @@ class LokaraModelManager extends ChangeNotifier {
     String url,
     String expectedSha256,
   ) async {
-    final rootDir = managedRootPath != null
-        ? Directory('${managedRootPath!}/models')
-        : Directory('${Directory.systemTemp.path}/lokara_models');
+    final rootDir = _resolvedModelsDir();
     try {
       await rootDir.create(recursive: true);
       final partFile = File(
@@ -510,7 +592,8 @@ class LokaraModelManager extends ChangeNotifier {
                 ? resp.contentLength
                 : meta.downloadSizeMb * 1024 * 1024) +
             (isResume ? existingBytes : 0);
-        final sink = partFile.openWrite(
+        // Bounded O(1)-RAM write via RandomAccessFile (never accumulates chunks in IOSink heap)
+        final raf = await partFile.open(
           mode: isResume ? FileMode.append : FileMode.write,
         );
         var downloaded = isResume ? existingBytes : 0;
@@ -518,14 +601,14 @@ class LokaraModelManager extends ChangeNotifier {
         try {
           await for (final chunk in resp) {
             if (_pausedOrCancelled.contains(meta.modelId)) {
-              await sink.flush();
-              await sink.close();
+              await raf.flush();
+              await raf.close();
               return;
             }
-            sink.add(chunk);
+            await raf.writeFrom(chunk);
             downloaded += chunk.length;
             final nowMs = DateTime.now().millisecondsSinceEpoch;
-            if (nowMs - lastUiTick >= 120 || downloaded >= totalBytes) {
+            if (nowMs - lastUiTick >= 200 || downloaded >= totalBytes) {
               lastUiTick = nowMs;
               _tasks[meta.modelId] = LokaraModelDownloadTask(
                 modelId: meta.modelId,
@@ -538,14 +621,14 @@ class LokaraModelManager extends ChangeNotifier {
               notifyListeners();
             }
           }
-          await sink.flush();
-          await sink.close();
+          await raf.flush();
+          await raf.close();
         } catch (e) {
-          await sink.close();
+          await raf.close();
           rethrow;
         }
 
-        // Verify SHA-256 via Rust FFI before committing
+        // Off-thread SHA-256 verification (prevents UI thread freeze / ANR on multi-GB files)
         _tasks[meta.modelId] = LokaraModelDownloadTask(
           modelId: meta.modelId,
           state: LokaraDownloadState.verifying,
@@ -555,9 +638,12 @@ class LokaraModelManager extends ChangeNotifier {
         );
         notifyListeners();
 
-        final verifyRaw = LokaraNativeBridge.instance.tryVerifyModelSha256(
-          partFile.path,
-          expectedSha256,
+        final filePathForHash = partFile.path;
+        final verifyRaw = await Isolate.run(
+          () => LokaraNativeBridge.instance.tryVerifyModelSha256(
+            filePathForHash,
+            expectedSha256,
+          ),
         );
         if (verifyRaw != null) {
           final parsed = jsonDecode(verifyRaw) as Map<String, dynamic>;
@@ -602,6 +688,16 @@ class LokaraModelManager extends ChangeNotifier {
         );
         _statusMessage =
             '${meta.displayName} interrupted — tap Resume to continue.';
+        unawaited(
+          LokaraIncidentLog.record(
+            subsystemName: 'Model Downloader (${meta.modelId})',
+            whatHappened: 'Download interrupted for ${meta.displayName}: $e',
+            whyItHappened: e.runtimeType.toString(),
+            whatWasAffected: 'AI Model Hub download queue',
+            whatWasDone: 'Partial file preserved for safe resume.',
+            currentStatus: 'INTERRUPTED',
+          ),
+        );
       }
     }
     notifyListeners();
@@ -639,6 +735,9 @@ class LokaraModelManager extends ChangeNotifier {
   void pauseDownload(String modelId) {
     _pausedOrCancelled.add(modelId);
     _activeRequests.remove(modelId)?.abort();
+    if (Platform.isAndroid) {
+      unawaited(LokaraPlatformChannels.pauseBackgroundModelDownload(modelId));
+    }
     final cur = _tasks[modelId];
     if (cur != null) {
       _tasks[modelId] = cur.copyWith(
@@ -652,10 +751,19 @@ class LokaraModelManager extends ChangeNotifier {
   void cancelDownload(String modelId) {
     _pausedOrCancelled.add(modelId);
     _activeRequests.remove(modelId)?.abort();
+    if (Platform.isAndroid) {
+      unawaited(LokaraPlatformChannels.cancelBackgroundModelDownload(modelId));
+    }
     _tasks.remove(modelId);
+    final meta = findById(modelId);
     try {
-      final part = File('${_resolvedModelsDir().path}/$modelId.part');
-      if (part.existsSync()) part.deleteSync();
+      final dir = _resolvedModelsDir();
+      if (meta != null) {
+        final typedPart = File('${dir.path}/$modelId.${meta.fileFormat}.part');
+        if (typedPart.existsSync()) typedPart.deleteSync();
+      }
+      final legacyPart = File('${dir.path}/$modelId.part');
+      if (legacyPart.existsSync()) legacyPart.deleteSync();
     } catch (_) {}
     notifyListeners();
   }
@@ -687,8 +795,10 @@ class LokaraModelManager extends ChangeNotifier {
         final dir = _resolvedModelsDir();
         final f = File('${dir.path}/$modelId.${meta.fileFormat}');
         if (f.existsSync()) f.deleteSync();
-        final p = File('${dir.path}/$modelId.part');
-        if (p.existsSync()) p.deleteSync();
+        final typedPart = File('${dir.path}/$modelId.${meta.fileFormat}.part');
+        if (typedPart.existsSync()) typedPart.deleteSync();
+        final legacyPart = File('${dir.path}/$modelId.part');
+        if (legacyPart.existsSync()) legacyPart.deleteSync();
       } catch (_) {}
     }
     _installedIds.remove(modelId);
@@ -761,16 +871,89 @@ class LokaraModelManager extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Deletes an installed model strictly guarding against deleting an active resident model.
-  String? deleteInstalled(String modelId) {
-    if (_loadedIds.contains(modelId)) {
-      return 'Unload this model before deleting it (in use).';
+  /// Exports installed models in [category] to public `Download/LOKARA/Models/<category>/`.
+  Future<({int exported, String message})> exportCategoryToPhoneMemory(
+    String category,
+  ) async {
+    final installedInCat = _catalog
+        .where(
+          (m) =>
+              m.taskCategory == category && _installedIds.contains(m.modelId),
+        )
+        .toList();
+    if (installedInCat.isEmpty) {
+      return (
+        exported: 0,
+        message: 'No installed $category models to export yet.',
+      );
     }
-    _installedIds.remove(modelId);
-    _tasks.remove(modelId);
-    LokaraNativeBridge.instance.tryDeleteInstalledModel(modelId, false);
+    var exported = 0;
+    String? lastPath;
+    for (final m in installedInCat) {
+      final res = await LokaraPlatformChannels.exportModelToPhoneMemory(
+        modelId: m.modelId,
+        category: m.taskCategory,
+        fileFormat: m.fileFormat,
+        sha256: m.expectedSha256 ?? '',
+      );
+      if (res != null && res.ok) {
+        exported++;
+        lastPath = res.path;
+      }
+    }
+    final msg = exported > 0
+        ? 'Exported $exported $category model(s) to $lastPath'
+        : 'Model export to phone memory is only available on Android (or local file missing).';
+    _statusMessage = msg;
     notifyListeners();
-    return null;
+    return (exported: exported, message: msg);
+  }
+
+  /// Imports a model file from shared phone memory via Android SAF picker into [category].
+  Future<({bool ok, String message})> importModelForCategory(
+    String category, {
+    String modelId = '',
+  }) async {
+    final imported = await LokaraPlatformChannels.importModelFromPhoneMemory(
+      category: category,
+      modelId: modelId,
+    );
+    if (imported == null) {
+      return (
+        ok: false,
+        message: Platform.isAndroid
+            ? 'Model import cancelled.'
+            : 'Model file picker is only available on Android.',
+      );
+    }
+    final resolvedId = (imported['modelId'] as String?) ?? modelId;
+    final path = (imported['path'] as String?) ?? '';
+    final sizeBytes = ((imported['sizeBytes'] as num?) ?? 0).toInt();
+    final sha = (imported['sha256'] as String?) ?? '';
+    final fileName = (imported['fileName'] as String?) ?? resolvedId;
+
+    final matched =
+        findById(resolvedId) ??
+        _catalog.firstWhere(
+          (m) => m.taskCategory == category,
+          orElse: () => _catalog.first,
+        );
+    _installedIds.add(matched.modelId);
+    _tasks[matched.modelId] = LokaraModelDownloadTask(
+      modelId: matched.modelId,
+      state: LokaraDownloadState.installed,
+      bytesDownloaded: sizeBytes,
+      totalBytes: sizeBytes,
+      message: 'Imported from phone memory',
+    );
+    _persistInstalledRecord(matched, path, sizeBytes, sha);
+    _statusMessage = 'Imported $fileName into $category.';
+    notifyListeners();
+    return (
+      ok: true,
+      message:
+          'Imported $fileName (${(sizeBytes / (1024 * 1024)).toStringAsFixed(1)} MB).',
+    );
   }
 
   /// Exact 21 models from `ModelHub.dc.html` (synchronized 1:1 with Rust `official_model_catalog_v1`).

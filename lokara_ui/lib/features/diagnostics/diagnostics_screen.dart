@@ -604,13 +604,38 @@ class _DiagnosticsControlCenterScreenState
                                   ),
                                   onPressed: ctrl.exportDiagnosticsToDocuments,
                                   icon: Icon(
-                                    Icons.ios_share_rounded,
+                                    Icons.download_rounded,
                                     size: 16,
                                     color: c.info,
                                   ),
                                   label: const FittedBox(
                                     fit: BoxFit.scaleDown,
                                     child: Text('Export Report'),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Tooltip(
+                                message: 'Share Report',
+                                child: OutlinedButton(
+                                  style: OutlinedButton.styleFrom(
+                                    minimumSize: const Size(48, 48),
+                                    padding: EdgeInsets.zero,
+                                    foregroundColor: c.heading,
+                                    side: BorderSide(
+                                      color: c.cardBorder.withValues(
+                                        alpha: 0.55,
+                                      ),
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(15),
+                                    ),
+                                  ),
+                                  onPressed: ctrl.shareDiagnosticsReport,
+                                  child: Icon(
+                                    Icons.share_rounded,
+                                    size: 18,
+                                    color: gold,
                                   ),
                                 ),
                               ),

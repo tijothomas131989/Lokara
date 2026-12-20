@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../core/bridge/lokara_model_hub.dart';
+import '../../core/bridge/lokara_platform_channels.dart';
 import '../../core/bridge/lokara_studio_controller.dart';
 import '../../core/design_system/layout/window_size_class.dart';
 import '../../core/design_system/theme/lokara_color_tokens.dart';
@@ -26,6 +27,23 @@ class StorageDownloadsScreen extends StatefulWidget {
 
 class _StorageDownloadsScreenState extends State<StorageDownloadsScreen> {
   bool _autoResume = true;
+  bool _notifGranted = false;
+  int _sdkInt = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshNotifStatus();
+  }
+
+  Future<void> _refreshNotifStatus() async {
+    final s = await LokaraPlatformChannels.getNotificationStatus();
+    if (!mounted) return;
+    setState(() {
+      _notifGranted = s.granted;
+      _sdkInt = s.sdkInt;
+    });
+  }
 
   LokaraModelManager get _mgr => widget.controller.modelManager;
 
@@ -208,6 +226,61 @@ class _StorageDownloadsScreenState extends State<StorageDownloadsScreen> {
                                     '${_fmtBytes(s.previewsBytes)} · disposable previews',
                                 actionLabel: 'Delete',
                                 onTap: _deletePreviews,
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+
+                        // BACKGROUND WORK & NOTIFICATIONS
+                        const LokaraSectionTitleBar(
+                          title: 'Background & Notifications',
+                        ),
+                        const SizedBox(height: 8),
+                        LokaraBevelCard(
+                          borderRadius: 20,
+                          padding: EdgeInsets.zero,
+                          child: Column(
+                            children: [
+                              _CleanRow(
+                                icon: _notifGranted
+                                    ? Icons.notifications_active_rounded
+                                    : Icons.notifications_off_outlined,
+                                tint: _notifGranted ? c.success : c.warning,
+                                title: 'Notifications',
+                                subtitle: _notifGranted
+                                    ? 'Live progress & completion alerts active'
+                                    : (_sdkInt >= 33
+                                          ? 'Required on Android 13+ for progress alerts'
+                                          : 'Local offline alerts (tap to check)'),
+                                actionLabel: _notifGranted
+                                    ? 'Settings'
+                                    : 'Allow',
+                                onTap: () async {
+                                  if (_notifGranted) {
+                                    await LokaraPlatformChannels.openNotificationSettings();
+                                  } else {
+                                    await LokaraPlatformChannels.requestNotificationPermission();
+                                    await _refreshNotifStatus();
+                                  }
+                                },
+                              ),
+                              _rowDivider(c),
+                              _CleanRow(
+                                icon: Icons.battery_saver_rounded,
+                                tint: c.info,
+                                title: 'Background Running',
+                                subtitle: 'Downloads, worlds & renders run via Foreground Service',
+                                actionLabel: 'Allow',
+                                onTap: () async {
+                                  final ok =
+                                      await LokaraPlatformChannels.openBatteryOptimizationSettings();
+                                  if (!ok) {
+                                    _msg(
+                                      'Battery settings are available on Android devices.',
+                                    );
+                                  }
+                                },
                               ),
                             ],
                           ),

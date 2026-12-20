@@ -2,6 +2,15 @@
     <!-- Offline-first: internet only used optionally in Model Hub for user-initiated model downloads -->
     <uses-permission android:name="android.permission.INTERNET" />
 
+    <!-- Local progress & completion notifications (Android 13+ runtime permission) -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Foreground Service for background model downloads, world generation, animation & video rendering -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROCESSING" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+
     <!-- Android TV & Google TV + Tablet + Foldable + Phone compatibility -->
     <uses-feature
         android:name="android.hardware.touchscreen"
@@ -41,6 +50,11 @@
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <service
+            android:name=".LokaraBackgroundService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync|mediaProcessing" />
 
         <meta-data
             android:name="flutterEmbedding"

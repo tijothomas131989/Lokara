@@ -1,14 +1,29 @@
 import 'dart:io';
 
-/// Writes a sanitized human-readable diagnostics report to `Documents/LOKARA/Export/`
-/// (or platform fallback directory when external shared storage is unavailable).
+import 'lokara_platform_channels.dart';
+
+/// Writes sanitized Diagnostics report to a **user-visible** location:
+/// - On Android: `MediaStore.Downloads` (`Download/LOKARA/Reports/<fileName>`,
+///   works on Android 10–15+ Scoped Storage with zero storage permission!).
+/// - On Desktop/Tests: `./Documents/LOKARA/Export/` or system temp fallback.
 Future<String> exportSanitizedDiagnosticsFile({
   required String fileName,
   required String content,
 }) async {
+  if (Platform.isAndroid) {
+    final savedPath = await LokaraPlatformChannels.exportTextReport(
+      fileName: fileName,
+      content: content,
+    );
+    if (savedPath != null && savedPath.isNotEmpty) {
+      return savedPath;
+    }
+    throw const FileSystemException(
+      'Android MediaStore Downloads export returned empty path.',
+    );
+  }
+
   final candidates = <Directory>[
-    if (Platform.isAndroid)
-      Directory('/storage/emulated/0/Documents/LOKARA/Export'),
     Directory('${Directory.current.path}/Documents/LOKARA/Export'),
   ];
 
@@ -19,7 +34,7 @@ Future<String> exportSanitizedDiagnosticsFile({
       await target.writeAsString(content, flush: true);
       return target.path;
     } catch (_) {
-      // Try next scoped path
+      // Try next host path
     }
   }
 

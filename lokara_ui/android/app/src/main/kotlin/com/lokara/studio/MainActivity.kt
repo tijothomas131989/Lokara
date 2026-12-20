@@ -2,34 +2,53 @@ package com.lokara.studio
 
 import android.app.ActivityManager
 import android.content.ComponentCallbacks2
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Bundle
 import android.os.Debug
+import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.StatFs
+import android.provider.MediaStore
+import android.provider.Settings
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
 /**
  * MainActivity with zero synchronous startup I/O or diagnostics in onCreate()
- * (Constitution Part VI.1). Native surface, MediaCodec, runtime telemetry, and
- * pause/resume + low-memory callbacks register cleanly on the Flutter engine.
+ * (Constitution Part VI.1). Registers native 3D viewport, MediaCodec exporter,
+ * crash/incident recorder, notification channels, background Foreground Service,
+ * scoped-storage report exporter, and shared phone-memory model import/export.
  */
 class MainActivity : FlutterActivity() {
     private var viewportPlugin: LokaraFilamentViewportPlugin? = null
     private var videoExporter: LokaraMediaCodecExporter? = null
+    private var modelStorageBridge: LokaraModelStorageBridge? = null
     private var runtimeEnvChannel: MethodChannel? = null
+    private var notificationChannel: MethodChannel? = null
+    private var backgroundChannel: MethodChannel? = null
+    private var modelStorageChannel: MethodChannel? = null
     private val mainHandler = Handler(Looper.getMainLooper())
     private var lastCpuTotal: Long = 0L
     private var lastCpuIdle: Long = 0L
+    private var pendingNotifPermResult: MethodChannel.Result? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        LokaraIncidentRecorder.installUncaughtHandler(this)
+        super.onCreate(savedInstanceState)
+        LokaraNotificationManager.ensureChannels(this)
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -39,10 +58,11 @@ class MainActivity : FlutterActivity() {
         videoExporter = LokaraMediaCodecExporter().also {
             it.register(flutterEngine)
         }
-        val channel = MethodChannel(
-            flutterEngine.dartExecutor.binaryMessenger,
-            "com.lokara.studio/runtime_env"
-        )
+        modelStorageBridge = LokaraModelStorageBridge(this)
+
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
+
+        val channel = MethodChannel(messenger, "com.lokara.studio/runtime_env")
         channel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "getRuntimeEnv" -> {
@@ -65,6 +85,63 @@ class MainActivity : FlutterActivity() {
                 }
                 "getDeviceTelemetry" -> {
                     result.success(collectDeviceTelemetry())
+                }
+                "exportTextReport" -> {
+                    val fileName = call.argument<String>("fileName") ?: "Lokara_Diagnostics.txt"
+                    val content = call.argument<String>("content") ?: ""
+                    try {
+                        val saved = saveTextReportToDownloads(fileName, content)
+                        result.success(mapOf("ok" to true, "path" to saved))
+                    } catch (t: Throwable) {
+                        result.error("EXPORT_REPORT_FAILED", t.message ?: "Failed to save report", null)
+                    }
+                }
+                "shareTextReport" -> {
+                    val title = call.argument<String>("title") ?: "LOKARA Diagnostics Report"
+                    val content = call.argument<String>("content") ?: ""
+                    val ok = try {
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, title)
+                            putExtra(Intent.EXTRA_TEXT, content)
+                        }
+                        startActivity(Intent.createChooser(shareIntent, "Share LOKARA Report"))
+                        true
+                    } catch (_: Throwable) {
+                        false
+                    }
+                    result.success(ok)
+                }
+                "recordIncident" -> {
+                    LokaraIncidentRecorder.record(
+                        context = this,
+                        incidentId = call.argument<String>("incidentId") ?: "INC-${System.currentTimeMillis()}",
+                        subsystemName = call.argument<String>("subsystemName") ?: "Runtime",
+                        timestampUtc = call.argument<String>("timestampUtc") ?: "",
+                        whatHappened = call.argument<String>("whatHappened") ?: "",
+                        whyItHappened = call.argument<String>("whyItHappened") ?: "",
+                        whatWasAffected = call.argument<String>("whatWasAffected") ?: "LOKARA runtime",
+                        whatWasDone = call.argument<String>("whatWasDone") ?: "Logged automatically.",
+                        currentStatus = call.argument<String>("currentStatus") ?: "RECORDED"
+                    )
+                    result.success(true)
+                }
+                "listIncidents" -> result.success(LokaraIncidentRecorder.list(this))
+                "clearIncidents" -> {
+                    LokaraIncidentRecorder.clear(this)
+                    result.success(true)
+                }
+                "openBatteryOptimizationSettings" -> {
+                    val ok = try {
+                        val i = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                        startActivity(i)
+                        true
+                    } catch (_: Throwable) {
+                        false
+                    }
+                    result.success(ok)
                 }
                 "openFeedbackEmail" -> {
                     val subject = call.argument<String>("subject") ?: "LOKARA Feedback"
@@ -90,6 +167,205 @@ class MainActivity : FlutterActivity() {
             }
         }
         runtimeEnvChannel = channel
+
+        val notifCh = MethodChannel(messenger, "com.lokara.studio/notifications")
+        notifCh.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "getStatus" -> result.success(
+                    mapOf(
+                        "granted" to LokaraNotificationManager.isPermissionGranted(this),
+                        "sdkInt" to Build.VERSION.SDK_INT
+                    )
+                )
+                "requestPermission" -> {
+                    if (LokaraNotificationManager.isPermissionGranted(this)) {
+                        result.success(true)
+                    } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        pendingNotifPermResult = result
+                        LokaraNotificationManager.requestPermission(this)
+                    } else {
+                        result.success(LokaraNotificationManager.isPermissionGranted(this))
+                    }
+                }
+                "openSettings" -> {
+                    LokaraNotificationManager.openSystemSettings(this)
+                    result.success(true)
+                }
+                "postAlert" -> {
+                    val title = call.argument<String>("title") ?: "LOKARA"
+                    val text = call.argument<String>("text") ?: ""
+                    val id = call.argument<Int>("id") ?: (System.currentTimeMillis().toInt())
+                    LokaraNotificationManager.postAlert(this, id, title, text)
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
+        notificationChannel = notifCh
+
+        val bgCh = MethodChannel(messenger, "com.lokara.studio/background_jobs")
+        bgCh.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "startModelDownload" -> {
+                    val intent = Intent(this, LokaraBackgroundService::class.java).apply {
+                        action = LokaraBackgroundService.ACTION_START_MODEL_DOWNLOAD
+                        putExtra(LokaraBackgroundService.EXTRA_MODEL_ID, call.argument<String>("modelId") ?: "")
+                        putExtra(LokaraBackgroundService.EXTRA_DISPLAY_NAME, call.argument<String>("displayName") ?: "")
+                        putExtra(LokaraBackgroundService.EXTRA_FILE_FORMAT, call.argument<String>("fileFormat") ?: "gguf")
+                        putExtra(LokaraBackgroundService.EXTRA_URL, call.argument<String>("url") ?: "")
+                        putExtra(LokaraBackgroundService.EXTRA_SHA256, call.argument<String>("sha256") ?: "")
+                        putExtra(LokaraBackgroundService.EXTRA_SIZE_BYTES, (call.argument<Number>("sizeBytes")?.toLong()) ?: 0L)
+                    }
+                    LokaraBackgroundService.startForegroundSafe(this, intent)
+                    result.success(true)
+                }
+                "pauseModelDownload" -> {
+                    val intent = Intent(this, LokaraBackgroundService::class.java).apply {
+                        action = LokaraBackgroundService.ACTION_PAUSE_MODEL_DOWNLOAD
+                        putExtra(LokaraBackgroundService.EXTRA_MODEL_ID, call.argument<String>("modelId") ?: "")
+                    }
+                    startService(intent)
+                    result.success(true)
+                }
+                "cancelModelDownload" -> {
+                    val intent = Intent(this, LokaraBackgroundService::class.java).apply {
+                        action = LokaraBackgroundService.ACTION_CANCEL_MODEL_DOWNLOAD
+                        putExtra(LokaraBackgroundService.EXTRA_MODEL_ID, call.argument<String>("modelId") ?: "")
+                    }
+                    startService(intent)
+                    result.success(true)
+                }
+                "updateJob" -> {
+                    val intent = Intent(this, LokaraBackgroundService::class.java).apply {
+                        action = LokaraBackgroundService.ACTION_UPDATE_JOB
+                        putExtra(LokaraBackgroundService.EXTRA_JOB_ID, call.argument<String>("jobId") ?: "job")
+                        putExtra(LokaraBackgroundService.EXTRA_JOB_TITLE, call.argument<String>("title") ?: "LOKARA Background Task")
+                        putExtra(LokaraBackgroundService.EXTRA_JOB_TEXT, call.argument<String>("text") ?: "Working...")
+                        putExtra(LokaraBackgroundService.EXTRA_JOB_PROGRESS, call.argument<Int>("progress") ?: -1)
+                    }
+                    LokaraBackgroundService.startForegroundSafe(this, intent)
+                    result.success(true)
+                }
+                "finishJob" -> {
+                    val intent = Intent(this, LokaraBackgroundService::class.java).apply {
+                        action = LokaraBackgroundService.ACTION_FINISH_JOB
+                        putExtra(LokaraBackgroundService.EXTRA_JOB_ID, call.argument<String>("jobId") ?: "job")
+                        putExtra(LokaraBackgroundService.EXTRA_JOB_TITLE, call.argument<String>("title") ?: "LOKARA Task")
+                        putExtra(LokaraBackgroundService.EXTRA_JOB_TEXT, call.argument<String>("text") ?: "Completed")
+                        putExtra(LokaraBackgroundService.EXTRA_JOB_SUCCESS, call.argument<Boolean>("ok") ?: true)
+                    }
+                    startService(intent)
+                    result.success(true)
+                }
+                "listActiveJobs" -> result.success(LokaraBackgroundService.snapshotActiveJobs())
+                else -> result.notImplemented()
+            }
+        }
+        backgroundChannel = bgCh
+
+        EventChannel(messenger, "com.lokara.studio/background_job_events").setStreamHandler(
+            object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    LokaraBackgroundService.eventSink = events
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    LokaraBackgroundService.eventSink = null
+                }
+            }
+        )
+
+        val msCh = MethodChannel(messenger, "com.lokara.studio/model_storage")
+        msCh.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "exportModel" -> {
+                    val bridge = modelStorageBridge
+                    if (bridge == null) {
+                        result.error("UNAVAILABLE", "Model storage bridge unavailable.", null)
+                        return@setMethodCallHandler
+                    }
+                    bridge.exportModelToPhoneMemory(
+                        modelId = call.argument<String>("modelId") ?: "",
+                        category = call.argument<String>("category") ?: "world",
+                        fileFormat = call.argument<String>("fileFormat") ?: "gguf",
+                        sha256 = call.argument<String>("sha256") ?: "",
+                        result = result
+                    )
+                }
+                "importModel" -> {
+                    val bridge = modelStorageBridge
+                    if (bridge == null) {
+                        result.error("UNAVAILABLE", "Model storage bridge unavailable.", null)
+                        return@setMethodCallHandler
+                    }
+                    bridge.startImportPicker(
+                        category = call.argument<String>("category") ?: "world",
+                        modelId = call.argument<String>("modelId") ?: "",
+                        result = result
+                    )
+                }
+                else -> result.notImplemented()
+            }
+        }
+        modelStorageChannel = msCh
+    }
+
+    private fun saveTextReportToDownloads(fileName: String, content: String): String {
+        val safeName = fileName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val relPath = "Download/LOKARA/Reports"
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Downloads.DISPLAY_NAME, safeName)
+                put(MediaStore.Downloads.MIME_TYPE, "text/plain")
+                put(MediaStore.Downloads.RELATIVE_PATH, relPath)
+                put(MediaStore.Downloads.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: throw IllegalStateException("Cannot create Downloads entry.")
+            try {
+                contentResolver.openOutputStream(uri)?.use { out ->
+                    out.write(content.toByteArray(Charsets.UTF_8))
+                } ?: throw IllegalStateException("Cannot open Downloads output stream.")
+                val done = ContentValues().apply {
+                    put(MediaStore.Downloads.IS_PENDING, 0)
+                }
+                contentResolver.update(uri, done, null, null)
+            } catch (t: Throwable) {
+                contentResolver.delete(uri, null, null)
+                throw t
+            }
+            return "$relPath/$safeName"
+        }
+        @Suppress("DEPRECATION")
+        val dir = File(
+            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS),
+            "LOKARA/Reports"
+        ).apply { mkdirs() }
+        val file = File(dir, safeName)
+        file.writeText(content, Charsets.UTF_8)
+        return file.absolutePath
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (modelStorageBridge?.handleActivityResult(requestCode, resultCode, data) == true) {
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        if (requestCode == LokaraNotificationManager.REQ_POST_NOTIFICATIONS) {
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            pendingNotifPermResult?.success(granted)
+            pendingNotifPermResult = null
+            return
+        }
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 
     override fun onResume() {
@@ -226,6 +502,7 @@ class MainActivity : FlutterActivity() {
     override fun onDestroy() {
         viewportPlugin?.onHostDestroy()
         videoExporter?.shutdown()
+        modelStorageBridge?.shutdown()
         super.onDestroy()
     }
 }

@@ -331,7 +331,7 @@ fn c_abi_ffi_entrypoints_initialize_ping_plan_and_diagnose() {
         let ping_ptr = lokara_ping();
         let ping_json = CStr::from_ptr(ping_ptr).to_string_lossy().into_owned();
         lokara_free_string(ping_ptr);
-        assert!(ping_json.contains("Filament backend ready"));
+        assert!(ping_json.contains("EGL14/GLES30"));
 
         let create_ptr = lokara_create_project(
             c_pid.as_ptr(),

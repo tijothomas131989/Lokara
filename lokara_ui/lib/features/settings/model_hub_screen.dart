@@ -757,6 +757,110 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                                         ],
                                       ),
                                       const SizedBox(height: 8),
+                                      Row(
+                                        children: [
+                                          Expanded(
+                                            child: OutlinedButton.icon(
+                                              style: OutlinedButton.styleFrom(
+                                                minimumSize: const Size(0, 32),
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 8,
+                                                    ),
+                                                foregroundColor: c.heading,
+                                                side: BorderSide(
+                                                  color: c.cardBorder
+                                                      .withValues(alpha: 0.50),
+                                                ),
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(10),
+                                                ),
+                                              ),
+                                              onPressed: () async {
+                                                final messenger =
+                                                    ScaffoldMessenger.maybeOf(
+                                                      context,
+                                                    );
+                                                final res = await _mgr
+                                                    .importModelForCategory(
+                                                      key,
+                                                    );
+                                                messenger?.showSnackBar(
+                                                  SnackBar(
+                                                    content: Text(res.message),
+                                                  ),
+                                                );
+                                              },
+                                              icon: Icon(
+                                                Icons.file_upload_outlined,
+                                                size: 14,
+                                                color: c.info,
+                                              ),
+                                              label: const FittedBox(
+                                                fit: BoxFit.scaleDown,
+                                                child: Text(
+                                                  'Import',
+                                                  style: TextStyle(
+                                                    fontSize: 11,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 8),
+                                          Expanded(
+                                            child: OutlinedButton.icon(
+                                              style: OutlinedButton.styleFrom(
+                                                minimumSize: const Size(0, 32),
+                                                padding:
+                                                    const EdgeInsets.symmetric(
+                                                      horizontal: 8,
+                                                    ),
+                                                foregroundColor: c.heading,
+                                                side: BorderSide(
+                                                  color: c.cardBorder
+                                                      .withValues(alpha: 0.50),
+                                                ),
+                                                shape: RoundedRectangleBorder(
+                                                  borderRadius:
+                                                      BorderRadius.circular(10),
+                                                ),
+                                              ),
+                                              onPressed: () async {
+                                                final messenger =
+                                                    ScaffoldMessenger.maybeOf(
+                                                      context,
+                                                    );
+                                                final res = await _mgr
+                                                    .exportCategoryToPhoneMemory(
+                                                      key,
+                                                    );
+                                                messenger?.showSnackBar(
+                                                  SnackBar(
+                                                    content: Text(res.message),
+                                                  ),
+                                                );
+                                              },
+                                              icon: Icon(
+                                                Icons.save_alt_rounded,
+                                                size: 14,
+                                                color: c.success,
+                                              ),
+                                              label: const FittedBox(
+                                                fit: BoxFit.scaleDown,
+                                                child: Text(
+                                                  'Export',
+                                                  style: TextStyle(
+                                                    fontSize: 11,
+                                                  ),
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                      const SizedBox(height: 8),
                                       for (final m in rows) ...[
                                         Divider(
                                           height: 1,

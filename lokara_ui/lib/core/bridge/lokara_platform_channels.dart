@@ -103,6 +103,18 @@ class LokaraPlatformChannels {
   static const MethodChannel _videoExportChannel = MethodChannel(
     'com.lokara.studio/video_export',
   );
+  static const MethodChannel _notificationsChannel = MethodChannel(
+    'com.lokara.studio/notifications',
+  );
+  static const MethodChannel _backgroundJobsChannel = MethodChannel(
+    'com.lokara.studio/background_jobs',
+  );
+  static const EventChannel _backgroundJobEvents = EventChannel(
+    'com.lokara.studio/background_job_events',
+  );
+  static const MethodChannel _modelStorageChannel = MethodChannel(
+    'com.lokara.studio/model_storage',
+  );
   static const MethodChannel _runtimeEnvChannel = MethodChannel(
     'com.lokara.studio/runtime_env',
   );
@@ -494,6 +506,287 @@ class LokaraPlatformChannels {
           false;
     } on MissingPluginException {
       return false;
+    }
+  }
+
+  /// Saves a sanitized text report directly to public `Download/LOKARA/Reports/`.
+  static Future<String?> exportTextReport({
+    required String fileName,
+    required String content,
+  }) async {
+    try {
+      final res = await _runtimeChannel.invokeMapMethod<String, dynamic>(
+        'exportTextReport',
+        {'fileName': fileName, 'content': content},
+      );
+      return res?['path'] as String?;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  /// Opens the native Android Share Sheet for a diagnostics report.
+  static Future<bool> shareTextReport({
+    required String title,
+    required String content,
+  }) async {
+    try {
+      return await _runtimeChannel.invokeMethod<bool>('shareTextReport', {
+            'title': title,
+            'content': content,
+          }) ??
+          false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  static Future<void> recordIncident({
+    required String incidentId,
+    required String subsystemName,
+    required String timestampUtc,
+    required String whatHappened,
+    required String whyItHappened,
+    required String whatWasAffected,
+    required String whatWasDone,
+    required String currentStatus,
+  }) async {
+    try {
+      await _runtimeChannel.invokeMethod<bool>('recordIncident', {
+        'incidentId': incidentId,
+        'subsystemName': subsystemName,
+        'timestampUtc': timestampUtc,
+        'whatHappened': whatHappened,
+        'whyItHappened': whyItHappened,
+        'whatWasAffected': whatWasAffected,
+        'whatWasDone': whatWasDone,
+        'currentStatus': currentStatus,
+      });
+    } on MissingPluginException {
+      // Desktop/test host
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> listIncidents() async {
+    try {
+      final raw = await _runtimeChannel.invokeListMethod<dynamic>(
+        'listIncidents',
+      );
+      if (raw == null) return const [];
+      return raw
+          .whereType<Map<dynamic, dynamic>>()
+          .map((m) => m.map((k, v) => MapEntry(k.toString(), v)))
+          .toList();
+    } on MissingPluginException {
+      return const [];
+    }
+  }
+
+  static Future<bool> clearIncidents() async {
+    try {
+      return await _runtimeChannel.invokeMethod<bool>('clearIncidents') ??
+          false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  static Future<bool> openBatteryOptimizationSettings() async {
+    try {
+      return await _runtimeChannel.invokeMethod<bool>(
+            'openBatteryOptimizationSettings',
+          ) ??
+          false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  static Future<({bool granted, int sdkInt})> getNotificationStatus() async {
+    try {
+      final raw = await _notificationsChannel.invokeMapMethod<String, dynamic>(
+        'getStatus',
+      );
+      return (
+        granted: (raw?['granted'] as bool?) ?? false,
+        sdkInt: ((raw?['sdkInt'] as num?) ?? 0).toInt(),
+      );
+    } on MissingPluginException {
+      return (granted: false, sdkInt: 0);
+    }
+  }
+
+  static Future<bool> requestNotificationPermission() async {
+    try {
+      return await _notificationsChannel.invokeMethod<bool>(
+            'requestPermission',
+          ) ??
+          false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  static Future<void> openNotificationSettings() async {
+    try {
+      await _notificationsChannel.invokeMethod<bool>('openSettings');
+    } on MissingPluginException {
+      // Non-Android host
+    }
+  }
+
+  static Future<void> postLocalAlert({
+    required String title,
+    required String text,
+    int? id,
+  }) async {
+    try {
+      await _notificationsChannel.invokeMethod<bool>('postAlert', {
+        'title': title,
+        'text': text,
+        if (id != null) 'id': id,
+      });
+    } on MissingPluginException {
+      // Non-Android host
+    }
+  }
+
+  static Future<bool> startBackgroundModelDownload({
+    required String modelId,
+    required String displayName,
+    required String fileFormat,
+    required String url,
+    required String sha256,
+    required int sizeBytes,
+  }) async {
+    try {
+      return await _backgroundJobsChannel.invokeMethod<bool>(
+            'startModelDownload',
+            {
+              'modelId': modelId,
+              'displayName': displayName,
+              'fileFormat': fileFormat,
+              'url': url,
+              'sha256': sha256,
+              'sizeBytes': sizeBytes,
+            },
+          ) ??
+          false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  static Future<bool> pauseBackgroundModelDownload(String modelId) async {
+    try {
+      return await _backgroundJobsChannel.invokeMethod<bool>(
+            'pauseModelDownload',
+            {'modelId': modelId},
+          ) ??
+          false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  static Future<bool> cancelBackgroundModelDownload(String modelId) async {
+    try {
+      return await _backgroundJobsChannel.invokeMethod<bool>(
+            'cancelModelDownload',
+            {'modelId': modelId},
+          ) ??
+          false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  static Future<void> updateBackgroundJob({
+    required String jobId,
+    required String title,
+    required String text,
+    int progress = -1,
+  }) async {
+    try {
+      await _backgroundJobsChannel.invokeMethod<bool>('updateJob', {
+        'jobId': jobId,
+        'title': title,
+        'text': text,
+        'progress': progress,
+      });
+    } on MissingPluginException {
+      // Non-Android host
+    }
+  }
+
+  static Future<void> finishBackgroundJob({
+    required String jobId,
+    required String title,
+    required String text,
+    bool ok = true,
+  }) async {
+    try {
+      await _backgroundJobsChannel.invokeMethod<bool>('finishJob', {
+        'jobId': jobId,
+        'title': title,
+        'text': text,
+        'ok': ok,
+      });
+    } on MissingPluginException {
+      // Non-Android host
+    }
+  }
+
+  static Stream<Map<String, dynamic>> backgroundJobEvents() {
+    try {
+      return _backgroundJobEvents
+          .receiveBroadcastStream()
+          .where((e) => e is Map)
+          .map((e) => (e as Map).map((k, v) => MapEntry(k.toString(), v)));
+    } on MissingPluginException {
+      return const Stream.empty();
+    }
+  }
+
+  static Future<({bool ok, String path, int sizeBytes})?>
+  exportModelToPhoneMemory({
+    required String modelId,
+    required String category,
+    required String fileFormat,
+    required String sha256,
+  }) async {
+    try {
+      final raw = await _modelStorageChannel.invokeMapMethod<String, dynamic>(
+        'exportModel',
+        {
+          'modelId': modelId,
+          'category': category,
+          'fileFormat': fileFormat,
+          'sha256': sha256,
+        },
+      );
+      if (raw == null) return null;
+      return (
+        ok: (raw['ok'] as bool?) ?? false,
+        path: (raw['path'] as String?) ?? '',
+        sizeBytes: ((raw['sizeBytes'] as num?) ?? 0).toInt(),
+      );
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  static Future<Map<String, dynamic>?> importModelFromPhoneMemory({
+    required String category,
+    String modelId = '',
+  }) async {
+    try {
+      return await _modelStorageChannel.invokeMapMethod<String, dynamic>(
+        'importModel',
+        {'category': category, 'modelId': modelId},
+      );
+    } on MissingPluginException {
+      return null;
     }
   }
 }

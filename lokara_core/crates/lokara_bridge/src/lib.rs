@@ -269,7 +269,7 @@ impl LokaraRuntimeFacade {
 
     pub fn ping(&self) -> BridgeResponse<String> {
         BridgeResponse::success(format!(
-            "lokara_core v{} online (Filament backend ready)",
+            "lokara_core v{} online (active backend: Android EGL14/GLES30; Filament PBR deferred)",
             env!("CARGO_PKG_VERSION")
         ))
     }
