@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import '../core/bridge/lokara_platform_channels.dart';
@@ -14,6 +15,7 @@ import '../features/home/home_screen.dart';
 import '../features/library/library_screen.dart';
 import '../features/projects/project_detail_screen.dart';
 import '../features/projects/projects_screen.dart';
+import '../features/settings/about_lokara_screen.dart';
 import '../features/settings/ai_runtime_screen.dart';
 import '../features/settings/model_hub_screen.dart';
 import '../features/settings/notification_center_screen.dart';
@@ -48,6 +50,9 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
   bool _viewingAgentsLogic = false;
   String? _studioSubpage;
   String? _settingsSubpage;
+  final List<int> _tabHistory = <int>[];
+  DateTime? _lastBackPressAt;
+  bool _viewportFullscreen = false;
 
   @override
   void initState() {
@@ -125,20 +130,85 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
     _studioController.handleMemoryPressure(level: 15);
   }
 
-  void _selectTab(int nextIndex) {
+  void _selectTab(int nextIndex, {bool recordHistory = true}) {
     final safeIndex = nextIndex.clamp(0, 7);
+    if (recordHistory && safeIndex != _selectedIndex) {
+      _tabHistory.remove(safeIndex);
+      _tabHistory.add(_selectedIndex);
+      if (_tabHistory.length > 10) _tabHistory.removeAt(0);
+    }
     setState(() {
       _selectedIndex = safeIndex;
       _viewingProjectDetail = false;
       _viewingAgentsLogic = false;
       _studioSubpage = null;
       _settingsSubpage = null;
+      _viewportFullscreen = false;
     });
     _studioController.persistUiSession(
       selectedTabIndex: safeIndex,
       themeFamily: _themeController.family.name,
       themeDarkMode: _themeController.mode == LokaraThemeMode.dark,
     );
+  }
+
+  void _handleSystemBack() {
+    final nav = _navKey.currentState;
+    if (nav != null && nav.canPop()) {
+      nav.pop();
+      return;
+    }
+    if (_viewportFullscreen) {
+      setState(() => _viewportFullscreen = false);
+      return;
+    }
+    if (_selectedIndex == 1 && _viewingProjectDetail) {
+      setState(() => _viewingProjectDetail = false);
+      return;
+    }
+    if (_selectedIndex == 6 && _viewingAgentsLogic) {
+      setState(() => _viewingAgentsLogic = false);
+      return;
+    }
+    if (_selectedIndex == 3 && _studioSubpage != null) {
+      setState(() {
+        _studioSubpage = switch (_studioSubpage) {
+          'print' => 'export',
+          'export' => 'render',
+          _ => null,
+        };
+      });
+      return;
+    }
+    if (_selectedIndex == 7 && _settingsSubpage != null) {
+      setState(() => _settingsSubpage = null);
+      return;
+    }
+    if (_tabHistory.isNotEmpty) {
+      final prev = _tabHistory.removeLast();
+      _selectTab(prev, recordHistory: false);
+      return;
+    }
+    if (_selectedIndex != 0) {
+      _selectTab(0, recordHistory: false);
+      return;
+    }
+    final now = DateTime.now();
+    if (_lastBackPressAt != null &&
+        now.difference(_lastBackPressAt!) < const Duration(seconds: 2)) {
+      SystemNavigator.pop();
+      return;
+    }
+    _lastBackPressAt = now;
+    final ctx = _navKey.currentContext;
+    if (ctx != null) {
+      ScaffoldMessenger.maybeOf(ctx)?.showSnackBar(
+        const SnackBar(
+          content: Text('Press back again to exit LOKARA'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
   }
 
   List<LokaraNavDestination> _buildDestinations(LokaraStrings s) => [
@@ -229,228 +299,246 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
             GlobalWidgetsLocalizations.delegate,
             GlobalCupertinoLocalizations.delegate,
           ],
-          home: MediaQuery.withClampedTextScaling(
-            minScaleFactor: 0.85,
-            maxScaleFactor: 1.65,
-            child: LokaraAdaptiveScaffold(
-              title: destinations[_selectedIndex].label,
-              destinations: destinations,
-              selectedIndex: _selectedIndex,
-              onSelectIndex: _selectTab,
-              themeController: _themeController,
-              showCompactAppBar: _selectedIndex == 6,
-              topBarActions: [
-                if (_selectedIndex != 7)
-                  IconButton(
-                    tooltip: s.settingsTab,
-                    icon: const Icon(Icons.tune_rounded),
-                    onPressed: () => _selectTab(7),
-                  ),
-              ],
-              compactBottomNav: LokaraFloatingPillNav(
-                activeTab: _selectedIndex <= 4 ? _selectedIndex : -1,
-                onSelectTab: _selectTab,
-                labels: [
-                  s.homeTab,
-                  s.projectsTab,
-                  s.createTab,
-                  s.studioTab,
-                  s.libraryTab,
+          home: PopScope(
+            canPop: false,
+            onPopInvokedWithResult: (didPop, _) {
+              if (didPop) return;
+              _handleSystemBack();
+            },
+            child: MediaQuery.withClampedTextScaling(
+              minScaleFactor: 0.85,
+              maxScaleFactor: 1.65,
+              child: LokaraAdaptiveScaffold(
+                title: destinations[_selectedIndex].label,
+                destinations: destinations,
+                selectedIndex: _selectedIndex,
+                onSelectIndex: _selectTab,
+                themeController: _themeController,
+                showCompactAppBar: _selectedIndex == 6,
+                topBarActions: [
+                  if (_selectedIndex != 7)
+                    IconButton(
+                      tooltip: s.settingsTab,
+                      icon: const Icon(Icons.tune_rounded),
+                      onPressed: () => _selectTab(7),
+                    ),
                 ],
-              ),
-              body: switch (_selectedIndex) {
-                0 => LokaraConceptHomeScreen(
-                  controller: _studioController,
-                  onOpenProjects: () => _selectTab(1),
-                  onOpenCreate: () => _selectTab(2),
-                  onOpenWorldEditor: () => _selectTab(5),
-                  onOpenWorldLogic: () => _selectTab(6),
-                  onOpenStudio: () => _selectTab(3),
-                  onOpenLibrary: () => _selectTab(4),
-                  onOpenSettings: () => _selectTab(7),
-                  onOpenDiagnostics: _openDiagnostics,
+                compactBottomNav: LokaraFloatingPillNav(
+                  activeTab: _selectedIndex <= 4 ? _selectedIndex : -1,
+                  onSelectTab: _selectTab,
+                  labels: [
+                    s.homeTab,
+                    s.projectsTab,
+                    s.createTab,
+                    s.studioTab,
+                    s.libraryTab,
+                  ],
                 ),
-                1 =>
-                  _viewingProjectDetail
-                      ? ProjectDetailScreen(
-                          controller: _studioController,
-                          onBack: () =>
-                              setState(() => _viewingProjectDetail = false),
-                          onOpenEditor: () => _selectTab(5),
-                          onOpenStudio: () => _selectTab(3),
-                          onOpenAiDirector: () => setState(() {
-                            _selectedIndex = 3;
-                            _viewingProjectDetail = false;
-                            _studioSubpage = 'ai_director';
-                          }),
-                          onOpenWorldLogic: () => _selectTab(6),
-                          onOpenLibrary: () => _selectTab(4),
-                        )
-                      : ProjectsHomeScreen(
-                          controller: _studioController,
-                          onOpenEditor: () => _selectTab(5),
-                          onOpenProjectDetail: () =>
-                              setState(() => _viewingProjectDetail = true),
-                          onOpenCreate: () => _selectTab(2),
-                          onOpenStudio: () => _selectTab(3),
-                          onOpenSettings: () => _selectTab(7),
-                          onOpenDiagnostics: _openDiagnostics,
-                        ),
-                2 => CreateStudioScreen(
-                  controller: _studioController,
-                  onCreated: () => _selectTab(5),
-                  onOpenProjects: () => _selectTab(1),
-                  onOpenStoryLogic: () => _selectTab(6),
-                  onOpenStudio: () => _selectTab(3),
-                  onCancel: () => _selectTab(0),
-                ),
-                3 => switch (_studioSubpage) {
-                  'ai_director' => AIDirectorScreen(
+                body: switch (_selectedIndex) {
+                  0 => LokaraConceptHomeScreen(
                     controller: _studioController,
-                    onBack: () => setState(() => _studioSubpage = null),
-                    onOpenSettings: () => _selectTab(7),
+                    onOpenProjects: () => _selectTab(1),
+                    onOpenCreate: () => _selectTab(2),
                     onOpenWorldEditor: () => _selectTab(5),
-                  ),
-                  'character' => CharacterStudioScreen(
-                    controller: _studioController,
-                    onBack: () => setState(() => _studioSubpage = null),
+                    onOpenWorldLogic: () => _selectTab(6),
+                    onOpenStudio: () => _selectTab(3),
+                    onOpenLibrary: () => _selectTab(4),
                     onOpenSettings: () => _selectTab(7),
-                    onOpenWorldEditor: () => _selectTab(5),
-                  ),
-                  'camera' => CameraStudioScreen(
-                    controller: _studioController,
-                    onBack: () => setState(() => _studioSubpage = null),
-                    onOpenSettings: () => _selectTab(7),
-                    onOpenWorldEditor: () => _selectTab(5),
-                  ),
-                  'timeline' => TimelineEditorScreen(
-                    controller: _studioController,
-                    onBack: () => setState(() => _studioSubpage = null),
-                    onOpenSettings: () => _selectTab(7),
-                    onSendToRender: () =>
-                        setState(() => _studioSubpage = 'render'),
-                  ),
-                  'lighting' => LightingStudioScreen(
-                    controller: _studioController,
-                    onBack: () => setState(() => _studioSubpage = null),
-                    onOpenSettings: () => _selectTab(7),
-                  ),
-                  'render' => RenderStudioScreen(
-                    controller: _studioController,
-                    onBack: () => setState(() => _studioSubpage = null),
-                    onOpenSettings: () => _selectTab(7),
-                    onOpenExportCenter: () =>
-                        setState(() => _studioSubpage = 'export'),
-                  ),
-                  'export' => ExportCenterScreen(
-                    controller: _studioController,
-                    onBack: () => setState(() => _studioSubpage = 'render'),
-                    onOpenSettings: () => _selectTab(7),
-                    onOpenPrintStudio: () =>
-                        setState(() => _studioSubpage = 'print'),
-                  ),
-                  'print' => PrintStudioScreen(
-                    controller: _studioController,
-                    onBack: () => setState(() => _studioSubpage = 'export'),
-                    onOpenSettings: () => _selectTab(7),
-                  ),
-                  _ => StudioProductionScreen(
-                    controller: _studioController,
                     onOpenDiagnostics: _openDiagnostics,
+                  ),
+                  1 =>
+                    _viewingProjectDetail
+                        ? ProjectDetailScreen(
+                            controller: _studioController,
+                            onBack: () =>
+                                setState(() => _viewingProjectDetail = false),
+                            onOpenEditor: () => _selectTab(5),
+                            onOpenStudio: () => _selectTab(3),
+                            onOpenAiDirector: () => setState(() {
+                              _selectedIndex = 3;
+                              _viewingProjectDetail = false;
+                              _studioSubpage = 'ai_director';
+                            }),
+                            onOpenWorldLogic: () => _selectTab(6),
+                            onOpenLibrary: () => _selectTab(4),
+                          )
+                        : ProjectsHomeScreen(
+                            controller: _studioController,
+                            onOpenEditor: () => _selectTab(5),
+                            onOpenProjectDetail: () =>
+                                setState(() => _viewingProjectDetail = true),
+                            onOpenCreate: () => _selectTab(2),
+                            onOpenStudio: () => _selectTab(3),
+                            onOpenSettings: () => _selectTab(7),
+                            onOpenDiagnostics: _openDiagnostics,
+                          ),
+                  2 => CreateStudioScreen(
+                    controller: _studioController,
+                    onCreated: () => _selectTab(5),
+                    onOpenProjects: () => _selectTab(1),
+                    onOpenStoryLogic: () => _selectTab(6),
+                    onOpenStudio: () => _selectTab(3),
+                    onCancel: () => _selectTab(0),
+                  ),
+                  3 => switch (_studioSubpage) {
+                    'ai_director' => AIDirectorScreen(
+                      controller: _studioController,
+                      onBack: () => setState(() => _studioSubpage = null),
+                      onOpenSettings: () => _selectTab(7),
+                      onOpenWorldEditor: () => _selectTab(5),
+                    ),
+                    'character' => CharacterStudioScreen(
+                      controller: _studioController,
+                      onBack: () => setState(() => _studioSubpage = null),
+                      onOpenSettings: () => _selectTab(7),
+                      onOpenWorldEditor: () => _selectTab(5),
+                    ),
+                    'camera' => CameraStudioScreen(
+                      controller: _studioController,
+                      onBack: () => setState(() => _studioSubpage = null),
+                      onOpenSettings: () => _selectTab(7),
+                      onOpenWorldEditor: () => _selectTab(5),
+                    ),
+                    'timeline' => TimelineEditorScreen(
+                      controller: _studioController,
+                      onBack: () => setState(() => _studioSubpage = null),
+                      onOpenSettings: () => _selectTab(7),
+                      onSendToRender: () =>
+                          setState(() => _studioSubpage = 'render'),
+                    ),
+                    'lighting' => LightingStudioScreen(
+                      controller: _studioController,
+                      onBack: () => setState(() => _studioSubpage = null),
+                      onOpenSettings: () => _selectTab(7),
+                    ),
+                    'render' => RenderStudioScreen(
+                      controller: _studioController,
+                      onBack: () => setState(() => _studioSubpage = null),
+                      onOpenSettings: () => _selectTab(7),
+                      onOpenExportCenter: () =>
+                          setState(() => _studioSubpage = 'export'),
+                    ),
+                    'export' => ExportCenterScreen(
+                      controller: _studioController,
+                      onBack: () => setState(() => _studioSubpage = 'render'),
+                      onOpenSettings: () => _selectTab(7),
+                      onOpenPrintStudio: () =>
+                          setState(() => _studioSubpage = 'print'),
+                    ),
+                    'print' => PrintStudioScreen(
+                      controller: _studioController,
+                      onBack: () => setState(() => _studioSubpage = 'export'),
+                      onOpenSettings: () => _selectTab(7),
+                    ),
+                    _ => StudioProductionScreen(
+                      controller: _studioController,
+                      onOpenDiagnostics: _openDiagnostics,
+                      onOpenWorldEditor: () => _selectTab(5),
+                      onOpenProjects: () => _selectTab(1),
+                      onOpenSettings: () => _selectTab(7),
+                      onOpenAiDirector: () =>
+                          setState(() => _studioSubpage = 'ai_director'),
+                      onOpenCharacterStudio: () =>
+                          setState(() => _studioSubpage = 'character'),
+                      onOpenCameraStudio: () =>
+                          setState(() => _studioSubpage = 'camera'),
+                      onOpenTimelineEditor: () =>
+                          setState(() => _studioSubpage = 'timeline'),
+                      onOpenLightingStudio: () =>
+                          setState(() => _studioSubpage = 'lighting'),
+                      onOpenRenderStudio: () =>
+                          setState(() => _studioSubpage = 'render'),
+                    ),
+                  },
+                  4 => LokaraLibraryHubScreen(
+                    controller: _studioController,
                     onOpenWorldEditor: () => _selectTab(5),
                     onOpenProjects: () => _selectTab(1),
+                    onOpenStudio: () => _selectTab(3),
                     onOpenSettings: () => _selectTab(7),
-                    onOpenAiDirector: () =>
-                        setState(() => _studioSubpage = 'ai_director'),
-                    onOpenCharacterStudio: () =>
-                        setState(() => _studioSubpage = 'character'),
-                    onOpenCameraStudio: () =>
-                        setState(() => _studioSubpage = 'camera'),
-                    onOpenTimelineEditor: () =>
-                        setState(() => _studioSubpage = 'timeline'),
-                    onOpenLightingStudio: () =>
-                        setState(() => _studioSubpage = 'lighting'),
-                    onOpenRenderStudio: () =>
-                        setState(() => _studioSubpage = 'render'),
-                  ),
-                },
-                4 => LokaraLibraryHubScreen(
-                  controller: _studioController,
-                  onOpenWorldEditor: () => _selectTab(5),
-                  onOpenProjects: () => _selectTab(1),
-                  onOpenStudio: () => _selectTab(3),
-                  onOpenSettings: () => _selectTab(7),
-                  onOpenDiagnostics: _openDiagnostics,
-                ),
-                5 => WorldEditorScreen(
-                  controller: _studioController,
-                  onBack: () => _selectTab(0),
-                  onOpenSettings: () => _selectTab(7),
-                ),
-                6 =>
-                  _viewingAgentsLogic
-                      ? AgentsLogicScreen(
-                          controller: _studioController,
-                          onBack: () =>
-                              setState(() => _viewingAgentsLogic = false),
-                          onOpenWorldLogic: () =>
-                              setState(() => _viewingAgentsLogic = false),
-                        )
-                      : WorldLogicScreen(
-                          controller: _studioController,
-                          onOpenAgentsLogic: () =>
-                              setState(() => _viewingAgentsLogic = true),
-                        ),
-                _ => switch (_settingsSubpage) {
-                  'model_hub' => ModelHubScreen(
-                    controller: _studioController,
-                    onBack: () => setState(() => _settingsSubpage = null),
-                    onOpenRuntime: () =>
-                        setState(() => _settingsSubpage = 'ai_runtime'),
-                    onOpenStorage: () =>
-                        setState(() => _settingsSubpage = 'storage'),
-                  ),
-                  'ai_runtime' => AIRuntimeScreen(
-                    controller: _studioController,
-                    onBack: () => setState(() => _settingsSubpage = null),
-                    onOpenModelHub: () =>
-                        setState(() => _settingsSubpage = 'model_hub'),
-                  ),
-                  'notifications' => NotificationCenterScreen(
-                    controller: _studioController,
-                    onBack: () => setState(() => _settingsSubpage = null),
-                    onOpenWorldEditor: () => _selectTab(5),
-                    onOpenRenderStudio: () => setState(() {
-                      _selectedIndex = 3;
-                      _settingsSubpage = null;
-                      _studioSubpage = 'render';
-                    }),
-                    onOpenAiDirector: () => setState(() {
-                      _selectedIndex = 3;
-                      _settingsSubpage = null;
-                      _studioSubpage = 'ai_director';
-                    }),
-                  ),
-                  'storage' => StorageDownloadsScreen(
-                    controller: _studioController,
-                    onBack: () => setState(() => _settingsSubpage = null),
-                  ),
-                  _ => SettingsScreen(
-                    themeController: _themeController,
-                    studioController: _studioController,
                     onOpenDiagnostics: _openDiagnostics,
-                    onOpenModelHub: () =>
-                        setState(() => _settingsSubpage = 'model_hub'),
-                    onOpenAiRuntime: () =>
-                        setState(() => _settingsSubpage = 'ai_runtime'),
-                    onOpenNotifications: () =>
-                        setState(() => _settingsSubpage = 'notifications'),
-                    onOpenStorage: () =>
-                        setState(() => _settingsSubpage = 'storage'),
-                    onBack: () => _selectTab(0),
                   ),
+                  5 => WorldEditorScreen(
+                    controller: _studioController,
+                    onBack: _handleSystemBack,
+                    onOpenSettings: () => _selectTab(7),
+                    onFullscreenChanged: (fs) {
+                      if (_viewportFullscreen != fs && mounted) {
+                        setState(() => _viewportFullscreen = fs);
+                      }
+                    },
+                  ),
+                  6 =>
+                    _viewingAgentsLogic
+                        ? AgentsLogicScreen(
+                            controller: _studioController,
+                            onBack: () =>
+                                setState(() => _viewingAgentsLogic = false),
+                            onOpenWorldLogic: () =>
+                                setState(() => _viewingAgentsLogic = false),
+                          )
+                        : WorldLogicScreen(
+                            controller: _studioController,
+                            onOpenAgentsLogic: () =>
+                                setState(() => _viewingAgentsLogic = true),
+                          ),
+                  _ => switch (_settingsSubpage) {
+                    'model_hub' => ModelHubScreen(
+                      controller: _studioController,
+                      onBack: () => setState(() => _settingsSubpage = null),
+                      onOpenRuntime: () =>
+                          setState(() => _settingsSubpage = 'ai_runtime'),
+                      onOpenStorage: () =>
+                          setState(() => _settingsSubpage = 'storage'),
+                    ),
+                    'ai_runtime' => AIRuntimeScreen(
+                      controller: _studioController,
+                      onBack: () => setState(() => _settingsSubpage = null),
+                      onOpenModelHub: () =>
+                          setState(() => _settingsSubpage = 'model_hub'),
+                    ),
+                    'notifications' => NotificationCenterScreen(
+                      controller: _studioController,
+                      onBack: () => setState(() => _settingsSubpage = null),
+                      onOpenWorldEditor: () => _selectTab(5),
+                      onOpenRenderStudio: () => setState(() {
+                        _selectedIndex = 3;
+                        _settingsSubpage = null;
+                        _studioSubpage = 'render';
+                      }),
+                      onOpenAiDirector: () => setState(() {
+                        _selectedIndex = 3;
+                        _settingsSubpage = null;
+                        _studioSubpage = 'ai_director';
+                      }),
+                    ),
+                    'storage' => StorageDownloadsScreen(
+                      controller: _studioController,
+                      onBack: () => setState(() => _settingsSubpage = null),
+                    ),
+                    'about' => AboutLokaraScreen(
+                      controller: _studioController,
+                      onBack: () => setState(() => _settingsSubpage = null),
+                    ),
+                    _ => SettingsScreen(
+                      themeController: _themeController,
+                      studioController: _studioController,
+                      onOpenDiagnostics: _openDiagnostics,
+                      onOpenModelHub: () =>
+                          setState(() => _settingsSubpage = 'model_hub'),
+                      onOpenAiRuntime: () =>
+                          setState(() => _settingsSubpage = 'ai_runtime'),
+                      onOpenNotifications: () =>
+                          setState(() => _settingsSubpage = 'notifications'),
+                      onOpenStorage: () =>
+                          setState(() => _settingsSubpage = 'storage'),
+                      onOpenAbout: () =>
+                          setState(() => _settingsSubpage = 'about'),
+                      onBack: _handleSystemBack,
+                    ),
+                  },
                 },
-              },
+              ),
             ),
           ),
         );

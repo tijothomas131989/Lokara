@@ -1,6 +1,8 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 
 import '../../core/bridge/lokara_models.dart';
 import '../../core/bridge/lokara_studio_controller.dart';
@@ -36,44 +38,50 @@ class DiagnosticsControlCenterScreen extends StatefulWidget {
 class _DiagnosticsControlCenterScreenState
     extends State<DiagnosticsControlCenterScreen> {
   bool _showHistory = false;
-
-  static const _fpsSamples = <double>[
-    56,
-    58,
-    57,
-    58,
-    55,
-    58,
-    58,
-    52,
-    41,
-    50,
-    56,
-    58,
-    57,
-    58,
-    58,
-    56,
-    55,
-    58,
-    57,
-    58,
-    58,
-    54,
-    56,
-    58,
-    58,
-  ];
+  Timer? _telemetryTimer;
+  final List<double> _fpsSamples = <double>[];
+  final List<double> _frameMsSamples = <double>[];
 
   @override
   void initState() {
     super.initState();
+    SchedulerBinding.instance.addTimingsCallback(_onFrameTimings);
     // Run asynchronously after first frame — never block UI startup.
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      widget.controller.refreshDeviceTelemetry();
       if (widget.controller.diagnosticsReport == null) {
         widget.controller.runFullDiagnostics();
       }
+      _telemetryTimer = Timer.periodic(const Duration(seconds: 2), (_) {
+        if (!mounted) return;
+        widget.controller.refreshDeviceTelemetry();
+      });
     });
+  }
+
+  @override
+  void dispose() {
+    _telemetryTimer?.cancel();
+    SchedulerBinding.instance.removeTimingsCallback(_onFrameTimings);
+    super.dispose();
+  }
+
+  void _onFrameTimings(List<FrameTiming> timings) {
+    if (!mounted || timings.isEmpty) return;
+    var changed = false;
+    for (final t in timings) {
+      final totalMs = t.totalSpan.inMicroseconds / 1000.0;
+      if (totalMs <= 0.1 || totalMs > 500.0) continue;
+      final fps = (1000.0 / totalMs).clamp(1.0, 120.0);
+      _frameMsSamples.add(totalMs);
+      _fpsSamples.add(fps);
+      if (_frameMsSamples.length > 30) _frameMsSamples.removeAt(0);
+      if (_fpsSamples.length > 30) _fpsSamples.removeAt(0);
+      changed = true;
+    }
+    if (changed) {
+      setState(() {});
+    }
   }
 
   void _showRootCause(LokaraSubsystemHealth sub) {
@@ -137,26 +145,102 @@ class _DiagnosticsControlCenterScreenState
       builder: (context, _) {
         final ctrl = widget.controller;
         final report = ctrl.diagnosticsReport;
-        final score = report?.healthScore ?? 92;
-        final totalRamGb = ctrl.deviceTotalRamMb > 0
-            ? ctrl.deviceTotalRamMb / 1024.0
-            : 8.0;
-        final usedRamGb = ctrl.deviceTotalRamMb > 0
-            ? ((ctrl.deviceTotalRamMb - ctrl.deviceAvailRamMb).clamp(
-                    0,
-                    ctrl.deviceTotalRamMb,
-                  )) /
-                  1024.0
-            : 5.1;
+        final tel = ctrl.deviceTelemetry;
+        final score = report?.healthScore ?? 0;
+        final totalRamMb = (tel?.totalRamMb ?? 0) > 0
+            ? tel!.totalRamMb
+            : ctrl.deviceTotalRamMb;
+        final availRamMb = (tel?.availRamMb ?? 0) > 0
+            ? tel!.availRamMb
+            : ctrl.deviceAvailRamMb;
+        final totalRamGb = totalRamMb > 0 ? totalRamMb / 1024.0 : 0.0;
+        final usedRamGb = totalRamMb > 0
+            ? ((totalRamMb - availRamMb).clamp(0, totalRamMb)) / 1024.0
+            : 0.0;
         final ramFraction = totalRamGb > 0
-            ? (usedRamGb / totalRamGb).clamp(0.05, 1.0)
-            : 0.64;
-        final gpuLabel = ctrl.gpuProbe?.renderer ?? 'Vulkan 1.3';
-        final healthLabel = score >= 80
-            ? 'Healthy'
-            : score >= 60
-            ? 'Attention'
-            : 'Check';
+            ? (usedRamGb / totalRamGb).clamp(0.0, 1.0)
+            : 0.0;
+        final ramFootprintNote = (tel?.appPssMb ?? 0) > 0
+            ? 'of ${totalRamGb.toStringAsFixed(1)} GB · app ${tel!.appPssMb} MB'
+            : (totalRamGb > 0
+                  ? 'of ${totalRamGb.toStringAsFixed(1)} GB'
+                  : 'Host stub');
+
+        final cpuPct = tel?.cpuUsagePct;
+        final cpuCores = tel?.cpuCores ?? 0;
+        final cpuValue = cpuPct != null
+            ? '${cpuPct.round()}%'
+            : (cpuCores > 0 ? 'Active' : 'N/A');
+        final cpuFootnote = cpuCores > 0
+            ? (cpuPct != null
+                  ? '$cpuCores cores (live)'
+                  : '$cpuCores cores · OS restricts /proc')
+            : 'Desktop/Web host';
+        final cpuProgress = cpuPct != null
+            ? (cpuPct / 100.0).clamp(0.0, 1.0)
+            : 0.0;
+
+        final gpuProbe = ctrl.gpuProbe;
+        final gpuValue = gpuProbe != null && gpuProbe.fps > 0
+            ? '${gpuProbe.fps.round()} fps'
+            : (gpuProbe != null ? 'Ready' : 'N/A');
+        final gpuFootnote = gpuProbe != null
+            ? gpuProbe.renderer
+            : 'Run probe / open viewport';
+        final gpuProgress = gpuProbe != null && gpuProbe.fps > 0
+            ? (gpuProbe.fps / 60.0).clamp(0.0, 1.0)
+            : 0.0;
+
+        final tempC = tel?.batteryTempC;
+        final thermalLabel = tel?.thermalStatus ?? 'Unknown';
+        final tempValue = tempC != null
+            ? '${tempC.toStringAsFixed(1)}°C'
+            : thermalLabel;
+        final tempProgress = tempC != null
+            ? ((tempC - 20.0) / 40.0).clamp(0.0, 1.0)
+            : 0.0;
+
+        final installedModels = ctrl.modelManager.installedIds.length;
+        final aiStatusText = ctrl.lowMemoryWarningActive
+            ? 'Low RAM'
+            : (installedModels > 0
+                  ? 'Ready ($installedModels)'
+                  : 'Idle · 0 loaded');
+        final aiStatusColor = ctrl.lowMemoryWarningActive
+            ? c.warning
+            : c.success;
+
+        final hasFrames = _fpsSamples.isNotEmpty;
+        final avgFpsText = hasFrames
+            ? (_fpsSamples.reduce((a, b) => a + b) / _fpsSamples.length)
+                  .round()
+                  .toString()
+            : '--';
+        final minFpsText = hasFrames
+            ? _fpsSamples.reduce(math.min).round().toString()
+            : '--';
+        final avgMsText = _frameMsSamples.isNotEmpty
+            ? '${(_frameMsSamples.reduce((a, b) => a + b) / _frameMsSamples.length).toStringAsFixed(1)} ms'
+            : '--';
+
+        final deviceLabel = tel != null && tel.deviceModel.isNotEmpty
+            ? tel.deviceModel
+            : 'Non-Android / Host';
+        final osLabel = tel != null && tel.sdkInt > 0
+            ? 'Android ${tel.androidRelease} (API ${tel.sdkInt})'
+            : 'API target ${ctrl.productSpec.targetSdk}';
+        final abiLabel = tel != null ? tel.primaryAbi : 'host';
+        final gpuApiLabel = gpuProbe != null
+            ? '${gpuProbe.version} (${gpuProbe.renderer})'
+            : 'GLES 3.0 (not probed yet)';
+
+        final healthLabel = report == null
+            ? 'Checking'
+            : (score >= 80
+                  ? 'Healthy'
+                  : score >= 60
+                  ? 'Attention'
+                  : 'Check');
 
         return Scaffold(
           backgroundColor: c.backgroundStart,
@@ -245,17 +329,19 @@ class _DiagnosticsControlCenterScreenState
                                           ),
                                           const SizedBox(height: 10),
                                           _HealthDotRow(
-                                            label: 'GPU and Vulkan',
-                                            status: 'OK',
-                                            color: c.success,
+                                            label: 'GPU & Renderer',
+                                            status: gpuProbe != null
+                                                ? 'GLES 3 OK'
+                                                : 'Unprobed',
+                                            color: gpuProbe != null
+                                                ? c.success
+                                                : c.info,
                                           ),
                                           const SizedBox(height: 10),
                                           _HealthDotRow(
                                             label: 'AI Runtime',
-                                            status: ctrl.lowMemoryWarningActive
-                                                ? 'Low RAM'
-                                                : 'High use',
-                                            color: c.warning,
+                                            status: aiStatusText,
+                                            color: aiStatusColor,
                                           ),
                                         ],
                                       ),
@@ -289,19 +375,20 @@ class _DiagnosticsControlCenterScreenState
                               Expanded(
                                 child: _PerfMetricTile(
                                   label: 'RAM',
-                                  value: '${usedRamGb.toStringAsFixed(1)} GB',
+                                  value: totalRamGb > 0
+                                      ? '${usedRamGb.toStringAsFixed(1)} GB'
+                                      : 'N/A',
                                   progress: ramFraction,
-                                  footnote:
-                                      'of ${totalRamGb.toStringAsFixed(0)} GB',
+                                  footnote: ramFootprintNote,
                                 ),
                               ),
                               const SizedBox(width: 9),
-                              const Expanded(
+                              Expanded(
                                 child: _PerfMetricTile(
                                   label: 'CPU',
-                                  value: '38%',
-                                  progress: 0.38,
-                                  footnote: '8 cores',
+                                  value: cpuValue,
+                                  progress: cpuProgress,
+                                  footnote: cpuFootnote,
                                 ),
                               ),
                             ],
@@ -312,18 +399,18 @@ class _DiagnosticsControlCenterScreenState
                               Expanded(
                                 child: _PerfMetricTile(
                                   label: 'GPU',
-                                  value: '46%',
-                                  progress: 0.46,
-                                  footnote: gpuLabel,
+                                  value: gpuValue,
+                                  progress: gpuProgress,
+                                  footnote: gpuFootnote,
                                 ),
                               ),
                               const SizedBox(width: 9),
-                              const Expanded(
+                              Expanded(
                                 child: _PerfMetricTile(
                                   label: 'Temperature',
-                                  value: '41°C',
-                                  progress: 0.41,
-                                  footnote: 'Normal',
+                                  value: tempValue,
+                                  progress: tempProgress,
+                                  footnote: thermalLabel,
                                 ),
                               ),
                             ],
@@ -341,24 +428,35 @@ class _DiagnosticsControlCenterScreenState
                                 SizedBox(
                                   height: 98,
                                   width: double.infinity,
-                                  child: CustomPaint(
-                                    painter: _FpsChartPainter(
-                                      samples: _fpsSamples,
-                                      lineColor: gold,
-                                      gridColor: c.cardBorder.withValues(
-                                        alpha: 0.25,
-                                      ),
-                                      labelColor: c.textMuted,
-                                    ),
-                                  ),
+                                  child: _fpsSamples.length < 2
+                                      ? Center(
+                                          child: Text(
+                                            'Measuring live frame rate...',
+                                            textAlign: TextAlign.center,
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .bodySmall
+                                                ?.copyWith(color: c.textMuted),
+                                          ),
+                                        )
+                                      : CustomPaint(
+                                          painter: _FpsChartPainter(
+                                            samples: _fpsSamples,
+                                            lineColor: gold,
+                                            gridColor: c.cardBorder.withValues(
+                                              alpha: 0.25,
+                                            ),
+                                            labelColor: c.textMuted,
+                                          ),
+                                        ),
                                 ),
                                 const SizedBox(height: 10),
                                 Row(
                                   children: [
-                                    for (final (idx, val, lbl) in const [
-                                      (0, '58', 'Avg fps'),
-                                      (1, '41', 'Lowest'),
-                                      (2, '16 ms', 'Frame time'),
+                                    for (final (idx, val, lbl) in [
+                                      (0, avgFpsText, 'Avg fps'),
+                                      (1, minFpsText, 'Lowest'),
+                                      (2, avgMsText, 'Frame time'),
                                     ]) ...[
                                       if (idx > 0) const SizedBox(width: 7),
                                       Expanded(
@@ -425,19 +523,18 @@ class _DiagnosticsControlCenterScreenState
                             child: Column(
                               children: [
                                 for (final (idx, k, v) in [
-                                  (0, 'Device', 'Android phone'),
+                                  (0, 'Device', deviceLabel),
+                                  (1, 'OS', osLabel),
+                                  (2, 'ABI', abiLabel),
+                                  (3, 'GPU API', gpuApiLabel),
                                   (
-                                    1,
-                                    'Android',
-                                    'API ${ctrl.productSpec.targetSdk}',
-                                  ),
-                                  (2, 'GPU API', gpuLabel),
-                                  (
-                                    3,
+                                    4,
                                     'Rust core',
-                                    ctrl.nativeConnected ? 'Connected' : '1.8',
+                                    ctrl.nativeConnected
+                                        ? 'Connected'
+                                        : 'Host stub',
                                   ),
-                                  (4, 'LOKARA', ctrl.buildInfo.appVersion),
+                                  (5, 'LOKARA', ctrl.buildInfo.appVersion),
                                 ]) ...[
                                   if (idx > 0)
                                     Divider(
@@ -528,7 +625,10 @@ class _DiagnosticsControlCenterScreenState
                                   borderRadius: 15,
                                   onPressed: ctrl.diagnosticsRunning
                                       ? () {}
-                                      : ctrl.runFullDiagnostics,
+                                      : () {
+                                          ctrl.refreshDeviceTelemetry();
+                                          ctrl.runFullDiagnostics();
+                                        },
                                 ),
                               ),
                             ],
@@ -783,27 +883,32 @@ class _PerfMetricTile extends StatelessWidget {
       lipHeight: 3,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
       child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Text(
             label,
+            textAlign: TextAlign.center,
             style: Theme.of(context).textTheme.labelSmall?.copyWith(
               color: c.textSecondary,
               fontWeight: FontWeight.w600,
               fontSize: 11.2,
             ),
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: 5),
           Text(
             value,
+            textAlign: TextAlign.center,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
             style: Theme.of(context).textTheme.titleMedium
                 ?.copyWith(color: c.heading, fontWeight: FontWeight.w800),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 7),
           LokaraProgressBar(fraction: progress, height: 7),
-          const SizedBox(height: 6),
+          const SizedBox(height: 5),
           Text(
             footnote,
+            textAlign: TextAlign.center,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: Theme.of(context).textTheme.bodySmall
@@ -900,8 +1005,7 @@ class _FpsChartPainter extends CustomPainter {
   }
 
   @override
-  bool shouldRepaint(covariant _FpsChartPainter oldDelegate) =>
-      oldDelegate.lineColor != lineColor || oldDelegate.gridColor != gridColor;
+  bool shouldRepaint(covariant _FpsChartPainter oldDelegate) => true;
 }
 
 class _RootCauseField extends StatelessWidget {

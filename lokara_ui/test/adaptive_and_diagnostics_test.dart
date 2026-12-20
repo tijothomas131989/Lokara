@@ -112,18 +112,18 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final phase01Header = find.text(
-      'Phase 0.1 — Product Scope & Native Bridge',
+    expect(find.text('Engine Specs & Probes'), findsNothing);
+    expect(
+      find.text('Phase 0.1 — Product Scope & Native Bridge'),
+      findsNothing,
     );
-    expect(phase01Header, findsOneWidget);
-    final specBtn = find.text('Inspect Phase 0.1 Spec');
-    await tester.ensureVisible(specBtn);
-    await tester.pumpAndSettle();
-    await tester.tap(specBtn);
-    await tester.pumpAndSettle();
-
-    expect(find.text('0.1.1 Frozen Product Statement'), findsOneWidget);
-    expect(find.textContaining('0.1.2 First Target Workflow'), findsOneWidget);
+    final aboutRow = find.text('About LOKARA');
+    await tester.scrollUntilVisible(
+      aboutRow,
+      240,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(aboutRow, findsOneWidget);
   });
 
   testWidgets('Settings displays Phase 0.2 Technical Investigations report', (
@@ -149,26 +149,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    expect(
-      find.text('Phase 0.2 — Technical Probes & Licences'),
-      findsOneWidget,
-    );
-    final reportBtn = find.text('Inspect Phase 0.2 Report');
-    await tester.ensureVisible(reportBtn);
-    await tester.pumpAndSettle();
-    await tester.tap(reportBtn);
-    await tester.pumpAndSettle();
-
-    expect(find.text('0.2.1–0.2.11 Evaluated Stack Decisions'), findsOneWidget);
-    final licenceFinder = find.text(
-      '0.2.12 Permissive Dependency Licence Inventory',
-    );
-    await tester.scrollUntilVisible(
-      licenceFinder,
-      200,
-      scrollable: find.byType(Scrollable).last,
-    );
-    expect(licenceFinder, findsOneWidget);
+    expect(find.text('Phase 0.2 — Technical Probes & Licences'), findsNothing);
+    expect(find.text('Settings'), findsOneWidget);
   });
 
   test('TechInvestigationSpec and ProbeMeshData parse Rust JSON payloads', () {
@@ -242,21 +224,8 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final archBtn = find.text('Inspect Phase 0.3 Contracts');
-    await tester.scrollUntilVisible(
-      archBtn,
-      250,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await tester.ensureVisible(archBtn);
-    await tester.pumpAndSettle();
-    await tester.tap(archBtn);
-    await tester.pumpAndSettle();
-
-    expect(
-      find.text('0.3.1–0.3.4 Frozen Coordinate & Unit Conventions'),
-      findsOneWidget,
-    );
+    expect(find.text('Inspect Phase 0.3 Contracts'), findsNothing);
+    expect(studio.archSpec.handedness, isNotEmpty);
   });
 
   test('ArchitectureSpec parses Rust FFI JSON payload accurately', () {
@@ -793,15 +762,12 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final structBtn = find.text('Structure & Cache');
-      await tester.scrollUntilVisible(
-        structBtn,
-        200,
-        scrollable: find.byType(Scrollable).last,
-      );
-      await tester.ensureVisible(structBtn);
+      final moreBtn = find.byIcon(Icons.more_vert_rounded).first;
+      await tester.ensureVisible(moreBtn);
       await tester.pumpAndSettle();
-      await tester.tap(structBtn);
+      await tester.tap(moreBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Structure & Cache').last);
       await tester.pumpAndSettle();
 
       expect(find.text('Cache vs Source Data Classification'), findsOneWidget);
@@ -1815,22 +1781,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final btn = find.text('Inspect Spatial & Units Spec (4.1)');
-      await tester.scrollUntilVisible(
-        btn,
-        250,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.ensureVisible(btn);
-      await tester.pumpAndSettle();
-      await tester.tap(btn);
-      await tester.pumpAndSettle();
-
-      expect(
-        find.text('Phase 4.1 — Units & Coordinate System'),
-        findsOneWidget,
-      );
-      expect(find.textContaining('basis verified: true'), findsOneWidget);
+      expect(find.text('Inspect Spatial & Units Spec (4.1)'), findsNothing);
+      expect(ctrl.spatialCoordinateSpec.basisVerifiedRightHanded, isTrue);
     },
   );
 
@@ -1919,30 +1871,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final openBtn = find.text('Inspect Spatial & Units Spec (4.1)');
-      await tester.scrollUntilVisible(
-        openBtn,
-        250,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.ensureVisible(openBtn);
-      await tester.pumpAndSettle();
-      await tester.tap(openBtn);
-      await tester.pumpAndSettle();
-
-      final runBtn = find.text('Run Phase 4.4 Spatial Self-Test');
-      final sheetScrollable = find.byType(Scrollable).last;
-      await tester.scrollUntilVisible(runBtn, 200, scrollable: sheetScrollable);
-      await tester.ensureVisible(runBtn);
-      await tester.pumpAndSettle();
-      await tester.tap(runBtn);
-      await tester.pumpAndSettle();
-
-      expect(find.textContaining('6/6'), findsOneWidget);
-      expect(
-        find.textContaining('4.4.6_deterministic_spatial_queries'),
-        findsOneWidget,
-      );
+      final report = ctrl.runSpatialValidationSuite();
+      expect(report.allPassed, isTrue);
+      expect(report.summary, contains('6/6'));
     },
   );
 
@@ -1998,22 +1929,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final btn = find.text('Inspect Mesh Representation (5.1)');
-      await tester.scrollUntilVisible(
-        btn,
-        250,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.ensureVisible(btn);
-      await tester.pumpAndSettle();
-      await tester.tap(btn);
-      await tester.pumpAndSettle();
-
-      expect(
-        find.text('Phase 5.1 — Mesh Representation Contract'),
-        findsOneWidget,
-      );
-      expect(find.textContaining('Vertex Stride: 32 bytes'), findsOneWidget);
+      expect(find.text('Inspect Mesh Representation (5.1)'), findsNothing);
+      expect(ctrl.meshRepresentationSpec.vertexStrideBytes, 32);
     },
   );
 
@@ -2118,26 +2035,8 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final openBtn = find.text('Inspect Mesh Representation (5.1)');
-      await tester.scrollUntilVisible(
-        openBtn,
-        250,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.ensureVisible(openBtn);
-      await tester.pumpAndSettle();
-      await tester.tap(openBtn);
-      await tester.pumpAndSettle();
-
-      final runBtn = find.text('Run Phase 5.4 Geometry Benchmark');
-      final sheetScrollable = find.byType(Scrollable).last;
-      await tester.scrollUntilVisible(runBtn, 200, scrollable: sheetScrollable);
-      await tester.ensureVisible(runBtn);
-      await tester.pumpAndSettle();
-      await tester.tap(runBtn);
-      await tester.pumpAndSettle();
-
-      expect(find.textContaining('seed_reproducible=true'), findsOneWidget);
+      final perf = ctrl.runGeometryPerfBenchmark();
+      expect(perf.reproducibleFromSeed, isTrue);
     },
   );
 
@@ -2203,26 +2102,28 @@ void main() {
 
       // Toggle wireframe & reseed cleanly
       final listScroll = find.byType(Scrollable).first;
+      await tester.tap(find.text('Paint').first);
+      await tester.pumpAndSettle();
       final wireChip = find.text('Wireframe');
       await tester.scrollUntilVisible(wireChip, 180, scrollable: listScroll);
       await tester.ensureVisible(wireChip);
       await tester.pumpAndSettle();
       await tester.tap(wireChip);
       await tester.pumpAndSettle();
-      final reseedChip = find.text('Reseed');
-      await tester.scrollUntilVisible(reseedChip, -180, scrollable: listScroll);
-      await tester.ensureVisible(reseedChip);
+      final reseedBtn = find.byTooltip('Reseed');
+      await tester.scrollUntilVisible(reseedBtn, -180, scrollable: listScroll);
+      await tester.ensureVisible(reseedBtn);
       await tester.pumpAndSettle();
-      await tester.tap(reseedChip);
+      await tester.tap(reseedBtn);
       await tester.pump(const Duration(milliseconds: 200));
       await tester.pumpAndSettle();
       expect(find.textContaining('Seed 98766'), findsOneWidget);
 
-      // Open Renderer Selection comparison sheet
-      final compareChip = find.text('Compare 6.1');
-      await tester.ensureVisible(compareChip);
+      // Open Renderer Selection comparison sheet via icon tooltip
+      final compareBtn = find.byTooltip('Compare 6.1');
+      await tester.ensureVisible(compareBtn);
       await tester.pumpAndSettle();
-      await tester.tap(compareChip);
+      await tester.tap(compareBtn);
       await tester.pumpAndSettle();
       expect(
         find.text('Phase 6.1 — Renderer Selection Prototype'),
@@ -2274,6 +2175,8 @@ void main() {
       await tester.pumpAndSettle();
 
       final listScroll = find.byType(Scrollable).first;
+      await tester.tap(find.text('Paint').first);
+      await tester.pumpAndSettle();
       final duskChip = find.text('Dusk');
       await tester.scrollUntilVisible(duskChip, 200, scrollable: listScroll);
       await tester.ensureVisible(duskChip);
@@ -2354,6 +2257,8 @@ void main() {
 
       // Switch debug view to Normals and enable Dev HUD
       final listScroll = find.byType(Scrollable).first;
+      await tester.tap(find.text('Paint').first);
+      await tester.pumpAndSettle();
       final normalsChip = find.text('Normals');
       await tester.ensureVisible(normalsChip);
       await tester.pumpAndSettle();
@@ -2417,6 +2322,8 @@ void main() {
       await tester.pumpAndSettle();
 
       final listScroll = find.byType(Scrollable).first;
+      await tester.tap(find.text('Paint').first);
+      await tester.pumpAndSettle();
       final previewChip = find.text('Preview Quality');
       await tester.scrollUntilVisible(previewChip, 180, scrollable: listScroll);
       await tester.ensureVisible(previewChip);
@@ -2509,6 +2416,8 @@ void main() {
       await tester.pumpAndSettle();
 
       final listScroll = find.byType(Scrollable).first;
+      await tester.tap(find.text('Terrain').first);
+      await tester.pumpAndSettle();
       final canyonChip = find.text('Terraced Canyons');
       await tester.scrollUntilVisible(canyonChip, 180, scrollable: listScroll);
       await tester.ensureVisible(canyonChip);
@@ -2586,6 +2495,8 @@ void main() {
       await tester.pumpAndSettle();
 
       final listScroll = find.byType(Scrollable).first;
+      await tester.tap(find.text('Terrain').first);
+      await tester.pumpAndSettle();
       final terrChip = find.text('2×2 Territories (7.2)');
       await tester.scrollUntilVisible(terrChip, 200, scrollable: listScroll);
       await tester.ensureVisible(terrChip);
@@ -2650,6 +2561,8 @@ void main() {
       await tester.pumpAndSettle();
 
       final listScroll = find.byType(Scrollable).first;
+      await tester.tap(find.text('Water').first);
+      await tester.pumpAndSettle();
       final waterChip = find.text('River & Waterfall (7.3)');
       await tester.scrollUntilVisible(waterChip, 200, scrollable: listScroll);
       await tester.ensureVisible(waterChip);
@@ -2725,6 +2638,8 @@ void main() {
       await tester.pumpAndSettle();
 
       final listScroll = find.byType(Scrollable).first;
+      await tester.tap(find.text('Foliage').first);
+      await tester.pumpAndSettle();
       final vegChip = find.text('Forest & Props (7.4)');
       await tester.scrollUntilVisible(vegChip, 200, scrollable: listScroll);
       await tester.ensureVisible(vegChip);
@@ -2799,6 +2714,8 @@ void main() {
       await tester.pumpAndSettle();
 
       final listScroll = find.byType(Scrollable).first;
+      await tester.tap(find.text('Objects').first);
+      await tester.pumpAndSettle();
       final towerChip = find.text('Watchtower');
       await tester.scrollUntilVisible(towerChip, 200, scrollable: listScroll);
       await tester.ensureVisible(towerChip);
@@ -2865,6 +2782,8 @@ void main() {
       await tester.pumpAndSettle();
 
       final listScroll = find.byType(Scrollable).first;
+      await tester.tap(find.text('Objects').first);
+      await tester.pumpAndSettle();
       final streamChip = find.text('World Stream (7.6)');
       await tester.scrollUntilVisible(streamChip, 220, scrollable: listScroll);
       await tester.ensureVisible(streamChip);
@@ -2908,6 +2827,8 @@ void main() {
       await tester.pumpAndSettle();
 
       final listScroll = find.byType(Scrollable).first;
+      await tester.tap(find.text('Terrain').first);
+      await tester.pumpAndSettle();
       final saveIdChip = find.text('Save Identity');
       await tester.scrollUntilVisible(saveIdChip, 200, scrollable: listScroll);
       await tester.ensureVisible(saveIdChip);
@@ -3421,7 +3342,7 @@ void main() {
         await tester.scrollUntilVisible(f.first, 240, scrollable: scroll);
         expect(f, findsWidgets);
       }
-      expect(find.text('About LOKARA'), findsNothing);
+      expect(find.text('About LOKARA'), findsOneWidget);
       expect(find.text('Sign Out'), findsNothing);
     },
   );
@@ -3628,21 +3549,11 @@ void main() {
         'Foliage',
         'Paths',
         'Anchors',
-        'Terrain Brush',
-        'Raise',
-        'Lower',
-        'Smooth',
-        'Flatten',
-        'Brush Size',
-        'Strength',
         'World Layers',
         'Selected Object',
         'Duplicate',
         'Snap',
         'Delete',
-        'Semantic Anchors',
-        'waterfall_viewpoint',
-        'Add anchor',
         'Scene Budget',
         'Triangles',
         'Memory',
@@ -4676,24 +4587,23 @@ void main() {
       for (final label in const [
         'Space, cache and downloads',
         'Clean Up',
-        'Unused models',
-        'Old render previews',
+        'Cache',
+        'Render Previews',
         'Downloads',
-        'Terrain Pack',
-        'World Generator v2.0',
-        'Audio Composer',
-        'Pause All',
-        'Clear Cache',
+        'No active downloads',
+        'Installed Models',
+        'Download Settings',
+        'Wi-Fi only',
       ]) {
         expect(find.text(label), findsWidgets);
       }
 
-      final clearBtn = find.text('Clear Cache');
+      final clearBtn = find.text('Clear').first;
       await tester.ensureVisible(clearBtn);
       await tester.pumpAndSettle();
       await tester.tap(clearBtn);
       await tester.pump();
-      expect(find.text('Cache 0.0 GB'), findsOneWidget);
+      expect(find.textContaining('Cache is already clean'), findsOneWidget);
     },
   );
 
@@ -4739,7 +4649,7 @@ void main() {
         'System Health',
         'App',
         'Rust Core',
-        'GPU and Vulkan',
+        'GPU & Renderer',
         'AI Runtime',
         'Performance Monitor',
         'RAM',

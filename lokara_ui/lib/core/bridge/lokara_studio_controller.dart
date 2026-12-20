@@ -329,6 +329,9 @@ class LokaraStudioController extends ChangeNotifier {
   int _deviceTotalRamMb = 4096;
   int _deviceAvailRamMb = 2048;
   int _deviceAvailStorageMb = 2048;
+  int _deviceTotalStorageMb = 0;
+  LokaraDeviceTelemetry? _deviceTelemetry;
+  int _snapshotVersion = 0;
   String? _lastBridgeError;
   LokaraProductScopeSpec _productSpec = LokaraProductScopeSpec.fallbackV1();
   LokaraTechInvestigationSpec _techSpec =
@@ -380,6 +383,9 @@ class LokaraStudioController extends ChangeNotifier {
   int get deviceTotalRamMb => _deviceTotalRamMb;
   int get deviceAvailRamMb => _deviceAvailRamMb;
   int get deviceAvailStorageMb => _deviceAvailStorageMb;
+  int get deviceTotalStorageMb => _deviceTotalStorageMb;
+  LokaraDeviceTelemetry? get deviceTelemetry => _deviceTelemetry;
+  int get snapshotVersion => _snapshotVersion;
   String? get lastBridgeError => _lastBridgeError;
   Locale get locale => _locale;
   LokaraProductScopeSpec get productSpec => _productSpec;
@@ -1125,6 +1131,18 @@ class LokaraStudioController extends ChangeNotifier {
         _deviceTotalRamMb = env.totalRamMb;
         _deviceAvailRamMb = env.availRamMb;
         _deviceAvailStorageMb = env.availStorageMb;
+        _deviceTotalStorageMb = env.totalStorageMb;
+      }
+      final tel = await LokaraPlatformChannels.getDeviceTelemetry().timeout(
+        const Duration(milliseconds: 250),
+        onTimeout: () => null,
+      );
+      if (tel != null) {
+        _deviceTelemetry = tel;
+        if (tel.totalRamMb > 0) _deviceTotalRamMb = tel.totalRamMb;
+        if (tel.availRamMb > 0) _deviceAvailRamMb = tel.availRamMb;
+        if (tel.availStorageMb > 0) _deviceAvailStorageMb = tel.availStorageMb;
+        if (tel.totalStorageMb > 0) _deviceTotalStorageMb = tel.totalStorageMb;
       }
     } catch (_) {
       // Fallback handled below when channel is unavailable on host desktop
@@ -4145,5 +4163,226 @@ explanation: "$safeExpl"
         .replaceAll(RegExp(r'/data/data/\S+'), '<REDACTED_PATH>')
         .replaceAll(RegExp(r'/storage/emulated/0/\S+'), '<REDACTED_PATH>')
         .replaceAll(RegExp(r'/Users/\S+'), '<REDACTED_PATH>');
+  }
+
+  /// Refreshes real Android RAM, storage, CPU, thermal, and device metadata.
+  Future<LokaraDeviceTelemetry?> refreshDeviceTelemetry() async {
+    try {
+      final tel = await LokaraPlatformChannels.getDeviceTelemetry().timeout(
+        const Duration(milliseconds: 400),
+        onTimeout: () => null,
+      );
+      if (tel != null) {
+        _deviceTelemetry = tel;
+        if (tel.totalRamMb > 0) _deviceTotalRamMb = tel.totalRamMb;
+        if (tel.availRamMb > 0) _deviceAvailRamMb = tel.availRamMb;
+        if (tel.availStorageMb > 0) _deviceAvailStorageMb = tel.availStorageMb;
+        if (tel.totalStorageMb > 0) _deviceTotalStorageMb = tel.totalStorageMb;
+        notifyListeners();
+      }
+      return tel;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Path to a project's disposable viewport snapshot thumbnail (`cache/thumbnail.png`).
+  String? getProjectSnapshotPath(String projectId) {
+    if (_runtimeDataDir.isEmpty || projectId.trim().isEmpty) return null;
+    return '$_runtimeDataDir/projects/$projectId/cache/thumbnail.png';
+  }
+
+  void notifySnapshotUpdated() {
+    _snapshotVersion += 1;
+    notifyListeners();
+  }
+
+  /// Lists real exported files under `<runtimeDataDir>/exports/` (empty when none exist).
+  List<({String name, String kind, String sizeLabel, DateTime modified})>
+  listRealExports() {
+    if (_runtimeDataDir.isEmpty) return const [];
+    try {
+      final dir = Directory('$_runtimeDataDir/exports');
+      if (!dir.existsSync()) return const [];
+      final out =
+          <({String name, String kind, String sizeLabel, DateTime modified})>[];
+      for (final entity in dir.listSync(recursive: true)) {
+        if (entity is! File) continue;
+        final lower = entity.path.toLowerCase();
+        final kind = lower.endsWith('.mp4')
+            ? 'Video'
+            : (lower.endsWith('.png') || lower.endsWith('.jpg'))
+            ? 'Image'
+            : (lower.endsWith('.stl') || lower.endsWith('.3mf'))
+            ? '3D Print'
+            : 'Export';
+        final stat = entity.statSync();
+        final bytes = stat.size;
+        final sizeLabel = bytes >= 1024 * 1024
+            ? '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB'
+            : '${(bytes / 1024).toStringAsFixed(0)} KB';
+        final name = entity.path.split('/').last;
+        out.add((
+          name: name,
+          kind: kind,
+          sizeLabel: sizeLabel,
+          modified: stat.modified,
+        ));
+      }
+      out.sort((a, b) => b.modified.compareTo(a.modified));
+      return out.take(6).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  int _dirSizeBytes(Directory dir) {
+    if (!dir.existsSync()) return 0;
+    var total = 0;
+    try {
+      for (final entity in dir.listSync(recursive: true, followLinks: false)) {
+        if (entity is File) {
+          total += entity.lengthSync();
+        }
+      }
+    } catch (_) {
+      return total;
+    }
+    return total;
+  }
+
+  /// Real recursive on-disk storage breakdown (`bytes`) for Storage Manager.
+  ({
+    int projectsBytes,
+    int modelsBytes,
+    int assetsBytes,
+    int cacheBytes,
+    int previewsBytes,
+    int deviceTotalBytes,
+    int deviceAvailBytes,
+  })
+  computeStorageBreakdown() {
+    if (_runtimeDataDir.isEmpty) {
+      return (
+        projectsBytes: 0,
+        modelsBytes: 0,
+        assetsBytes: 0,
+        cacheBytes: 0,
+        previewsBytes: 0,
+        deviceTotalBytes: _deviceTotalStorageMb * 1024 * 1024,
+        deviceAvailBytes: _deviceAvailStorageMb * 1024 * 1024,
+      );
+    }
+    final projectsRoot = Directory('$_runtimeDataDir/projects');
+    var cacheBytes = _dirSizeBytes(Directory('$_runtimeDataDir/cache'));
+    if (projectsRoot.existsSync()) {
+      try {
+        for (final entry in projectsRoot.listSync(followLinks: false)) {
+          if (entry is Directory) {
+            cacheBytes += _dirSizeBytes(Directory('${entry.path}/cache'));
+          }
+        }
+      } catch (_) {}
+    }
+    final modelsBytes = _dirSizeBytes(Directory('$_runtimeDataDir/models'));
+    final assetsBytes = _dirSizeBytes(Directory('$_runtimeDataDir/assets'));
+    final previewsBytes = _dirSizeBytes(
+      Directory('$_runtimeDataDir/exports/previews'),
+    );
+    final rawProjectsBytes = _dirSizeBytes(projectsRoot);
+    final projectsBytes = (rawProjectsBytes - cacheBytes).clamp(
+      0,
+      rawProjectsBytes,
+    );
+    return (
+      projectsBytes: projectsBytes,
+      modelsBytes: modelsBytes,
+      assetsBytes: assetsBytes,
+      cacheBytes: cacheBytes,
+      previewsBytes: previewsBytes,
+      deviceTotalBytes: _deviceTotalStorageMb * 1024 * 1024,
+      deviceAvailBytes: _deviceAvailStorageMb * 1024 * 1024,
+    );
+  }
+
+  /// Safely deletes disposable cache & stale temp files without touching project source data.
+  int clearGlobalDisposableCache() {
+    var freed = 0;
+    if (_runtimeDataDir.isEmpty) return 0;
+    try {
+      for (final p in _projects) {
+        clearProjectCache(p.projectId);
+      }
+    } catch (_) {}
+    final cacheDir = Directory('$_runtimeDataDir/cache');
+    if (cacheDir.existsSync()) {
+      freed += _dirSizeBytes(cacheDir);
+      try {
+        cacheDir.deleteSync(recursive: true);
+      } catch (_) {}
+    }
+    final projectsRoot = Directory('$_runtimeDataDir/projects');
+    if (projectsRoot.existsSync()) {
+      try {
+        for (final entry in projectsRoot.listSync(followLinks: false)) {
+          if (entry is Directory) {
+            final cDir = Directory('${entry.path}/cache');
+            if (cDir.existsSync()) {
+              freed += _dirSizeBytes(cDir);
+              cDir.deleteSync(recursive: true);
+            }
+          }
+        }
+      } catch (_) {}
+    }
+    notifySnapshotUpdated();
+    return freed;
+  }
+
+  /// Deletes stale render preview files older than 7 days (or all in `exports/previews/`).
+  int deleteOldRenderPreviews() {
+    if (_runtimeDataDir.isEmpty) return 0;
+    final previewDir = Directory('$_runtimeDataDir/exports/previews');
+    if (!previewDir.existsSync()) return 0;
+    final freed = _dirSizeBytes(previewDir);
+    try {
+      previewDir.deleteSync(recursive: true);
+    } catch (_) {}
+    notifyListeners();
+    return freed;
+  }
+
+  /// Saves user feedback locally & atomically under `<runtimeDataDir>/feedback/`.
+  Future<String?> saveLocalFeedback({
+    required String category,
+    required String message,
+    required bool includeDiagnostics,
+  }) async {
+    final trimmed = message.trim();
+    if (trimmed.isEmpty) return null;
+    final root = _runtimeDataDir.isNotEmpty
+        ? '$_runtimeDataDir/feedback'
+        : '${Directory.systemTemp.path}/lokara_feedback';
+    final now = DateTime.now().toUtc();
+    final record = <String, dynamic>{
+      'timestamp_utc': now.toIso8601String(),
+      'app_version': _buildInfo.appVersion,
+      'category': category,
+      'message': trimmed,
+      if (includeDiagnostics)
+        'diagnostics_sanitized': buildSanitizedTextReport(),
+    };
+    try {
+      final dir = Directory(root)..createSync(recursive: true);
+      final stamp = now.millisecondsSinceEpoch;
+      final out = File('${dir.path}/feedback_$stamp.json');
+      final tmp = File('${out.path}.tmp');
+      await tmp.writeAsString(jsonEncode(record), flush: true);
+      if (out.existsSync()) out.deleteSync();
+      tmp.renameSync(out.path);
+      return out.path;
+    } catch (_) {
+      return null;
+    }
   }
 }

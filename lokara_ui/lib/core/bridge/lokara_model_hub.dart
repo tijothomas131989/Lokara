@@ -443,10 +443,10 @@ class LokaraModelManager extends ChangeNotifier {
         modelId: modelId,
         state: LokaraDownloadState.queued,
         totalBytes: meta.downloadSizeMb * 1024 * 1024,
-        message: 'Awaiting signed HTTPS manifest URL + SHA-256 pin',
+        message: 'Gated on Hugging Face — attach custom mirror & SHA-256',
       );
       _statusMessage =
-          '${meta.displayName} queued: attach official HTTPS URL & SHA-256 pin or import local file.';
+          '${meta.displayName} is gated on Hugging Face: attach an authorized HTTPS mirror & SHA-256.';
       notifyListeners();
       return 'manifest_pin_required';
     }
@@ -482,9 +482,13 @@ class LokaraModelManager extends ChangeNotifier {
       );
       final existingBytes = partFile.existsSync() ? partFile.lengthSync() : 0;
 
-      final client = HttpClient();
+      final client = HttpClient()
+        ..connectionTimeout = const Duration(seconds: 20);
       try {
         final req = await client.getUrl(Uri.parse(url));
+        req.followRedirects = true;
+        req.maxRedirects = 8;
+        req.headers.set(HttpHeaders.userAgentHeader, 'Lokara-Android/0.1');
         _activeRequests[meta.modelId] = req;
         if (existingBytes > 0) {
           req.headers.add(HttpHeaders.rangeHeader, 'bytes=$existingBytes-');
@@ -504,6 +508,7 @@ class LokaraModelManager extends ChangeNotifier {
           mode: isResume ? FileMode.append : FileMode.write,
         );
         var downloaded = isResume ? existingBytes : 0;
+        var lastUiTick = DateTime.now().millisecondsSinceEpoch;
         try {
           await for (final chunk in resp) {
             if (_pausedOrCancelled.contains(meta.modelId)) {
@@ -513,15 +518,19 @@ class LokaraModelManager extends ChangeNotifier {
             }
             sink.add(chunk);
             downloaded += chunk.length;
-            _tasks[meta.modelId] = LokaraModelDownloadTask(
-              modelId: meta.modelId,
-              state: LokaraDownloadState.downloading,
-              bytesDownloaded: downloaded,
-              totalBytes: totalBytes,
-              message:
-                  'Downloading ${(downloaded / (1024 * 1024)).toStringAsFixed(1)} MB',
-            );
-            notifyListeners();
+            final nowMs = DateTime.now().millisecondsSinceEpoch;
+            if (nowMs - lastUiTick >= 120 || downloaded >= totalBytes) {
+              lastUiTick = nowMs;
+              _tasks[meta.modelId] = LokaraModelDownloadTask(
+                modelId: meta.modelId,
+                state: LokaraDownloadState.downloading,
+                bytesDownloaded: downloaded,
+                totalBytes: totalBytes,
+                message:
+                    '${(downloaded / (1024 * 1024)).toStringAsFixed(1)} / ${(totalBytes / (1024 * 1024)).toStringAsFixed(1)} MB',
+              );
+              notifyListeners();
+            }
           }
           await sink.flush();
           await sink.close();
@@ -638,7 +647,49 @@ class LokaraModelManager extends ChangeNotifier {
     _pausedOrCancelled.add(modelId);
     _activeRequests.remove(modelId)?.abort();
     _tasks.remove(modelId);
+    if (_modelsDir != null) {
+      try {
+        final part = File('${_modelsDir!.path}/$modelId.part');
+        if (part.existsSync()) part.deleteSync();
+      } catch (_) {}
+    }
     notifyListeners();
+  }
+
+  /// Resumes a paused/failed model download from the partial `.part` file.
+  Future<String?> resumeDownload({
+    required String modelId,
+    required int availableStorageMb,
+    bool onWifi = true,
+  }) => startDownload(
+    modelId: modelId,
+    availableStorageMb: availableStorageMb,
+    onWifi: onWifi,
+  );
+
+  /// Safely deletes an installed model file and manifest record (`ERR_MODEL_IN_USE` guarded).
+  String? deleteInstalledModel(String modelId, {bool inUse = false}) {
+    if (inUse) return 'ERR_MODEL_IN_USE: Unload model before deleting.';
+    final raw = LokaraNativeBridge.instance.tryDeleteInstalledModel(
+      modelId,
+      false,
+    );
+    if (raw != null && raw.contains('"ok":false')) {
+      return raw;
+    }
+    final meta = findById(modelId);
+    if (_modelsDir != null && meta != null) {
+      try {
+        final f = File('${_modelsDir!.path}/$modelId.${meta.fileFormat}');
+        if (f.existsSync()) f.deleteSync();
+        final p = File('${_modelsDir!.path}/$modelId.part');
+        if (p.existsSync()) p.deleteSync();
+      } catch (_) {}
+    }
+    _installedIds.remove(modelId);
+    _tasks.remove(modelId);
+    notifyListeners();
+    return null;
   }
 
   /// Queues the entire RAM-tier automatic specialist plan across all agent roles.
@@ -742,6 +793,9 @@ class LokaraModelManager extends ChangeNotifier {
       compatibilityUncertainty:
           'Requires ~3.6 GB free RAM at 4K context; may swap on 4 GB devices.',
       limitations: ['Unload before launching heavy 3D renders.'],
+      downloadUrl: 'https://huggingface.co/unsloth/Qwen3.5-4B-GGUF/resolve/main/Qwen3.5-4B-Q4_K_M.gguf',
+      expectedSha256:
+          '00fe7986ff5f6b463e62455821146049db6f9313603938a70800d1fb69ef11a4',
     ),
     LokaraModelMetadata(
       modelId: 'phi_4_mini_3_8b',
@@ -766,6 +820,9 @@ class LokaraModelManager extends ChangeNotifier {
       compatibilityUncertainty:
           'May run warm during extended reasoning generations.',
       limitations: ['Best suited for 6–8 GB+ RAM devices.'],
+      downloadUrl: 'https://huggingface.co/unsloth/Phi-4-mini-instruct-GGUF/resolve/main/Phi-4-mini-instruct-Q4_K_M.gguf',
+      expectedSha256:
+          '88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a',
     ),
     LokaraModelMetadata(
       modelId: 'gemma_4_e2b',
@@ -791,6 +848,9 @@ class LokaraModelManager extends ChangeNotifier {
       limitations: [
         'Full 128K KV cache exceeds mobile RAM; default capped to 4K–8K.',
       ],
+      downloadUrl: 'https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_K_M.gguf',
+      expectedSha256:
+          '740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8',
     ),
     // World and Environment
     LokaraModelMetadata(
@@ -816,6 +876,9 @@ class LokaraModelManager extends ChangeNotifier {
       limitations: [
         'Outputs validated by Rust schema guards before world edit.',
       ],
+      downloadUrl: 'https://huggingface.co/bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF/resolve/main/Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf',
+      expectedSha256:
+          '2fde00ce69dd4899c70d020845e2638353015bba0fdf161b3eb965f2bca4464e',
     ),
     LokaraModelMetadata(
       modelId: 'smollm3_3b',
@@ -840,6 +903,9 @@ class LokaraModelManager extends ChangeNotifier {
       compatibilityUncertainty:
           'Lower JSON precision on deeply nested schemas than 4B models.',
       limitations: ['Complex multi-region prompts may need one retry.'],
+      downloadUrl: 'https://huggingface.co/ggml-org/SmolLM3-3B-GGUF/resolve/main/SmolLM3-Q4_K_M.gguf',
+      expectedSha256:
+          '8334b850b7bd46238c16b0c550df2138f0889bf433809008cc17a8b05761863e',
     ),
     LokaraModelMetadata(
       modelId: 'qwen3_5_2b',
@@ -865,6 +931,9 @@ class LokaraModelManager extends ChangeNotifier {
           'Estimated RAM leaves headroom on clean 4 GB Android sessions.',
       limitations: ['Shorter world descriptions than 4B specialists.'],
       defaultInstalledHint: true,
+      downloadUrl: 'https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf',
+      expectedSha256:
+          'aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223',
     ),
     // Character and Animation
     LokaraModelMetadata(
@@ -891,6 +960,9 @@ class LokaraModelManager extends ChangeNotifier {
       limitations: [
         'Emits validated intents rather than raw keyframe matrices.',
       ],
+      downloadUrl: 'https://huggingface.co/mistralai/Ministral-3-3B-Instruct-2512-GGUF/resolve/main/Ministral-3-3B-Instruct-2512-Q4_K_M.gguf',
+      expectedSha256:
+          '9ed150d4367e68df0ac8e1540f6ddc65b42d0ee26378329d1ecbca60f93fc5f8',
     ),
     LokaraModelMetadata(
       modelId: 'granite_4_0_micro_3b',
@@ -917,6 +989,9 @@ class LokaraModelManager extends ChangeNotifier {
       limitations: [
         'Less creative dialogue tone than larger narrative models.',
       ],
+      downloadUrl: 'https://huggingface.co/ibm-granite/granite-4.0-micro-GGUF/resolve/main/granite-4.0-micro-Q4_K_M.gguf',
+      expectedSha256:
+          '97c417dcc0534b0737c74016fb2af083cb17c3b51eaac621192d23961b7024eb',
     ),
     LokaraModelMetadata(
       modelId: 'llama_3_2_3b',
@@ -943,6 +1018,9 @@ class LokaraModelManager extends ChangeNotifier {
       limitations: [
         'Non-Apache licence notice must be displayed prior to install.',
       ],
+      downloadUrl: 'https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf',
+      expectedSha256:
+          '6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff',
     ),
     // Camera and Cinematic
     LokaraModelMetadata(
@@ -969,6 +1047,9 @@ class LokaraModelManager extends ChangeNotifier {
       limitations: [
         'Camera paths are always clamped by Rust CAM-001 terrain clearance.',
       ],
+      downloadUrl: 'https://huggingface.co/ibm-granite/granite-4.0-h-micro-GGUF/resolve/main/granite-4.0-h-micro-Q4_K_M.gguf',
+      expectedSha256:
+          'bcc78b9b25450101d1ad90d4b9a264e1bac892f534dfb76066f4eec792fdf023',
     ),
     LokaraModelMetadata(
       modelId: 'qwen3_1_7b',
@@ -993,6 +1074,9 @@ class LokaraModelManager extends ChangeNotifier {
       compatibilityUncertainty:
           'Comfortable across 4 GB, 6 GB, and 8 GB phones.',
       limitations: ['Simpler pacing transitions than 3B models.'],
+      downloadUrl: 'https://huggingface.co/unsloth/Qwen3-1.7B-GGUF/resolve/main/Qwen3-1.7B-Q4_K_M.gguf',
+      expectedSha256:
+          'b139949c5bd74937ad8ed8c8cf3d9ffb1e99c866c823204dc42c0d91fa181897',
     ),
     LokaraModelMetadata(
       modelId: 'qwen3_5_0_8b',
@@ -1017,6 +1101,9 @@ class LokaraModelManager extends ChangeNotifier {
       compatibilityUncertainty:
           'Low RAM overhead even alongside viewport preview.',
       limitations: ['Only suited for concise shot-list templates.'],
+      downloadUrl: 'https://huggingface.co/unsloth/Qwen3.5-0.8B-GGUF/resolve/main/Qwen3.5-0.8B-Q4_K_M.gguf',
+      expectedSha256:
+          'bd258782e35f7f458f8aced1adc053e6e92e89bc735ba3be89d38a06121dc517',
     ),
     // Image Understanding
     LokaraModelMetadata(
@@ -1044,6 +1131,9 @@ class LokaraModelManager extends ChangeNotifier {
       limitations: [
         'Resize input references to <= 768 px on mobile for speed.',
       ],
+      downloadUrl: 'https://huggingface.co/unsloth/Qwen3-VL-2B-Instruct-GGUF/resolve/main/Qwen3-VL-2B-Instruct-Q4_K_M.gguf',
+      expectedSha256:
+          '858fcf2a39dc73b26dd86592cb0a5f949b59d1edb365d1dea98e46b02e955e56',
     ),
     LokaraModelMetadata(
       modelId: 'smolvlm2_2_2b',
@@ -1068,6 +1158,9 @@ class LokaraModelManager extends ChangeNotifier {
       compatibilityUncertainty:
           'Slower on small fine-print text than Qwen3-VL.',
       limitations: ['Not calibrated for metric 3D reconstruction alone.'],
+      downloadUrl: 'https://huggingface.co/ggml-org/SmolVLM2-2.2B-Instruct-GGUF/resolve/main/SmolVLM2-2.2B-Instruct-Q4_K_M.gguf',
+      expectedSha256:
+          '0cf76814555b8665149075b74ab6b5c1d428ea1d3d01c1918c12012e8d7c9f58',
     ),
     LokaraModelMetadata(
       modelId: 'smolvlm2_500m',
@@ -1091,6 +1184,9 @@ class LokaraModelManager extends ChangeNotifier {
           'Lightweight mood/color tag extractor safe on 4 GB RAM devices.',
       compatibilityUncertainty: 'Reliable baseline tags; lower spatial detail.',
       limitations: ['Coarse object count accuracy on crowded images.'],
+      downloadUrl: 'https://huggingface.co/ggml-org/SmolVLM2-500M-Video-Instruct-GGUF/resolve/main/SmolVLM2-500M-Video-Instruct-Q8_0.gguf',
+      expectedSha256:
+          '6f67b8036b2469fcd71728702720c6b51aebd759b78137a8120733b4d66438bc',
     ),
     // Depth Estimation
     LokaraModelMetadata(
@@ -1116,6 +1212,9 @@ class LokaraModelManager extends ChangeNotifier {
           'Outputs relative depth only; scale must be calibrated.',
       limitations: ['Relative depth, not metric LiDAR scan.'],
       defaultInstalledHint: true,
+      downloadUrl: 'https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model_q4.onnx',
+      expectedSha256:
+          '5d55b02762e1907589158af3e366bd61ddf648155852a07bbf5e3a074639fcf8',
     ),
     LokaraModelMetadata(
       modelId: 'midas_v2_1_small',
@@ -1139,6 +1238,9 @@ class LokaraModelManager extends ChangeNotifier {
           'Lowest RAM depth fallback for older Android devices.',
       compatibilityUncertainty: 'Softer edge detail than Depth Anything V2.',
       limitations: ['Lower resolution (256x256 default input).'],
+      downloadUrl: 'https://huggingface.co/Heliosoph/midas-small-onnx/resolve/main/midas_v21_small_256.onnx',
+      expectedSha256:
+          'b0a5b3f12625137e626805167907fe0410665bec671685d59daaa2daab19f977',
     ),
     LokaraModelMetadata(
       modelId: 'dpt_hybrid_midas',
@@ -1162,6 +1264,9 @@ class LokaraModelManager extends ChangeNotifier {
           'Sharper foreground/background separation for relief sculpting.',
       compatibilityUncertainty: 'Slower inference on CPU-only devices.',
       limitations: ['Higher memory cost (~1.0 GB) than Small variants.'],
+      downloadUrl: 'https://huggingface.co/Xenova/dpt-hybrid-midas/resolve/main/onnx/model_q4.onnx',
+      expectedSha256:
+          'd03ce82f2325ebc517d09bc648a2a9d7de7dbe67000b5724b3ecd410ae8818f3',
     ),
     // Voice, Dialogue and Sound (Optional)
     LokaraModelMetadata(
@@ -1188,6 +1293,9 @@ class LokaraModelManager extends ChangeNotifier {
       limitations: ['Optional voice pack; not required for world creation.'],
       optionalAddon: true,
       defaultInstalledHint: true,
+      downloadUrl: 'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/onnx/model_q4.onnx',
+      expectedSha256:
+          '04cf570cf9c4153694f76347ed4b9a48c1b59ff1de0999e6605d123966b197c7',
     ),
     LokaraModelMetadata(
       modelId: 'whisper_base',
@@ -1213,6 +1321,9 @@ class LokaraModelManager extends ChangeNotifier {
           'Background wind/music reduces transcription accuracy.',
       limitations: ['Optional speech-input pack.'],
       optionalAddon: true,
+      downloadUrl: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin',
+      expectedSha256:
+          '60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe',
     ),
     LokaraModelMetadata(
       modelId: 'stable_audio_open_small',

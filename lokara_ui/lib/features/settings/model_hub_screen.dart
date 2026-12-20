@@ -207,31 +207,66 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                   ),
                 ),
                 const SizedBox(height: 12),
-                Text(
-                  promptForPin
-                      ? 'Attach Verified HTTPS Download Source (SHA-256 Required)'
-                      : 'Optional Manifest Pin (HTTPS + SHA-256)',
-                  style: Theme.of(ctx).textTheme.labelMedium
-                      ?.copyWith(color: gold, fontWeight: FontWeight.w700),
-                ),
-                const SizedBox(height: 6),
-                TextField(
-                  controller: urlCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'HTTPS model URL',
-                    hintText: 'https://.../model.gguf',
-                    isDense: true,
+                LokaraBevelCard(
+                  borderRadius: 14,
+                  lipHeight: 2,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 8,
+                  ),
+                  child: Column(
+                    children: [
+                      Icon(
+                        model.hasVerifiedPin
+                            ? Icons.verified_rounded
+                            : Icons.lock_outline_rounded,
+                        size: 20,
+                        color: model.hasVerifiedPin ? c.success : gold,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        model.hasVerifiedPin
+                            ? 'Ready for direct Hugging Face download (SHA-256 verified)'
+                            : 'Gated licence on Hugging Face — attach custom HTTPS mirror below',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                          color: model.hasVerifiedPin ? c.success : c.warning,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
                 const SizedBox(height: 8),
-                TextField(
-                  controller: shaCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Expected SHA-256 (64 hex)',
-                    isDense: true,
+                ExpansionTile(
+                  initiallyExpanded: promptForPin && !model.hasVerifiedPin,
+                  tilePadding: EdgeInsets.zero,
+                  title: Text(
+                    'Advanced: Custom Mirror & SHA-256',
+                    style: Theme.of(ctx).textTheme.labelMedium
+                        ?.copyWith(color: gold, fontWeight: FontWeight.w700),
                   ),
+                  children: [
+                    TextField(
+                      controller: urlCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'HTTPS model URL',
+                        hintText: 'https://.../model.gguf',
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextField(
+                      controller: shaCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Expected SHA-256 (64 hex)',
+                        isDense: true,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
                 Row(
                   children: [
                     Expanded(
@@ -243,18 +278,26 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: LokaraBevelButton(
-                        label: 'Save Pin & Get',
+                        label: model.hasVerifiedPin
+                            ? 'Download Now'
+                            : 'Save Pin & Get',
                         minHeight: 42,
                         borderRadius: 12,
                         onPressed: () async {
-                          final err = _mgr.pinDownloadSource(
-                            modelId: model.modelId,
-                            httpsUrl: urlCtrl.text,
-                            expectedSha256: shaCtrl.text,
-                          );
-                          if (err != null) {
-                            _showMsg(err);
-                            return;
+                          if (!model.hasVerifiedPin ||
+                              urlCtrl.text.trim() !=
+                                  (model.downloadUrl ?? '').trim() ||
+                              shaCtrl.text.trim() !=
+                                  (model.expectedSha256 ?? '').trim()) {
+                            final err = _mgr.pinDownloadSource(
+                              modelId: model.modelId,
+                              httpsUrl: urlCtrl.text,
+                              expectedSha256: shaCtrl.text,
+                            );
+                            if (err != null) {
+                              _showMsg(err);
+                              return;
+                            }
                           }
                           Navigator.of(ctx).pop();
                           await _handleGetModel(model);

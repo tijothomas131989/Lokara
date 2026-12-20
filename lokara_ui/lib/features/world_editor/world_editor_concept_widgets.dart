@@ -386,39 +386,39 @@ class WorldEditorToolsGrid extends StatelessWidget {
                         customBorderColor: selected ? gold : null,
                         padding: const EdgeInsets.symmetric(
                           horizontal: 3,
-                          vertical: 7,
+                          vertical: 6,
                         ),
                         onTap: () => onSelectTool(item.$1),
                         semanticLabel: item.$1,
-                        child: SizedBox(
-                          height: 62,
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: [
-                              LokaraThemeIconBadge(
-                                icon: item.$2,
-                                tint: item.$3,
-                                size: 34,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            LokaraThemeIconBadge(
+                              icon: item.$2,
+                              tint: item.$3,
+                              size: 34,
+                            ),
+                            const SizedBox(height: 4),
+                            FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: Text(
+                                item.$1,
+                                maxLines: 1,
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context).textTheme.labelSmall
+                                    ?.copyWith(
+                                      color: selected
+                                          ? c.heading
+                                          : c.textPrimary,
+                                      fontWeight: selected
+                                          ? FontWeight.w800
+                                          : FontWeight.w600,
+                                      fontSize: 10.2,
+                                    ),
                               ),
-                              FittedBox(
-                                fit: BoxFit.scaleDown,
-                                child: Text(
-                                  item.$1,
-                                  maxLines: 1,
-                                  style: Theme.of(context).textTheme.labelSmall
-                                      ?.copyWith(
-                                        color: selected
-                                            ? c.heading
-                                            : c.textPrimary,
-                                        fontWeight: selected
-                                            ? FontWeight.w800
-                                            : FontWeight.w600,
-                                        fontSize: 10.6,
-                                      ),
-                                ),
-                              ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
                       );
                     },
@@ -1066,6 +1066,248 @@ class _BudgetBarRow extends StatelessWidget {
         const SizedBox(height: 4),
         LokaraProgressBar(fraction: fraction, height: 6),
       ],
+    );
+  }
+}
+
+/// Compact horizontal icon-only camera & viewport toolbar placed OUTSIDE/BELOW
+/// the 3D viewport so terrain and models remain completely unobstructed.
+class WorldEditorViewportIconBar extends StatelessWidget {
+  const WorldEditorViewportIconBar({
+    super.key,
+    required this.cameraMode,
+    required this.isFullscreen,
+    required this.onSelectCameraMode,
+    required this.onFocus,
+    required this.onReset,
+    required this.onReseed,
+    required this.onCompare,
+    required this.onToggleFullscreen,
+  });
+
+  final String cameraMode;
+  final bool isFullscreen;
+  final ValueChanged<String> onSelectCameraMode;
+  final VoidCallback onFocus;
+  final VoidCallback onReset;
+  final VoidCallback onReseed;
+  final VoidCallback onCompare;
+  final VoidCallback onToggleFullscreen;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = LokaraColors.of(context);
+    final gold = LokaraConceptPalette.goldMid(context);
+
+    Widget iconBtn({
+      required String tooltip,
+      required IconData icon,
+      required VoidCallback onTap,
+      bool active = false,
+    }) {
+      return Tooltip(
+        message: tooltip,
+        child: Semantics(
+          button: true,
+          selected: active,
+          label: tooltip,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(12),
+            onTap: onTap,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 140),
+              width: 38,
+              height: 36,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(12),
+                gradient: active
+                    ? LokaraConceptPalette.orbRingGradient(context)
+                    : null,
+                color: active
+                    ? null
+                    : c.backgroundStart.withValues(alpha: 0.42),
+                border: Border.all(
+                  color: active ? gold : c.cardBorder.withValues(alpha: 0.36),
+                ),
+              ),
+              child: Icon(
+                icon,
+                size: 18,
+                color: active ? c.backgroundStart : c.heading,
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return LokaraBevelCard(
+      borderRadius: 18,
+      lipHeight: 3,
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+      child: SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            iconBtn(
+              tooltip: 'Orbit',
+              icon: Icons.threesixty_rounded,
+              active: cameraMode == 'Orbit',
+              onTap: () => onSelectCameraMode('Orbit'),
+            ),
+            const SizedBox(width: 5),
+            iconBtn(
+              tooltip: 'Pan',
+              icon: Icons.pan_tool_alt_rounded,
+              active: cameraMode == 'Pan',
+              onTap: () => onSelectCameraMode('Pan'),
+            ),
+            const SizedBox(width: 5),
+            iconBtn(
+              tooltip: 'Free-Fly',
+              icon: Icons.flight_rounded,
+              active: cameraMode == 'Free-Fly',
+              onTap: () => onSelectCameraMode('Free-Fly'),
+            ),
+            const SizedBox(width: 6),
+            Container(
+              width: 1,
+              height: 22,
+              color: c.divider.withValues(alpha: 0.45),
+            ),
+            const SizedBox(width: 6),
+            iconBtn(
+              tooltip: 'Focus',
+              icon: Icons.center_focus_strong_rounded,
+              onTap: onFocus,
+            ),
+            const SizedBox(width: 5),
+            iconBtn(
+              tooltip: 'Reset',
+              icon: Icons.restart_alt_rounded,
+              onTap: onReset,
+            ),
+            const SizedBox(width: 5),
+            iconBtn(
+              tooltip: 'Reseed',
+              icon: Icons.casino_rounded,
+              onTap: onReseed,
+            ),
+            const SizedBox(width: 5),
+            iconBtn(
+              tooltip: 'Compare 6.1',
+              icon: Icons.compare_rounded,
+              onTap: onCompare,
+            ),
+            const SizedBox(width: 5),
+            iconBtn(
+              tooltip: isFullscreen ? 'Exit Fullscreen' : 'Fullscreen',
+              icon: isFullscreen
+                  ? Icons.fullscreen_exit_rounded
+                  : Icons.fullscreen_rounded,
+              active: isFullscreen,
+              onTap: onToggleFullscreen,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Dedicated concept card for the **Paths** tool inside World Editor.
+class WorldEditorPathsCard extends StatelessWidget {
+  const WorldEditorPathsCard({
+    super.key,
+    required this.waypoints,
+    required this.onAddWaypoint,
+    required this.onRemoveWaypoint,
+    required this.onFocusWaypoint,
+    required this.onRebuildPath,
+  });
+
+  final List<String> waypoints;
+  final VoidCallback onAddWaypoint;
+  final ValueChanged<int> onRemoveWaypoint;
+  final ValueChanged<String> onFocusWaypoint;
+  final VoidCallback onRebuildPath;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = LokaraColors.of(context);
+    return LokaraBevelCard(
+      borderRadius: 20,
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        children: [
+          Text(
+            'Connected Roads, Bridges & Paths',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.titleSmall
+                ?.copyWith(color: c.heading, fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            'Add connected terrain waypoints to link settlements, bridges, and river trails.',
+            textAlign: TextAlign.center,
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: c.textSecondary, fontSize: 11),
+          ),
+          const SizedBox(height: 10),
+          if (waypoints.isEmpty)
+            Padding(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Text(
+                'No path waypoints yet.',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: c.textMuted),
+              ),
+            )
+          else
+            Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (var i = 0; i < waypoints.length; i++)
+                  InputChip(
+                    avatar: Icon(Icons.route_rounded, size: 15, color: c.info),
+                    label: Text(waypoints[i]),
+                    backgroundColor: c.chipBackground,
+                    onPressed: () => onFocusWaypoint(waypoints[i]),
+                    onDeleted: () => onRemoveWaypoint(i),
+                  ),
+              ],
+            ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: onAddWaypoint,
+                  icon: const Icon(Icons.add_location_alt_outlined, size: 16),
+                  label: const FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text('Add Waypoint'),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: LokaraBevelButton(
+                  label: 'Rebuild Path',
+                  icon: Icons.route_rounded,
+                  minHeight: 40,
+                  borderRadius: 12,
+                  onPressed: onRebuildPath,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

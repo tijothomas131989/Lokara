@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 
 import '../../core/bridge/lokara_platform_channels.dart';
 import '../../core/bridge/lokara_studio_controller.dart';
@@ -42,11 +45,13 @@ class WorldEditorScreen extends StatefulWidget {
     required this.controller,
     this.onBack,
     this.onOpenSettings,
+    this.onFullscreenChanged,
   });
 
   final LokaraStudioController controller;
   final VoidCallback? onBack;
   final VoidCallback? onOpenSettings;
+  final ValueChanged<bool>? onFullscreenChanged;
 
   @override
   State<WorldEditorScreen> createState() => _WorldEditorScreenState();
@@ -119,6 +124,13 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
     'Characters': true,
     'Lights': false,
   };
+  final GlobalKey _viewportCaptureKey = GlobalKey();
+  bool _viewportFullscreen = false;
+  final List<String> _pathWaypoints = <String>[
+    'Village Square',
+    'River Bridge',
+    'Waterfall Overlook',
+  ];
   final List<String> _semanticAnchors = [
     'waterfall_viewpoint',
     'forest_path_start',
@@ -298,6 +310,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
   Future<void> _saveCurrentTerritoryIdentities() async {
     if (_isSavingPersistence) return;
     setState(() => _isSavingPersistence = true);
+    unawaited(_captureProjectSnapshot());
     final pid = widget.controller.activeProject.projectId;
     final seed = _effectiveSeed;
     final now = DateTime.now().toUtc().toIso8601String();
@@ -356,6 +369,51 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
     );
     if (res.ok) {
       await _syncMeshForSeed(seed, forceUpload: true);
+    }
+  }
+
+  void _toggleFullscreen() {
+    final next = !_viewportFullscreen;
+    setState(() => _viewportFullscreen = next);
+    widget.onFullscreenChanged?.call(next);
+  }
+
+  Future<void> _captureProjectSnapshot() async {
+    final pid = widget.controller.activeProject.projectId;
+    final outPath = widget.controller.getProjectSnapshotPath(pid);
+    if (outPath == null || outPath.isEmpty) return;
+    try {
+      bool saved = false;
+      if (_textureId != null) {
+        saved = await LokaraPlatformChannels.captureViewportSnapshot(outPath);
+      }
+      if (!saved) {
+        final boundary =
+            _viewportCaptureKey.currentContext?.findRenderObject()
+                as RenderRepaintBoundary?;
+        if (boundary != null &&
+            boundary.size.width > 8 &&
+            boundary.size.height > 8) {
+          final img = await boundary.toImage(pixelRatio: 1.0);
+          final data = await img.toByteData(format: ui.ImageByteFormat.png);
+          img.dispose();
+          if (data != null) {
+            final bytes = data.buffer.asUint8List();
+            final file = File(outPath);
+            file.parent.createSync(recursive: true);
+            final tmp = File('$outPath.tmp');
+            await tmp.writeAsBytes(bytes, flush: true);
+            if (file.existsSync()) file.deleteSync();
+            tmp.renameSync(file.path);
+            saved = true;
+          }
+        }
+      }
+      if (saved && mounted) {
+        widget.controller.notifySnapshotUpdated();
+      }
+    } catch (_) {
+      // Snapshot capture is strictly best-effort cache generation.
     }
   }
 
@@ -1197,8 +1255,10 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       });
     }
 
-    final viewportPane = LokaraCard(
-      type: LokaraCardType.highlight,
+    final viewportPane = LokaraBevelCard(
+      highlight: true,
+      goldTrim: true,
+      borderRadius: 20,
       padding: EdgeInsets.zero,
       child: SizedBox(
         height: metrics.isMultiPane ? 500 : 390,
@@ -1228,6 +1288,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                         ? Texture(textureId: _textureId!)
                         : (activeMesh != null
                               ? RepaintBoundary(
+                                  key: _viewportCaptureKey,
                                   child: CustomPaint(
                                     painter: LokaraSoftware3dPainter(
                                       mesh: activeMesh,
@@ -1437,69 +1498,31 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                       ),
                     ),
 
-                  // Type C HUD Glass Overlay Control Bar
+                  // Subtle top-right Fullscreen button (controls live OUTSIDE viewport)
                   Positioned(
-                    left: 10,
+                    top: 10,
                     right: 10,
-                    bottom: 10,
-                    child: LokaraCard(
-                      type: LokaraCardType.hudGlass,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 6,
-                      ),
-                      borderRadius: 16,
-                      child: Wrap(
-                        alignment: WrapAlignment.center,
-                        spacing: 6,
-                        runSpacing: 4,
-                        children: [
-                          for (final mode in ['Orbit', 'Pan', 'Free-Fly'])
-                            ChoiceChip(
-                              label: Text(mode),
-                              selected: _cameraMode == mode,
-                              selectedColor: c.chipSelected,
-                              backgroundColor: c.chipBackground,
-                              onSelected: (_) =>
-                                  setState(() => _cameraMode = mode),
+                    child: Tooltip(
+                      message: _viewportFullscreen
+                          ? 'Exit Fullscreen'
+                          : 'Fullscreen',
+                      child: Material(
+                        color: c.hudGlassSurface.withValues(alpha: 0.72),
+                        shape: const CircleBorder(),
+                        child: InkWell(
+                          customBorder: const CircleBorder(),
+                          onTap: _toggleFullscreen,
+                          child: Padding(
+                            padding: const EdgeInsets.all(8),
+                            child: Icon(
+                              _viewportFullscreen
+                                  ? Icons.fullscreen_exit_rounded
+                                  : Icons.fullscreen_rounded,
+                              size: 19,
+                              color: c.hudGlassText,
                             ),
-                          ActionChip(
-                            avatar: const Icon(
-                              Icons.center_focus_strong_outlined,
-                              size: 16,
-                            ),
-                            label: const Text('Focus'),
-                            onPressed: _focusSelectedObject,
                           ),
-                          ActionChip(
-                            avatar: const Icon(
-                              Icons.restart_alt_rounded,
-                              size: 16,
-                            ),
-                            label: const Text('Reset'),
-                            onPressed: _resetView,
-                          ),
-                          ActionChip(
-                            avatar: const Icon(Icons.casino_outlined, size: 16),
-                            label: const Text('Reseed'),
-                            onPressed: () {
-                              setState(() => _seedOffset += 1);
-                              _syncMeshForSeed(
-                                _effectiveSeed,
-                                forceUpload: true,
-                              );
-                            },
-                          ),
-                          ActionChip(
-                            avatar: const Icon(
-                              Icons.compare_outlined,
-                              size: 16,
-                            ),
-                            label: const Text('Compare 6.1'),
-                            onPressed: () =>
-                                _openRendererComparisonSheet(context),
-                          ),
-                        ],
+                        ),
                       ),
                     ),
                   ),
@@ -1511,7 +1534,9 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       ),
     );
 
-    final viewportOverlaysPane = LokaraCard(
+    final viewportOverlaysPane = LokaraBevelCard(
+      borderRadius: 20,
+      padding: const EdgeInsets.all(12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1615,8 +1640,9 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       ),
     );
 
-    final lightingAndLifecyclePane = LokaraCard(
-      type: LokaraCardType.blueprint,
+    final lightingAndLifecyclePane = LokaraBevelCard(
+      borderRadius: 20,
+      padding: const EdgeInsets.all(12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1747,7 +1773,9 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       ),
     );
 
-    final terrainSystemPane = LokaraCard(
+    final terrainSystemPane = LokaraBevelCard(
+      borderRadius: 20,
+      padding: const EdgeInsets.all(12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1858,7 +1886,9 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       ),
     );
 
-    final connectedTerritoriesPane = LokaraCard(
+    final connectedTerritoriesPane = LokaraBevelCard(
+      borderRadius: 20,
+      padding: const EdgeInsets.all(12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -2011,7 +2041,9 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       ),
     );
 
-    final waterSystemPane = LokaraCard(
+    final waterSystemPane = LokaraBevelCard(
+      borderRadius: 20,
+      padding: const EdgeInsets.all(12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -2100,7 +2132,9 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       ),
     );
 
-    final vegetationSystemPane = LokaraCard(
+    final vegetationSystemPane = LokaraBevelCard(
+      borderRadius: 20,
+      padding: const EdgeInsets.all(12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -2204,7 +2238,9 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       ),
     );
 
-    final architectureSystemPane = LokaraCard(
+    final architectureSystemPane = LokaraBevelCard(
+      borderRadius: 20,
+      padding: const EdgeInsets.all(12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -2304,7 +2340,9 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       ),
     );
 
-    final streamingSystemPane = LokaraCard(
+    final streamingSystemPane = LokaraBevelCard(
+      borderRadius: 20,
+      padding: const EdgeInsets.all(12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -2418,7 +2456,9 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       ),
     );
 
-    final visualQualityPane = LokaraCard(
+    final visualQualityPane = LokaraBevelCard(
+      borderRadius: 20,
+      padding: const EdgeInsets.all(12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -2509,7 +2549,9 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       ),
     );
 
-    final hierarchyPane = LokaraCard(
+    final hierarchyPane = LokaraBevelCard(
+      borderRadius: 20,
+      padding: const EdgeInsets.all(12),
       child: Column(
         children: [
           const LokaraSectionHeader(
@@ -2548,6 +2590,215 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       ),
     );
 
+    final viewportIconBar = WorldEditorViewportIconBar(
+      cameraMode: _cameraMode,
+      isFullscreen: _viewportFullscreen,
+      onSelectCameraMode: (mode) => setState(() => _cameraMode = mode),
+      onFocus: _focusSelectedObject,
+      onReset: _resetView,
+      onReseed: () {
+        setState(() => _seedOffset += 1);
+        _syncMeshForSeed(_effectiveSeed, forceUpload: true);
+        unawaited(_captureProjectSnapshot());
+      },
+      onCompare: () => _openRendererComparisonSheet(context),
+      onToggleFullscreen: _toggleFullscreen,
+    );
+
+    final activeToolPanel = switch (_activeWorldTool) {
+      'Terrain' => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const LokaraSectionTitleBar(title: 'Terrain Brush'),
+          const SizedBox(height: 8),
+          WorldEditorBrushCard(
+            brushMode: _brushMode,
+            brushSizeM: _brushSizeM,
+            strengthPct: _brushStrengthPct,
+            onBrushModeChanged: (v) => setState(() => _brushMode = v),
+            onBrushSizeChanged: (v) => setState(() => _brushSizeM = v),
+            onStrengthChanged: (v) => setState(() => _brushStrengthPct = v),
+          ),
+          const SizedBox(height: 12),
+          terrainSystemPane,
+          const SizedBox(height: 12),
+          connectedTerritoriesPane,
+        ],
+      ),
+      'Paint' => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          lightingAndLifecyclePane,
+          const SizedBox(height: 12),
+          viewportOverlaysPane,
+          const SizedBox(height: 12),
+          visualQualityPane,
+        ],
+      ),
+      'Objects' => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          architectureSystemPane,
+          const SizedBox(height: 12),
+          streamingSystemPane,
+          const SizedBox(height: 12),
+          Phase8PhysicsPanel(
+            controller: widget.controller,
+            seed: _effectiveSeed,
+          ),
+        ],
+      ),
+      'Water' => waterSystemPane,
+      'Foliage' => vegetationSystemPane,
+      'Paths' => WorldEditorPathsCard(
+        waypoints: _pathWaypoints,
+        onAddWaypoint: () async {
+          final textCtrl = TextEditingController();
+          final next = await showDialog<String>(
+            context: context,
+            builder: (ctx) {
+              final dc = LokaraColors.of(ctx);
+              return AlertDialog(
+                backgroundColor: dc.elevatedSurfaceMiddle,
+                title: Text(
+                  'Add Path Waypoint',
+                  style: TextStyle(color: dc.heading),
+                ),
+                content: TextField(
+                  controller: textCtrl,
+                  autofocus: true,
+                  style: TextStyle(color: dc.textPrimary),
+                  decoration: const InputDecoration(
+                    labelText: 'Waypoint name',
+                    hintText: 'e.g. East Watchtower',
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    child: const Text('Cancel'),
+                  ),
+                  FilledButton(
+                    onPressed: () =>
+                        Navigator.of(ctx).pop(textCtrl.text.trim()),
+                    child: const Text('Add'),
+                  ),
+                ],
+              );
+            },
+          );
+          textCtrl.dispose();
+          if (!mounted || next == null || next.isEmpty) return;
+          setState(() => _pathWaypoints.add(next));
+        },
+        onRemoveWaypoint: (idx) => setState(() => _pathWaypoints.removeAt(idx)),
+        onFocusWaypoint: (wp) {
+          _focusSelectedObject();
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            SnackBar(content: Text('Focused path waypoint "$wp".')),
+          );
+        },
+        onRebuildPath: () {
+          setState(() => _seedOffset += 1);
+          _syncMeshForSeed(_effectiveSeed, forceUpload: true);
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            SnackBar(
+              content: Text(
+                'Rebuilt connected path across ${_pathWaypoints.length} waypoints.',
+              ),
+            ),
+          );
+        },
+      ),
+      'Anchors' => WorldEditorAnchorsCard(
+        anchors: _semanticAnchors,
+        onSelectAnchor: (anchor) {
+          ScaffoldMessenger.maybeOf(
+            context,
+          )?.showSnackBar(SnackBar(content: Text('Focused anchor "$anchor".')));
+          _focusSelectedObject();
+        },
+        onAddAnchor: () async {
+          final textCtrl = TextEditingController();
+          final next = await showDialog<String>(
+            context: context,
+            builder: (ctx) {
+              final dc = LokaraColors.of(ctx);
+              return AlertDialog(
+                backgroundColor: dc.elevatedSurfaceMiddle,
+                title: Text(
+                  'Add Semantic Anchor',
+                  style: TextStyle(color: dc.heading),
+                ),
+                content: TextField(
+                  controller: textCtrl,
+                  autofocus: true,
+                  style: TextStyle(color: dc.textPrimary),
+                  decoration: const InputDecoration(
+                    labelText: 'Anchor name',
+                    hintText: 'e.g. temple_courtyard',
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.of(ctx).pop(),
+                    child: const Text('Cancel'),
+                  ),
+                  FilledButton(
+                    onPressed: () =>
+                        Navigator.of(ctx).pop(textCtrl.text.trim()),
+                    child: const Text('Add'),
+                  ),
+                ],
+              );
+            },
+          );
+          textCtrl.dispose();
+          if (!mounted || next == null || next.isEmpty) return;
+          setState(() => _semanticAnchors.add(next));
+        },
+      ),
+      _ => Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          WorldEditorSelectedObjectCard(
+            name: selectedNode.label,
+            typeLabel: 'Scene Node · ${_gizmoMode.toUpperCase()}',
+            x: selectedNode.x,
+            y: selectedNode.y,
+            z: selectedNode.z,
+            onDuplicate: () {
+              ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                SnackBar(
+                  content: Text('Duplicated "${selectedNode.label}" anchor.'),
+                ),
+              );
+            },
+            onSnap: _focusSelectedObject,
+            onDelete: () {
+              ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                const SnackBar(
+                  content: Text('Protected core world node kept intact.'),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 12),
+          const LokaraSectionTitleBar(title: 'World Layers'),
+          const SizedBox(height: 8),
+          WorldEditorLayersCard(
+            visibility: _layerVisibility,
+            onToggle: (layer) => setState(
+              () =>
+                  _layerVisibility[layer] = !(_layerVisibility[layer] ?? true),
+            ),
+          ),
+          const SizedBox(height: 12),
+          hierarchyPane,
+        ],
+      ),
+    };
+
     final conceptControls = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -2571,102 +2822,8 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
             }
           },
         ),
-        const SizedBox(height: 14),
-        const LokaraSectionTitleBar(title: 'Terrain Brush'),
-        const SizedBox(height: 8),
-        WorldEditorBrushCard(
-          brushMode: _brushMode,
-          brushSizeM: _brushSizeM,
-          strengthPct: _brushStrengthPct,
-          onBrushModeChanged: (v) => setState(() => _brushMode = v),
-          onBrushSizeChanged: (v) => setState(() => _brushSizeM = v),
-          onStrengthChanged: (v) => setState(() => _brushStrengthPct = v),
-        ),
-        const SizedBox(height: 14),
-        const LokaraSectionTitleBar(title: 'World Layers'),
-        const SizedBox(height: 8),
-        WorldEditorLayersCard(
-          visibility: _layerVisibility,
-          onToggle: (layer) => setState(
-            () => _layerVisibility[layer] = !(_layerVisibility[layer] ?? true),
-          ),
-        ),
-        const SizedBox(height: 14),
-        const LokaraSectionTitleBar(title: 'Selected Object'),
-        const SizedBox(height: 8),
-        WorldEditorSelectedObjectCard(
-          name: selectedNode.label,
-          typeLabel: 'Scene Node · ${_gizmoMode.toUpperCase()}',
-          x: selectedNode.x,
-          y: selectedNode.y,
-          z: selectedNode.z,
-          onDuplicate: () {
-            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-              SnackBar(
-                content: Text('Duplicated "${selectedNode.label}" anchor.'),
-              ),
-            );
-          },
-          onSnap: _focusSelectedObject,
-          onDelete: () {
-            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-              const SnackBar(
-                content: Text('Protected core world node kept intact.'),
-              ),
-            );
-          },
-        ),
-        const SizedBox(height: 14),
-        const LokaraSectionTitleBar(title: 'Semantic Anchors'),
-        const SizedBox(height: 8),
-        WorldEditorAnchorsCard(
-          anchors: _semanticAnchors,
-          onSelectAnchor: (anchor) {
-            ScaffoldMessenger.maybeOf(context)?.showSnackBar(
-              SnackBar(content: Text('Focused anchor "$anchor".')),
-            );
-            _focusSelectedObject();
-          },
-          onAddAnchor: () async {
-            final textCtrl = TextEditingController();
-            final next = await showDialog<String>(
-              context: context,
-              builder: (ctx) {
-                final dc = LokaraColors.of(ctx);
-                return AlertDialog(
-                  backgroundColor: dc.elevatedSurfaceMiddle,
-                  title: Text(
-                    'Add Semantic Anchor',
-                    style: TextStyle(color: dc.heading),
-                  ),
-                  content: TextField(
-                    controller: textCtrl,
-                    autofocus: true,
-                    style: TextStyle(color: dc.textPrimary),
-                    decoration: const InputDecoration(
-                      labelText: 'Anchor name',
-                      hintText: 'e.g. temple_courtyard',
-                    ),
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.of(ctx).pop(),
-                      child: const Text('Cancel'),
-                    ),
-                    FilledButton(
-                      onPressed: () =>
-                          Navigator.of(ctx).pop(textCtrl.text.trim()),
-                      child: const Text('Add'),
-                    ),
-                  ],
-                );
-              },
-            );
-            textCtrl.dispose();
-            if (!mounted || next == null || next.isEmpty) return;
-            setState(() => _semanticAnchors.add(next));
-          },
-        ),
+        const SizedBox(height: 12),
+        activeToolPanel,
         const SizedBox(height: 14),
         const LokaraSectionTitleBar(title: 'Scene Budget'),
         const SizedBox(height: 8),
@@ -2696,7 +2853,10 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                     borderRadius: BorderRadius.circular(15),
                   ),
                 ),
-                onPressed: _focusSelectedObject,
+                onPressed: () {
+                  _focusSelectedObject();
+                  unawaited(_captureProjectSnapshot());
+                },
                 icon: Icon(
                   Icons.visibility_rounded,
                   size: 16,
@@ -2720,10 +2880,36 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
             ),
           ],
         ),
-        const SizedBox(height: 18),
-        const LokaraSectionTitleBar(title: 'Engine Pipeline (Phase 6–7)'),
       ],
     );
+
+    if (_viewportFullscreen) {
+      return PopScope(
+        canPop: false,
+        onPopInvokedWithResult: (didPop, _) {
+          if (!didPop) _toggleFullscreen();
+        },
+        child: Scaffold(
+          backgroundColor: c.backgroundStart,
+          body: SafeArea(
+            child: Column(
+              children: [
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(8, 8, 8, 6),
+                    child: viewportPane,
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                  child: viewportIconBar,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     final isCompact = metrics.sizeClass == LokaraWindowSizeClass.compact;
 
@@ -2744,72 +2930,13 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: metrics.isMultiPane
-                      ? [
-                          Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(flex: 3, child: viewportPane),
-                              const SizedBox(width: 16),
-                              Expanded(flex: 2, child: hierarchyPane),
-                            ],
-                          ),
-                          const SizedBox(height: 16),
-                          conceptControls,
-                          const SizedBox(height: 16),
-                          viewportOverlaysPane,
-                          const SizedBox(height: 16),
-                          terrainSystemPane,
-                          const SizedBox(height: 16),
-                          connectedTerritoriesPane,
-                          const SizedBox(height: 16),
-                          waterSystemPane,
-                          const SizedBox(height: 16),
-                          vegetationSystemPane,
-                          const SizedBox(height: 16),
-                          architectureSystemPane,
-                          const SizedBox(height: 16),
-                          streamingSystemPane,
-                          const SizedBox(height: 16),
-                          Phase8PhysicsPanel(
-                            controller: widget.controller,
-                            seed: _effectiveSeed,
-                          ),
-                          const SizedBox(height: 16),
-                          visualQualityPane,
-                          const SizedBox(height: 16),
-                          lightingAndLifecyclePane,
-                        ]
-                      : [
-                          viewportPane,
-                          const SizedBox(height: 14),
-                          conceptControls,
-                          const SizedBox(height: 16),
-                          viewportOverlaysPane,
-                          const SizedBox(height: 16),
-                          terrainSystemPane,
-                          const SizedBox(height: 16),
-                          connectedTerritoriesPane,
-                          const SizedBox(height: 16),
-                          waterSystemPane,
-                          const SizedBox(height: 16),
-                          vegetationSystemPane,
-                          const SizedBox(height: 16),
-                          architectureSystemPane,
-                          const SizedBox(height: 16),
-                          streamingSystemPane,
-                          const SizedBox(height: 16),
-                          Phase8PhysicsPanel(
-                            controller: widget.controller,
-                            seed: _effectiveSeed,
-                          ),
-                          const SizedBox(height: 16),
-                          visualQualityPane,
-                          const SizedBox(height: 16),
-                          lightingAndLifecyclePane,
-                          const SizedBox(height: 16),
-                          hierarchyPane,
-                        ],
+                  children: [
+                    viewportPane,
+                    const SizedBox(height: 10),
+                    viewportIconBar,
+                    const SizedBox(height: 12),
+                    conceptControls,
+                  ],
                 ),
               ),
             ],

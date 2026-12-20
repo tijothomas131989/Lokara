@@ -5,13 +5,49 @@ class LokaraAndroidRuntimeEnv {
     required this.appDataDir,
     required this.totalRamMb,
     required this.availRamMb,
-    this.availStorageMb = 2048,
+    this.availStorageMb = 0,
+    this.totalStorageMb = 0,
   });
 
   final String appDataDir;
   final int totalRamMb;
   final int availRamMb;
   final int availStorageMb;
+  final int totalStorageMb;
+}
+
+class LokaraDeviceTelemetry {
+  const LokaraDeviceTelemetry({
+    required this.totalRamMb,
+    required this.availRamMb,
+    required this.appPssMb,
+    required this.lowMemory,
+    required this.totalStorageMb,
+    required this.availStorageMb,
+    required this.cpuCores,
+    this.cpuUsagePct,
+    this.batteryTempC,
+    required this.thermalStatus,
+    required this.deviceModel,
+    required this.androidRelease,
+    required this.sdkInt,
+    required this.primaryAbi,
+  });
+
+  final int totalRamMb;
+  final int availRamMb;
+  final int appPssMb;
+  final bool lowMemory;
+  final int totalStorageMb;
+  final int availStorageMb;
+  final int cpuCores;
+  final double? cpuUsagePct;
+  final double? batteryTempC;
+  final String thermalStatus;
+  final String deviceModel;
+  final String androidRelease;
+  final int sdkInt;
+  final String primaryAbi;
 }
 
 class LokaraGpuProbeInfo {
@@ -98,10 +134,64 @@ class LokaraPlatformChannels {
         appDataDir: (raw['appDataDir'] as String?) ?? '',
         totalRamMb: (raw['totalRamMb'] as num?)?.toInt() ?? 4096,
         availRamMb: (raw['availRamMb'] as num?)?.toInt() ?? 2048,
-        availStorageMb: (raw['availStorageMb'] as num?)?.toInt() ?? 2048,
+        availStorageMb: (raw['availStorageMb'] as num?)?.toInt() ?? 0,
+        totalStorageMb: (raw['totalStorageMb'] as num?)?.toInt() ?? 0,
       );
     } on MissingPluginException {
       return null;
+    }
+  }
+
+  static Future<LokaraDeviceTelemetry?> getDeviceTelemetry() async {
+    try {
+      final raw = await _runtimeEnvChannel.invokeMapMethod<String, dynamic>(
+        'getDeviceTelemetry',
+      );
+      if (raw == null) return null;
+      return LokaraDeviceTelemetry(
+        totalRamMb: (raw['totalRamMb'] as num?)?.toInt() ?? 0,
+        availRamMb: (raw['availRamMb'] as num?)?.toInt() ?? 0,
+        appPssMb: (raw['appPssMb'] as num?)?.toInt() ?? 0,
+        lowMemory: (raw['lowMemory'] as bool?) ?? false,
+        totalStorageMb: (raw['totalStorageMb'] as num?)?.toInt() ?? 0,
+        availStorageMb: (raw['availStorageMb'] as num?)?.toInt() ?? 0,
+        cpuCores: (raw['cpuCores'] as num?)?.toInt() ?? 0,
+        cpuUsagePct: (raw['cpuUsagePct'] as num?)?.toDouble(),
+        batteryTempC: (raw['batteryTempC'] as num?)?.toDouble(),
+        thermalStatus: (raw['thermalStatus'] as String?) ?? 'Normal',
+        deviceModel: (raw['deviceModel'] as String?) ?? 'Android device',
+        androidRelease: (raw['androidRelease'] as String?) ?? '',
+        sdkInt: (raw['sdkInt'] as num?)?.toInt() ?? 0,
+        primaryAbi: (raw['primaryAbi'] as String?) ?? 'unknown',
+      );
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  static Future<bool> openFeedbackEmail({
+    required String subject,
+    required String body,
+  }) async {
+    try {
+      return await _runtimeEnvChannel.invokeMethod<bool>('openFeedbackEmail', {
+            'subject': subject,
+            'body': body,
+          }) ??
+          false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  static Future<bool> captureViewportSnapshot(String outputPath) async {
+    try {
+      return await _viewportChannel.invokeMethod<bool>('captureSnapshot', {
+            'outputPath': outputPath,
+          }) ??
+          false;
+    } on MissingPluginException {
+      return false;
     }
   }
 

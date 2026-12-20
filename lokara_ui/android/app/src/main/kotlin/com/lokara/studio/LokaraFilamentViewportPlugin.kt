@@ -2,6 +2,7 @@ package com.lokara.studio
 
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.opengl.EGL14
 import android.opengl.EGLConfig
 import android.opengl.EGLContext
@@ -15,6 +16,8 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.view.TextureRegistry
+import java.io.File
+import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.FloatBuffer
@@ -96,6 +99,9 @@ class LokaraFilamentViewportPlugin(
     private var lastColors: FloatArray? = null
     private var lastIndices: IntArray? = null
     private var hasPendingMesh: Boolean = false
+    @Volatile private var pendingSnapshotPath: String? = null
+    @Volatile private var pendingSnapshotResult: MethodChannel.Result? = null
+    private val mainUiHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     fun register(flutterEngine: FlutterEngine) {
         MethodChannel(
@@ -236,6 +242,19 @@ class LokaraFilamentViewportPlugin(
             "resumeSurface" -> {
                 paused = false
                 result.success(true)
+            }
+            "captureSnapshot" -> {
+                val outPath = call.argument<String>("outputPath")
+                if (outPath.isNullOrBlank() || renderThread == null || paused) {
+                    result.success(false)
+                    return
+                }
+                if (pendingSnapshotResult != null) {
+                    result.success(false)
+                    return
+                }
+                pendingSnapshotPath = outPath
+                pendingSnapshotResult = result
             }
             "disposeSurface" -> {
                 disposeSurfaceInternal()
@@ -678,6 +697,15 @@ class LokaraFilamentViewportPlugin(
                 GLES30.glDisableVertexAttribArray(1)
                 GLES30.glDisableVertexAttribArray(2)
 
+                val snapPath = pendingSnapshotPath
+                val snapCallback = pendingSnapshotResult
+                if (snapPath != null && snapCallback != null) {
+                    pendingSnapshotPath = null
+                    pendingSnapshotResult = null
+                    val saved = saveGlSnapshotPng(viewportWidth, viewportHeight, snapPath)
+                    mainUiHandler.post { snapCallback.success(saved) }
+                }
+
                 EGL14.eglSwapBuffers(eglDisplay, eglSurface)
                 val renderMs = (System.nanoTime() - frameStartNs) / 1_000_000.0
                 lastFrameTimeMs = if (lastFrameTimeMs == 0.0) renderMs else (lastFrameTimeMs * 0.8 + renderMs * 0.2)
@@ -693,6 +721,51 @@ class LokaraFilamentViewportPlugin(
             EGL14.eglDestroySurface(eglDisplay, eglSurface)
             EGL14.eglDestroyContext(eglDisplay, eglContext)
             EGL14.eglTerminate(eglDisplay)
+        }
+
+        private fun saveGlSnapshotPng(w: Int, h: Int, outputPath: String): Boolean {
+            return try {
+                val safeW = w.coerceAtLeast(64)
+                val safeH = h.coerceAtLeast(64)
+                val buf = ByteBuffer.allocateDirect(safeW * safeH * 4).order(ByteOrder.nativeOrder())
+                GLES30.glPixelStorei(GLES30.GL_PACK_ALIGNMENT, 1)
+                GLES30.glReadPixels(0, 0, safeW, safeH, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buf)
+                val rgba = ByteArray(safeW * safeH * 4)
+                buf.rewind()
+                buf.get(rgba)
+                val pixels = IntArray(safeW * safeH)
+                for (y in 0 until safeH) {
+                    val srcRow = (safeH - 1 - y) * safeW * 4
+                    val dstRow = y * safeW
+                    for (x in 0 until safeW) {
+                        val i = srcRow + x * 4
+                        val r = rgba[i].toInt() and 0xFF
+                        val g = rgba[i + 1].toInt() and 0xFF
+                        val b = rgba[i + 2].toInt() and 0xFF
+                        val a = 0xFF
+                        pixels[dstRow + x] = (a shl 24) or (r shl 16) or (g shl 8) or b
+                    }
+                }
+                val bmp = Bitmap.createBitmap(pixels, safeW, safeH, Bitmap.Config.ARGB_8888)
+                val scaledW = 512
+                val scaledH = ((safeH.toFloat() / safeW.toFloat()) * scaledW).toInt().coerceIn(220, 420)
+                val scaled = Bitmap.createScaledBitmap(bmp, scaledW, scaledH, true)
+                val outFile = File(outputPath)
+                outFile.parentFile?.mkdirs()
+                val tmp = File("${outFile.absolutePath}.tmp")
+                FileOutputStream(tmp).use { fos ->
+                    scaled.compress(Bitmap.CompressFormat.PNG, 92, fos)
+                }
+                if (tmp.exists()) {
+                    if (outFile.exists()) outFile.delete()
+                    tmp.renameTo(outFile)
+                }
+                if (scaled !== bmp) scaled.recycle()
+                bmp.recycle()
+                outFile.exists()
+            } catch (_: Exception) {
+                false
+            }
         }
 
         private fun buildWireIndices(triIndices: IntArray): IntBuffer {

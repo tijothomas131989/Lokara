@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -1483,4 +1484,152 @@ class LokaraConceptSubpageHeader extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Real project viewport snapshot viewer (`cache/thumbnail.png`).
+/// Falls back cleanly to a 20-theme procedural landscape placeholder when no
+/// snapshot has been captured yet — never substitutes unrelated fantasy art.
+class LokaraProjectSnapshot extends StatelessWidget {
+  const LokaraProjectSnapshot({
+    super.key,
+    required this.snapshotPath,
+    required this.title,
+    this.width,
+    this.height,
+    this.borderRadius = BorderRadius.zero,
+    this.snapshotVersion = 0,
+    this.showCenterIcon = false,
+  });
+
+  final String? snapshotPath;
+  final String title;
+  final double? width;
+  final double? height;
+  final BorderRadius borderRadius;
+  final int snapshotVersion;
+  final bool showCenterIcon;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = LokaraColors.of(context);
+    File? file;
+    if (snapshotPath != null && snapshotPath!.isNotEmpty) {
+      final candidate = File(snapshotPath!);
+      if (candidate.existsSync()) {
+        file = candidate;
+      }
+    }
+    return ClipRRect(
+      borderRadius: borderRadius,
+      child: SizedBox(
+        width: width,
+        height: height,
+        child: file != null
+            ? Image.file(
+                file,
+                key: ValueKey('${file.path}_$snapshotVersion'),
+                fit: BoxFit.cover,
+                width: width,
+                height: height,
+                errorBuilder: (_, _, _) => _fallback(context, c),
+              )
+            : _fallback(context, c),
+      ),
+    );
+  }
+
+  Widget _fallback(BuildContext context, LokaraColorTokens c) {
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Color.lerp(c.cardStart, c.info, 0.25)!,
+            Color.lerp(c.backgroundStart, c.accent, 0.35)!,
+          ],
+        ),
+      ),
+      child: CustomPaint(
+        painter: _MiniMountainSilhouettePainter(
+          ridgeColor: c.heading.withValues(alpha: 0.22),
+          peakColor: c.accentLight.withValues(alpha: 0.32),
+        ),
+        child: Center(
+          child: showCenterIcon
+              ? Icon(
+                  Icons.landscape_rounded,
+                  size: 30,
+                  color: c.heading.withValues(alpha: 0.85),
+                )
+              : Padding(
+                  padding: const EdgeInsets.all(6),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.landscape_rounded,
+                        size: 24,
+                        color: c.heading.withValues(alpha: 0.82),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'No snapshot',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: c.textSecondary,
+                          fontSize: 9.2,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MiniMountainSilhouettePainter extends CustomPainter {
+  const _MiniMountainSilhouettePainter({
+    required this.ridgeColor,
+    required this.peakColor,
+  });
+
+  final Color ridgeColor;
+  final Color peakColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final far = Path()
+      ..moveTo(0, h)
+      ..lineTo(0, h * 0.68)
+      ..lineTo(w * 0.28, h * 0.42)
+      ..lineTo(w * 0.56, h * 0.60)
+      ..lineTo(w * 0.82, h * 0.36)
+      ..lineTo(w, h * 0.58)
+      ..lineTo(w, h)
+      ..close();
+    canvas.drawPath(far, Paint()..color = ridgeColor);
+
+    final near = Path()
+      ..moveTo(0, h)
+      ..lineTo(0, h * 0.82)
+      ..lineTo(w * 0.34, h * 0.56)
+      ..lineTo(w * 0.64, h * 0.78)
+      ..lineTo(w * 0.90, h * 0.58)
+      ..lineTo(w, h * 0.76)
+      ..lineTo(w, h)
+      ..close();
+    canvas.drawPath(near, Paint()..color = peakColor);
+  }
+
+  @override
+  bool shouldRepaint(covariant _MiniMountainSilhouettePainter old) =>
+      old.ridgeColor != ridgeColor || old.peakColor != peakColor;
 }

@@ -33,12 +33,6 @@ class LokaraConceptHomeScreen extends StatelessWidget {
   final VoidCallback onOpenSettings;
   final VoidCallback onOpenDiagnostics;
 
-  static const _projectThumbs = [
-    'assets/concept/home/proj_forest_journey.jpg',
-    'assets/concept/home/proj_tower_of_babel.jpg',
-    'assets/concept/home/proj_future_city.jpg',
-  ];
-
   void _showNotificationsSheet(BuildContext context, List<_HomeAlert> alerts) {
     final c = LokaraColors.of(context);
     showModalBottomSheet<void>(
@@ -164,54 +158,85 @@ class LokaraConceptHomeScreen extends StatelessWidget {
     final recentProjects = controller.visibleProjects.take(3).toList();
 
     final diag = controller.diagnosticsReport;
-    final healthScore = diag?.healthScore ?? 98;
+    final healthScore = diag?.healthScore ?? 0;
     final healthSubtitle = diag == null
-        ? '13 checks passed · 1 warning'
-        : '${diag.checksPassed} checks passed · ${diag.warningsCount} warning';
+        ? 'Tap to run live audit'
+        : '${diag.checksPassed} passed · ${diag.warningsCount} warnings';
 
-    // Real storage utilization estimate based on available device MB.
+    // Real storage utilization from Android StatFs (zero hardcoded 64 GB).
     final availStorageMb = controller.deviceAvailStorageMb;
-    const nominalStorageMb = 64000;
-    final storagePct = availStorageMb > 0
-        ? ((nominalStorageMb - availStorageMb.clamp(0, nominalStorageMb)) /
-                  nominalStorageMb)
-              .clamp(0.12, 0.96)
-        : 0.62;
+    final totalStorageMb = controller.deviceTotalStorageMb;
+    final storagePct = (totalStorageMb > 0 && availStorageMb >= 0)
+        ? ((totalStorageMb - availStorageMb.clamp(0, totalStorageMb)) /
+                  totalStorageMb)
+              .clamp(0.0, 1.0)
+        : 0.0;
+    final storageLabel = totalStorageMb > 0
+        ? '${(storagePct * 100).round()}%'
+        : 'N/A';
 
     // Real RAM percentage from controller telemetry.
-    final totalRam = controller.deviceTotalRamMb;
-    final availRam = controller.deviceAvailRamMb;
+    final tel = controller.deviceTelemetry;
+    final totalRam = (tel?.totalRamMb ?? 0) > 0
+        ? tel!.totalRamMb
+        : controller.deviceTotalRamMb;
+    final availRam = (tel?.availRamMb ?? 0) > 0
+        ? tel!.availRamMb
+        : controller.deviceAvailRamMb;
     final ramFrac = (totalRam > 0 && availRam >= 0)
-        ? ((totalRam - availRam.clamp(0, totalRam)) / totalRam).clamp(
-            0.12,
-            0.96,
-          )
-        : 0.54;
-    final ramPctText = '${(ramFrac * 100).round()}%';
+        ? ((totalRam - availRam.clamp(0, totalRam)) / totalRam).clamp(0.0, 1.0)
+        : 0.0;
+    final ramPctText = totalRam > 0 ? '${(ramFrac * 100).round()}%' : 'N/A';
 
-    final gpuFrac = controller.gpuProbe != null ? 0.42 : 0.38;
-    final gpuPctText = '${(gpuFrac * 100).round()}%';
-    final thermalFrac = controller.lowMemoryWarningActive ? 0.72 : 0.22;
-    final thermalText = controller.lowMemoryWarningActive ? 'Warm' : 'Cool';
+    final gpuProbe = controller.gpuProbe;
+    final gpuFrac = gpuProbe != null && gpuProbe.fps > 0
+        ? (gpuProbe.fps / 60.0).clamp(0.0, 1.0)
+        : 0.0;
+    final gpuPctText = gpuProbe != null && gpuProbe.fps > 0
+        ? '${gpuProbe.fps.round()}'
+        : 'N/A';
+    final thermalText =
+        tel?.thermalStatus ??
+        (controller.lowMemoryWarningActive ? 'Warm' : 'Cool');
+    final thermalFrac = tel?.batteryTempC != null
+        ? ((tel!.batteryTempC! - 20.0) / 40.0).clamp(0.0, 1.0)
+        : (controller.lowMemoryWarningActive ? 0.72 : 0.25);
+
+    final installedModelCount = controller.modelManager.installedIds.length;
+    final activeDownloads = controller.modelManager.tasks.values
+        .where((t) => t.state.name == 'downloading')
+        .length;
+    final aiBadgeText = activeDownloads > 0
+        ? '$activeDownloads downloading'
+        : (installedModelCount > 0
+              ? '$installedModelCount ready · Idle'
+              : 'Director idle');
+
+    final realExports = controller.listRealExports();
 
     final activeProgress = (savedWorld != null)
         ? 0.86
-        : (active.revision > 1 ? 0.78 : 0.62);
+        : (active.revision > 1 ? 0.78 : 0.56);
 
-    final worlds = [
-      (
-        img: 'assets/concept/home/world_sky_citadel.jpg',
-        name: savedWorld != null ? active.title : 'Sky Citadel',
-        meta: savedWorld != null
-            ? 'Seed ${savedWorld['world_seed'] ?? 4821} · saved'
-            : 'Seed 4821 · 4 zones',
-      ),
-      (
-        img: 'assets/concept/home/world_oak_village.jpg',
-        name: 'Oak Village',
-        meta: 'Seed 1307 · 2 zones',
-      ),
-    ];
+    final worldProjects = controller.visibleProjects.take(2).toList();
+    final worlds = worldProjects.isNotEmpty
+        ? [
+            for (final p in worldProjects)
+              (
+                projectId: p.projectId,
+                name: p.title,
+                meta: 'Seed ${p.seed} · Rev ${p.revision}',
+              ),
+          ]
+        : [
+            (
+              projectId: active.projectId,
+              name: active.title,
+              meta: savedWorld != null
+                  ? 'Seed ${savedWorld['world_seed'] ?? active.seed} · saved'
+                  : 'Seed ${active.seed}',
+            ),
+          ];
 
     final content = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -285,6 +310,10 @@ class LokaraConceptHomeScreen extends StatelessWidget {
               const SizedBox(height: 8),
               _ContinueWorkingCard(
                 project: active,
+                snapshotPath: controller.getProjectSnapshotPath(
+                  active.projectId,
+                ),
+                snapshotVersion: controller.snapshotVersion,
                 progress: activeProgress,
                 onContinue: onOpenWorldEditor,
               ),
@@ -299,6 +328,7 @@ class LokaraConceptHomeScreen extends StatelessWidget {
               const SizedBox(height: 8),
               _RecentProjectsGrid(
                 projects: recentProjects,
+                controller: controller,
                 onOpenProject: (p) {
                   controller.selectProject(p.projectId);
                   onOpenWorldEditor();
@@ -307,7 +337,7 @@ class LokaraConceptHomeScreen extends StatelessWidget {
               ),
               const SizedBox(height: 14),
 
-              // RECENTLY GENERATED WORLDS
+              // RECENTLY GENERATED WORLDS (real project snapshots, flush edge-to-edge)
               LokaraSectionTitleBar(
                 title: 'Recently Generated Worlds',
                 actionLabel: 'See all ›',
@@ -322,44 +352,58 @@ class LokaraConceptHomeScreen extends StatelessWidget {
                       child: LokaraBevelCard(
                         goldTrim: true,
                         borderRadius: 20,
-                        padding: const EdgeInsets.fromLTRB(6, 6, 6, 10),
-                        onTap: onOpenWorldEditor,
+                        padding: EdgeInsets.zero,
+                        onTap: () {
+                          controller.selectProject(worlds[i].projectId);
+                          onOpenWorldEditor();
+                        },
                         semanticLabel: 'Open world ${worlds[i].name}',
                         child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(14),
-                              child: Image.asset(
-                                worlds[i].img,
-                                height: 78,
-                                width: double.infinity,
-                                fit: BoxFit.cover,
+                            LokaraProjectSnapshot(
+                              snapshotPath: controller.getProjectSnapshotPath(
+                                worlds[i].projectId,
+                              ),
+                              title: worlds[i].name,
+                              snapshotVersion: controller.snapshotVersion,
+                              height: 88,
+                              borderRadius: const BorderRadius.vertical(
+                                top: Radius.circular(18),
                               ),
                             ),
-                            const SizedBox(height: 6),
-                            Text(
-                              worlds[i].name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.center,
-                              style: Theme.of(context).textTheme.labelLarge
-                                  ?.copyWith(
-                                    color: c.heading,
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 13.5,
+                            Padding(
+                              padding: const EdgeInsets.fromLTRB(6, 7, 6, 9),
+                              child: Column(
+                                children: [
+                                  Text(
+                                    worlds[i].name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.center,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelLarge
+                                        ?.copyWith(
+                                          color: c.heading,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 13,
+                                        ),
                                   ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              worlds[i].meta,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.center,
-                              style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(
-                                    color: c.textSecondary,
-                                    fontSize: 11.2,
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    worlds[i].meta,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    textAlign: TextAlign.center,
+                                    style: Theme.of(context).textTheme.bodySmall
+                                        ?.copyWith(
+                                          color: c.textSecondary,
+                                          fontSize: 10.8,
+                                        ),
                                   ),
+                                ],
+                              ),
                             ),
                           ],
                         ),
@@ -370,85 +414,107 @@ class LokaraConceptHomeScreen extends StatelessWidget {
               ),
               const SizedBox(height: 14),
 
-              // RECENT EXPORTS
+              // RECENT EXPORTS (real on-disk exports, honest empty state)
               LokaraSectionTitleBar(
                 title: 'Recent Exports',
                 actionLabel: 'See all ›',
                 onAction: onOpenStudio,
               ),
               const SizedBox(height: 8),
-              Row(
-                children: [
-                  for (final (idx, item) in const [
-                    (Icons.videocam_outlined, 'Video', 'MP4 · 1080p'),
-                    (Icons.image_outlined, 'Image', 'PNG · 4K'),
-                    (Icons.view_in_ar_rounded, '3D Print', 'STL · Valid'),
-                  ].indexed) ...[
-                    if (idx > 0) const SizedBox(width: 8),
-                    Expanded(
-                      child: LokaraBevelCard(
-                        borderRadius: 18,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 4,
-                          vertical: 10,
-                        ),
-                        onTap: onOpenStudio,
-                        semanticLabel: '${item.$2} export ${item.$3}',
-                        child: Column(
-                          children: [
-                            Container(
-                              width: 34,
-                              height: 34,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                gradient: LinearGradient(
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                  colors: [c.accentLight, c.accent, c.info],
-                                ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: c.info.withValues(alpha: 0.42),
-                                    blurRadius: 12,
-                                  ),
-                                ],
-                              ),
-                              child: Icon(
-                                item.$1,
-                                size: 18,
-                                color: c.textOnAccent,
-                              ),
-                            ),
-                            const SizedBox(height: 5),
-                            Text(
-                              item.$2,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.labelMedium
-                                  ?.copyWith(
-                                    color: c.heading,
-                                    fontWeight: FontWeight.w700,
-                                    fontSize: 12.5,
-                                  ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              item.$3,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: Theme.of(context).textTheme.bodySmall
-                                  ?.copyWith(
-                                    color: c.textSecondary,
-                                    fontSize: 11,
-                                  ),
-                            ),
-                          ],
+              if (realExports.isEmpty)
+                LokaraBevelCard(
+                  borderRadius: 18,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 14,
+                  ),
+                  onTap: onOpenStudio,
+                  semanticLabel: 'No exports yet. Open Studio.',
+                  child: Column(
+                    children: [
+                      LokaraThemeIconBadge(
+                        icon: Icons.file_upload_outlined,
+                        tint: c.info,
+                        size: 36,
+                        circular: true,
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        'No exports yet',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                          color: c.heading,
+                          fontWeight: FontWeight.w700,
                         ),
                       ),
-                    ),
+                      const SizedBox(height: 2),
+                      Text(
+                        'Render MP4, PNG, or STL files from Studio',
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: c.textSecondary, fontSize: 11),
+                      ),
+                    ],
+                  ),
+                )
+              else
+                Row(
+                  children: [
+                    for (final (idx, exp) in realExports.take(3).indexed) ...[
+                      if (idx > 0) const SizedBox(width: 8),
+                      Expanded(
+                        child: LokaraBevelCard(
+                          borderRadius: 18,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4,
+                            vertical: 9,
+                          ),
+                          onTap: onOpenStudio,
+                          semanticLabel: '${exp.kind} export ${exp.sizeLabel}',
+                          child: Column(
+                            children: [
+                              LokaraThemeIconBadge(
+                                icon: exp.kind == 'Video'
+                                    ? Icons.videocam_outlined
+                                    : exp.kind == 'Image'
+                                    ? Icons.image_outlined
+                                    : Icons.view_in_ar_rounded,
+                                tint: c.info,
+                                size: 34,
+                                circular: true,
+                              ),
+                              const SizedBox(height: 5),
+                              Text(
+                                exp.kind,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context).textTheme.labelMedium
+                                    ?.copyWith(
+                                      color: c.heading,
+                                      fontWeight: FontWeight.w700,
+                                      fontSize: 12,
+                                    ),
+                              ),
+                              const SizedBox(height: 1),
+                              Text(
+                                exp.sizeLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(
+                                      color: c.textSecondary,
+                                      fontSize: 10.6,
+                                    ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
                   ],
-                ],
-              ),
+                ),
               const SizedBox(height: 14),
 
               // SYSTEM STATUS (2x2)
@@ -466,8 +532,10 @@ class LokaraConceptHomeScreen extends StatelessWidget {
                       title: 'LOKARA Health',
                       onTap: onOpenDiagnostics,
                       body: LokaraRingGauge(
-                        value: (healthScore / 100.0).clamp(0.0, 1.0),
-                        centerLabel: '$healthScore',
+                        value: diag == null
+                            ? 0.0
+                            : (healthScore / 100.0).clamp(0.0, 1.0),
+                        centerLabel: diag == null ? '--' : '$healthScore',
                         size: 62,
                         fontSize: 18,
                       ),
@@ -481,12 +549,14 @@ class LokaraConceptHomeScreen extends StatelessWidget {
                       onTap: onOpenDiagnostics,
                       body: LokaraRingGauge(
                         value: storagePct,
-                        centerLabel: '${(storagePct * 100).round()}%',
+                        centerLabel: storageLabel,
                         size: 62,
-                        warm: true,
+                        warm: storagePct > 0.8,
                         fontSize: 15,
                       ),
-                      caption: 'Projects, models and cache are healthy',
+                      caption: totalStorageMb > 0
+                          ? '${(availStorageMb / 1024).toStringAsFixed(1)} GB free'
+                          : 'Scoped device storage',
                     ),
                   ),
                 ],
@@ -524,9 +594,10 @@ class LokaraConceptHomeScreen extends StatelessWidget {
                               const SizedBox(width: 5),
                               Flexible(
                                 child: Text(
-                                  'Director idle',
+                                  aiBadgeText,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
                                   style: Theme.of(context).textTheme.labelSmall
                                       ?.copyWith(
                                         color: c.textPrimary,
@@ -944,35 +1015,40 @@ class _QuickActionsRow extends StatelessWidget {
           if (i > 0) const SizedBox(width: 7),
           Expanded(
             child: LokaraBevelCard(
-              borderRadius: 18,
-              padding: const EdgeInsets.fromLTRB(2, 7, 2, 8),
+              borderRadius: 16,
+              padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 6),
               onTap: items[i].onTap,
               semanticLabel: items[i].label,
-              child: SizedBox(
-                height: 78,
-                child: Column(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    LokaraThemeIconBadge(
-                      icon: items[i].icon,
-                      tint: items[i].tint,
-                      badgeIcon: items[i].badgeIcon,
-                      size: 40,
-                    ),
-                    Text(
-                      items[i].label,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                        color: c.textPrimary,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 10.5,
-                        height: 1.15,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  LokaraThemeIconBadge(
+                    icon: items[i].icon,
+                    tint: items[i].tint,
+                    badgeIcon: items[i].badgeIcon,
+                    size: 36,
+                  ),
+                  const SizedBox(height: 4),
+                  SizedBox(
+                    height: 24,
+                    child: Center(
+                      child: Text(
+                        items[i].label,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                          color: c.textPrimary,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 9.8,
+                          height: 1.08,
+                        ),
                       ),
                     ),
-                  ],
-                ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -985,11 +1061,15 @@ class _QuickActionsRow extends StatelessWidget {
 class _ContinueWorkingCard extends StatelessWidget {
   const _ContinueWorkingCard({
     required this.project,
+    required this.snapshotPath,
+    required this.snapshotVersion,
     required this.progress,
     required this.onContinue,
   });
 
   final LokaraProjectSummary project;
+  final String? snapshotPath;
+  final int snapshotVersion;
   final double progress;
   final VoidCallback onContinue;
 
@@ -1001,84 +1081,99 @@ class _ContinueWorkingCard extends StatelessWidget {
     return LokaraBevelCard(
       highlight: true,
       borderRadius: 22,
-      padding: const EdgeInsets.all(8),
+      padding: EdgeInsets.zero,
       lipHeight: 5,
-      child: Row(
-        children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(15),
-            child: Image.asset(
-              'assets/concept/home/continue_lost_kingdom.jpg',
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            LokaraProjectSnapshot(
+              snapshotPath: snapshotPath,
+              title: project.title,
+              snapshotVersion: snapshotVersion,
               width: 126,
-              height: 98,
-              fit: BoxFit.cover,
+              showCenterIcon: true,
+              borderRadius: const BorderRadius.horizontal(
+                left: Radius.circular(20),
+              ),
             ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  project.title,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    color: c.heading,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 15,
-                  ),
-                ),
-                const SizedBox(height: 5),
-                Row(
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(
-                      Icons.schedule_rounded,
-                      size: 12,
-                      color: c.textSecondary,
-                    ),
-                    const SizedBox(width: 4),
-                    Flexible(
-                      child: Text(
-                        'Rev ${project.revision} · ${project.formattedStorageSize}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: c.textSecondary, fontSize: 11.2),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 7),
-                Row(
-                  children: [
-                    Expanded(
-                      child: LokaraProgressBar(fraction: progress, height: 8),
-                    ),
-                    const SizedBox(width: 7),
                     Text(
-                      '$pct%',
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      project.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
                         color: c.heading,
                         fontWeight: FontWeight.w700,
-                        fontSize: 12,
+                        fontSize: 14.5,
                       ),
+                    ),
+                    const SizedBox(height: 5),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(
+                          Icons.schedule_rounded,
+                          size: 12,
+                          color: c.textSecondary,
+                        ),
+                        const SizedBox(width: 4),
+                        Flexible(
+                          child: Text(
+                            'Rev ${project.revision} · ${project.formattedStorageSize}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: c.textSecondary,
+                                  fontSize: 11.2,
+                                ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 7),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: LokaraProgressBar(
+                            fraction: progress,
+                            height: 8,
+                          ),
+                        ),
+                        const SizedBox(width: 7),
+                        Text(
+                          '$pct%',
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(
+                                color: c.heading,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 12,
+                              ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    LokaraBevelButton(
+                      label: 'Continue',
+                      icon: Icons.play_arrow_rounded,
+                      minHeight: 36,
+                      onPressed: onContinue,
                     ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                LokaraBevelButton(
-                  label: 'Continue',
-                  icon: Icons.play_arrow_rounded,
-                  minHeight: 36,
-                  onPressed: onContinue,
-                ),
-              ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -1087,11 +1182,13 @@ class _ContinueWorkingCard extends StatelessWidget {
 class _RecentProjectsGrid extends StatelessWidget {
   const _RecentProjectsGrid({
     required this.projects,
+    required this.controller,
     required this.onOpenProject,
     required this.onCreateNew,
   });
 
   final List<LokaraProjectSummary> projects;
+  final LokaraStudioController controller;
   final ValueChanged<LokaraProjectSummary> onOpenProject;
   final VoidCallback onCreateNew;
 
@@ -1118,14 +1215,15 @@ class _RecentProjectsGrid extends StatelessWidget {
                         children: [
                           Icon(
                             Icons.add_circle_outline_rounded,
-                            size: 30,
+                            size: 28,
                             color: c.accentLight,
                           ),
-                          const SizedBox(height: 6),
+                          const SizedBox(height: 4),
                           Text(
                             'New Project',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
                             style: Theme.of(context).textTheme.labelSmall
                                 ?.copyWith(
                                   color: c.textSecondary,
@@ -1155,53 +1253,57 @@ class _RecentProjectsGrid extends StatelessWidget {
     final pctText = '${(pctVal * 100).round()}%';
     return LokaraBevelCard(
       borderRadius: 18,
-      padding: const EdgeInsets.fromLTRB(6, 6, 6, 9),
+      padding: EdgeInsets.zero,
       onTap: () => onOpenProject(p),
       semanticLabel: 'Open project ${p.title}',
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          ClipRRect(
-            borderRadius: BorderRadius.circular(12),
-            child: Image.asset(
-              LokaraConceptHomeScreen._projectThumbs[index %
-                  LokaraConceptHomeScreen._projectThumbs.length],
-              height: 66,
-              width: double.infinity,
-              fit: BoxFit.cover,
-            ),
+          LokaraProjectSnapshot(
+            snapshotPath: controller.getProjectSnapshotPath(p.projectId),
+            title: p.title,
+            snapshotVersion: controller.snapshotVersion,
+            height: 70,
+            borderRadius: const BorderRadius.vertical(top: Radius.circular(16)),
           ),
-          const SizedBox(height: 7),
-          Text(
-            p.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            textAlign: TextAlign.center,
-            style: Theme.of(context).textTheme.labelSmall?.copyWith(
-              color: c.heading,
-              fontWeight: FontWeight.w700,
-              fontSize: 11.8,
+          Padding(
+            padding: const EdgeInsets.fromLTRB(5, 6, 5, 8),
+            child: Column(
+              children: [
+                Text(
+                  p.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: c.heading,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 11.2,
+                  ),
+                ),
+                const SizedBox(height: 5),
+                Row(
+                  children: [
+                    Expanded(
+                      child: LokaraProgressBar(
+                        fraction: pctVal,
+                        height: 6,
+                        showGlow: false,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Text(
+                      pctText,
+                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                        color: c.textPrimary,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 10,
+                      ),
+                    ),
+                  ],
+                ),
+              ],
             ),
-          ),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              Expanded(
-                child: LokaraProgressBar(
-                  fraction: pctVal,
-                  height: 6,
-                  showGlow: false,
-                ),
-              ),
-              const SizedBox(width: 5),
-              Text(
-                pctText,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: c.textPrimary,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 10.5,
-                ),
-              ),
-            ],
           ),
         ],
       ),

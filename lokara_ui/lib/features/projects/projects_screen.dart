@@ -56,13 +56,6 @@ class _ProjectsHomeScreenState extends State<ProjectsHomeScreen> {
   final Set<String> _favouriteIds = <String>{};
   final TextEditingController _searchCtrl = TextEditingController();
 
-  static const _thumbs = [
-    'assets/concept/projects/proj_great_flood.jpg',
-    'assets/concept/home/proj_tower_of_babel.jpg',
-    'assets/concept/home/proj_forest_journey.jpg',
-    'assets/concept/home/proj_future_city.jpg',
-  ];
-
   static const _kinds = [
     ('3D World', Icons.view_in_ar_rounded),
     ('Cinematic', Icons.movie_outlined),
@@ -354,38 +347,6 @@ class _ProjectsHomeScreenState extends State<ProjectsHomeScreen> {
                         ],
                       ],
                     ),
-                    if (hasActive) ...[
-                      const SizedBox(height: 12),
-                      Wrap(
-                        alignment: WrapAlignment.center,
-                        crossAxisAlignment: WrapCrossAlignment.center,
-                        spacing: 8,
-                        runSpacing: 6,
-                        children: [
-                          _MetricPill(
-                            label: 'Size',
-                            value: active.formattedStorageSize,
-                          ),
-                          _MetricPill(label: 'Seed', value: '${active.seed}'),
-                          _MetricPill(
-                            label: 'Rev',
-                            value: 'v${active.revision}',
-                          ),
-                          ActionChip(
-                            label: const Text('Structure & Cache'),
-                            avatar: Icon(
-                              Icons.folder_copy_outlined,
-                              size: 16,
-                              color: c.accentLight,
-                            ),
-                            backgroundColor: c.chipBackground,
-                            side: BorderSide(color: c.chipBorder),
-                            onPressed: () =>
-                                _openStructureInspectorSheet(context, active),
-                          ),
-                        ],
-                      ),
-                    ],
                     if (issues.isNotEmpty) ...[
                       const SizedBox(height: 14),
                       LokaraBevelCard(
@@ -487,7 +448,10 @@ class _ProjectsHomeScreenState extends State<ProjectsHomeScreen> {
                           isFavourite: _favouriteIds.contains(
                             visible[i].projectId,
                           ),
-                          thumbAsset: _thumbs[i % _thumbs.length],
+                          snapshotPath: controller.getProjectSnapshotPath(
+                            visible[i].projectId,
+                          ),
+                          snapshotVersion: controller.snapshotVersion,
                           kindLabel: _kinds[i % _kinds.length].$1,
                           kindIcon: _kinds[i % _kinds.length].$2,
                           tags: _tagSets[i % _tagSets.length],
@@ -957,7 +921,8 @@ class _ConceptProjectCard extends StatelessWidget {
     required this.index,
     required this.selected,
     required this.isFavourite,
-    required this.thumbAsset,
+    required this.snapshotPath,
+    required this.snapshotVersion,
     required this.kindLabel,
     required this.kindIcon,
     required this.tags,
@@ -969,7 +934,8 @@ class _ConceptProjectCard extends StatelessWidget {
   final int index;
   final bool selected;
   final bool isFavourite;
-  final String thumbAsset;
+  final String? snapshotPath;
+  final int snapshotVersion;
   final String kindLabel;
   final IconData kindIcon;
   final List<String> tags;
@@ -990,293 +956,323 @@ class _ConceptProjectCard extends StatelessWidget {
       goldTrim: selected,
       borderRadius: 22,
       lipHeight: 5,
-      padding: const EdgeInsets.all(8),
-      child: Row(
-        children: [
-          SizedBox(
-            width: 108,
-            height: 104,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(15),
-                  child: Image.asset(thumbAsset, fit: BoxFit.cover),
-                ),
-                Positioned(
-                  left: 5,
-                  top: 5,
-                  child: Container(
-                    padding: const EdgeInsets.fromLTRB(5, 3, 7, 3),
-                    decoration: BoxDecoration(
-                      color: c.backgroundStart.withValues(alpha: 0.78),
-                      borderRadius: BorderRadius.circular(11),
-                      border: Border.all(
-                        color: LokaraConceptPalette.goldBorder(context),
-                        width: 1,
+      padding: EdgeInsets.zero,
+      child: IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              width: 112,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  LokaraProjectSnapshot(
+                    snapshotPath: snapshotPath,
+                    title: project.title,
+                    snapshotVersion: snapshotVersion,
+                    showCenterIcon: true,
+                    borderRadius: const BorderRadius.horizontal(
+                      left: Radius.circular(20),
+                    ),
+                  ),
+                  Positioned(
+                    left: 6,
+                    top: 6,
+                    child: Container(
+                      padding: const EdgeInsets.fromLTRB(5, 3, 7, 3),
+                      decoration: BoxDecoration(
+                        color: c.backgroundStart.withValues(alpha: 0.78),
+                        borderRadius: BorderRadius.circular(11),
+                        border: Border.all(
+                          color: LokaraConceptPalette.goldBorder(context),
+                          width: 1,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(kindIcon, size: 11, color: gold),
+                          const SizedBox(width: 3),
+                          Text(
+                            kindLabel,
+                            style: Theme.of(context).textTheme.labelSmall
+                                ?.copyWith(
+                                  color: LokaraConceptPalette.goldHighlight(
+                                    context,
+                                  ),
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 9.2,
+                                  height: 1.0,
+                                ),
+                          ),
+                        ],
                       ),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
+                  ),
+                ],
+              ),
+            ),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Row(
                       children: [
-                        Icon(kindIcon, size: 11, color: gold),
-                        const SizedBox(width: 3),
-                        Text(
-                          kindLabel,
-                          style: Theme.of(context).textTheme.labelSmall
-                              ?.copyWith(
-                                color: LokaraConceptPalette.goldHighlight(
-                                  context,
+                        if (isFavourite)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 4),
+                            child: Icon(
+                              Icons.star_rounded,
+                              size: 15,
+                              color: gold,
+                            ),
+                          ),
+                        Expanded(
+                          child: Text(
+                            project.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.titleSmall
+                                ?.copyWith(
+                                  color: c.heading,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 14,
                                 ),
-                                fontWeight: FontWeight.w700,
-                                fontSize: 9.2,
-                                height: 1.0,
+                          ),
+                        ),
+                        Semantics(
+                          label: 'Actions for ${project.title}',
+                          child: PopupMenuButton<_ProjectMenuAction>(
+                            tooltip: 'Actions for ${project.title}',
+                            padding: EdgeInsets.zero,
+                            constraints: const BoxConstraints(
+                              minWidth: 32,
+                              minHeight: 32,
+                            ),
+                            icon: Icon(
+                              Icons.more_vert_rounded,
+                              color: c.textSecondary,
+                              size: 19,
+                            ),
+                            onSelected: onMenuAction,
+                            itemBuilder: (_) => [
+                              const PopupMenuItem(
+                                value: _ProjectMenuAction.inspectStructure,
+                                child: Text('Structure & Cache'),
                               ),
+                              PopupMenuItem(
+                                value: _ProjectMenuAction.toggleFavourite,
+                                child: Text(
+                                  isFavourite
+                                      ? 'Remove Favourite'
+                                      : 'Favourite',
+                                ),
+                              ),
+                              PopupMenuItem(
+                                value: _ProjectMenuAction.rename,
+                                child: Text(s.renameLabel),
+                              ),
+                              PopupMenuItem(
+                                value: _ProjectMenuAction.duplicate,
+                                child: Text(s.duplicateLabel),
+                              ),
+                              PopupMenuItem(
+                                value: _ProjectMenuAction.toggleArchive,
+                                child: Text(
+                                  project.archived
+                                      ? s.unarchiveLabel
+                                      : s.archiveLabel,
+                                ),
+                              ),
+                              PopupMenuItem(
+                                value: _ProjectMenuAction.delete,
+                                child: Text(s.deleteLabel),
+                              ),
+                            ],
+                          ),
                         ),
                       ],
                     ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Row(
-                  children: [
-                    if (isFavourite)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 4),
-                        child: Icon(Icons.star_rounded, size: 15, color: gold),
-                      ),
-                    Expanded(
-                      child: Text(
-                        project.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                          color: c.heading,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 14,
-                        ),
-                      ),
-                    ),
-                    Semantics(
-                      label: 'Actions for ${project.title}',
-                      child: PopupMenuButton<_ProjectMenuAction>(
-                        tooltip: 'Actions for ${project.title}',
-                        padding: EdgeInsets.zero,
-                        constraints: const BoxConstraints(
-                          minWidth: 32,
-                          minHeight: 32,
-                        ),
-                        icon: Icon(
-                          Icons.more_vert_rounded,
-                          color: c.textSecondary,
-                          size: 19,
-                        ),
-                        onSelected: onMenuAction,
-                        itemBuilder: (_) => [
-                          const PopupMenuItem(
-                            value: _ProjectMenuAction.inspectStructure,
-                            child: Text('Structure & Cache'),
+                    const SizedBox(height: 3),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.movie_outlined,
+                            size: 12,
+                            color: c.textSecondary,
                           ),
-                          PopupMenuItem(
-                            value: _ProjectMenuAction.toggleFavourite,
-                            child: Text(
-                              isFavourite ? 'Remove Favourite' : 'Favourite',
-                            ),
+                          const SizedBox(width: 3),
+                          Text(
+                            '${project.nodeCount} Nodes',
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: c.textSecondary,
+                                  fontSize: 10.6,
+                                ),
                           ),
-                          PopupMenuItem(
-                            value: _ProjectMenuAction.rename,
-                            child: Text(s.renameLabel),
+                          const SizedBox(width: 7),
+                          Icon(
+                            Icons.schedule_rounded,
+                            size: 12,
+                            color: c.textSecondary,
                           ),
-                          PopupMenuItem(
-                            value: _ProjectMenuAction.duplicate,
-                            child: Text(s.duplicateLabel),
+                          const SizedBox(width: 3),
+                          Text(
+                            'v${project.revision}',
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: c.textSecondary,
+                                  fontSize: 10.6,
+                                ),
                           ),
-                          PopupMenuItem(
-                            value: _ProjectMenuAction.toggleArchive,
-                            child: Text(
-                              project.archived
-                                  ? s.unarchiveLabel
-                                  : s.archiveLabel,
-                            ),
-                          ),
-                          PopupMenuItem(
-                            value: _ProjectMenuAction.delete,
-                            child: Text(s.deleteLabel),
+                          const SizedBox(width: 7),
+                          Text(
+                            project.formattedLastOpened,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  color: c.textSecondary,
+                                  fontSize: 10.6,
+                                ),
                           ),
                         ],
                       ),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 3),
-                FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        Icons.movie_outlined,
-                        size: 12,
-                        color: c.textSecondary,
-                      ),
-                      const SizedBox(width: 3),
-                      Text(
-                        '${project.nodeCount} Nodes',
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: c.textSecondary, fontSize: 10.6),
-                      ),
-                      const SizedBox(width: 7),
-                      Icon(
-                        Icons.schedule_rounded,
-                        size: 12,
-                        color: c.textSecondary,
-                      ),
-                      const SizedBox(width: 3),
-                      Text(
-                        'v${project.revision}',
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: c.textSecondary, fontSize: 10.6),
-                      ),
-                      const SizedBox(width: 7),
-                      Text(
-                        project.formattedLastOpened,
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: c.textSecondary, fontSize: 10.6),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        children: [
-                          Row(
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
                             children: [
-                              Expanded(
-                                child: LokaraProgressBar(
-                                  fraction: pctVal,
-                                  height: 7,
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                pctText,
-                                style: Theme.of(context).textTheme.labelSmall
-                                    ?.copyWith(
-                                      color: pctVal >= 0.99
-                                          ? c.success
-                                          : c.heading,
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 11,
-                                    ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 6),
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              for (var t = 0; t < tags.length; t++) ...[
-                                if (t > 0) const SizedBox(width: 3),
-                                Flexible(
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 5,
-                                      vertical: 3,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(10),
-                                      color: c.backgroundStart.withValues(
-                                        alpha: 0.45,
-                                      ),
-                                      border: Border.all(
-                                        color: c.cardBorder.withValues(
-                                          alpha: 0.52,
-                                        ),
-                                        width: 0.8,
-                                      ),
-                                    ),
-                                    child: FittedBox(
-                                      fit: BoxFit.scaleDown,
-                                      child: Text(
-                                        tags[t],
-                                        maxLines: 1,
-                                        style: Theme.of(context)
-                                            .textTheme
-                                            .labelSmall
-                                            ?.copyWith(
-                                              color: c.textPrimary,
-                                              fontSize: 9.2,
-                                              fontWeight: FontWeight.w600,
-                                              height: 1.0,
-                                            ),
-                                      ),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: LokaraProgressBar(
+                                      fraction: pctVal,
+                                      height: 7,
                                     ),
                                   ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    pctText,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .labelSmall
+                                        ?.copyWith(
+                                          color: pctVal >= 0.99
+                                              ? c.success
+                                              : c.heading,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 11,
+                                        ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  for (var t = 0; t < tags.length; t++) ...[
+                                    if (t > 0) const SizedBox(width: 3),
+                                    Flexible(
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 5,
+                                          vertical: 3,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
+                                          color: c.backgroundStart.withValues(
+                                            alpha: 0.45,
+                                          ),
+                                          border: Border.all(
+                                            color: c.cardBorder.withValues(
+                                              alpha: 0.52,
+                                            ),
+                                            width: 0.8,
+                                          ),
+                                        ),
+                                        child: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Text(
+                                            tags[t],
+                                            maxLines: 1,
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .labelSmall
+                                                ?.copyWith(
+                                                  color: c.textPrimary,
+                                                  fontSize: 9.2,
+                                                  fontWeight: FontWeight.w600,
+                                                  height: 1.0,
+                                                ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Semantics(
+                          button: true,
+                          label: 'Open ${project.title}',
+                          child: GestureDetector(
+                            onTap: onOpen,
+                            child: Container(
+                              width: 46,
+                              height: 46,
+                              padding: const EdgeInsets.all(2.5),
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                gradient: LokaraConceptPalette.orbRingGradient(
+                                  context,
                                 ),
-                              ],
-                            ],
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Semantics(
-                      button: true,
-                      label: 'Open ${project.title}',
-                      child: GestureDetector(
-                        onTap: onOpen,
-                        child: Container(
-                          width: 46,
-                          height: 46,
-                          padding: const EdgeInsets.all(2.5),
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: LokaraConceptPalette.orbRingGradient(
-                              context,
-                            ),
-                            boxShadow: [
-                              BoxShadow(
-                                color: gold.withValues(alpha: 0.45),
-                                blurRadius: 12,
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: gold.withValues(alpha: 0.45),
+                                    blurRadius: 12,
+                                  ),
+                                  BoxShadow(
+                                    color: c.cardShadow.withValues(alpha: 0.48),
+                                    offset: const Offset(0, 4),
+                                    blurRadius: 8,
+                                  ),
+                                ],
                               ),
-                              BoxShadow(
-                                color: c.cardShadow.withValues(alpha: 0.48),
-                                offset: const Offset(0, 4),
-                                blurRadius: 8,
+                              child: Container(
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  gradient: LokaraGradients.primaryAction(c),
+                                ),
+                                child: Icon(
+                                  Icons.play_arrow_rounded,
+                                  color: gold,
+                                  size: 24,
+                                ),
                               ),
-                            ],
-                          ),
-                          child: Container(
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              gradient: LokaraGradients.primaryAction(c),
-                            ),
-                            child: Icon(
-                              Icons.play_arrow_rounded,
-                              color: gold,
-                              size: 24,
                             ),
                           ),
                         ),
-                      ),
+                      ],
                     ),
                   ],
                 ),
-              ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -1301,36 +1297,35 @@ class _IconGridTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = LokaraColors.of(context);
     return LokaraBevelCard(
-      borderRadius: 18,
-      padding: const EdgeInsets.fromLTRB(3, 8, 3, 8),
+      borderRadius: 16,
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 7),
       onTap: onTap,
       semanticLabel: label,
-      child: SizedBox(
-        height: 80,
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            LokaraThemeIconBadge(
-              icon: icon,
-              tint: tint,
-              badgeIcon: badgeIcon,
-              size: 42,
-            ),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Text(
-                label,
-                maxLines: 1,
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                  color: c.textPrimary,
-                  fontWeight: FontWeight.w600,
-                  fontSize: 10.6,
-                ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          LokaraThemeIconBadge(
+            icon: icon,
+            tint: tint,
+            badgeIcon: badgeIcon,
+            size: 38,
+          ),
+          const SizedBox(height: 5),
+          FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(
+              label,
+              maxLines: 1,
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: c.textPrimary,
+                fontWeight: FontWeight.w600,
+                fontSize: 10.2,
               ),
             ),
-          ],
-        ),
+          ),
+        ],
       ),
     );
   }
