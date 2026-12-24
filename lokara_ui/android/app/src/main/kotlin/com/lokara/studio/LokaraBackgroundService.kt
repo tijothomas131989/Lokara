@@ -49,6 +49,7 @@ class LokaraBackgroundService : Service() {
         const val EXTRA_MODEL_ID = "modelId"
         const val EXTRA_DISPLAY_NAME = "displayName"
         const val EXTRA_FILE_FORMAT = "fileFormat"
+        const val EXTRA_CATEGORY = "category"
         const val EXTRA_URL = "url"
         const val EXTRA_SHA256 = "sha256"
         const val EXTRA_SIZE_BYTES = "sizeBytes"
@@ -221,6 +222,7 @@ class LokaraBackgroundService : Service() {
                 val modelId = intent.getStringExtra(EXTRA_MODEL_ID) ?: return START_NOT_STICKY
                 val displayName = intent.getStringExtra(EXTRA_DISPLAY_NAME) ?: modelId
                 val fileFormat = intent.getStringExtra(EXTRA_FILE_FORMAT) ?: "gguf"
+                val category = intent.getStringExtra(EXTRA_CATEGORY) ?: "shared"
                 val url = intent.getStringExtra(EXTRA_URL) ?: return START_NOT_STICKY
                 val sha256 = intent.getStringExtra(EXTRA_SHA256) ?: ""
                 val estTotal = intent.getLongExtra(EXTRA_SIZE_BYTES, 0L)
@@ -259,6 +261,7 @@ class LokaraBackgroundService : Service() {
                         modelId = modelId,
                         displayName = displayName,
                         fileFormat = fileFormat,
+                        category = category,
                         urlStr = url,
                         expectedSha256 = sha256,
                         estimatedTotalBytes = estTotal,
@@ -357,6 +360,7 @@ class LokaraBackgroundService : Service() {
         modelId: String,
         displayName: String,
         fileFormat: String,
+        category: String,
         urlStr: String,
         expectedSha256: String,
         estimatedTotalBytes: Long,
@@ -375,7 +379,12 @@ class LokaraBackgroundService : Service() {
         }
 
         val safeSubdir = if (isSafeRelativeSubdir(destSubdir)) destSubdir.trim('/') else "models"
-        val targetDir = File(filesDir, "lokara_data/$safeSubdir").apply { mkdirs() }
+        // Keep AI model downloads OUT of app-private filesDir: stage externally then publish to Download/LOKARA/Models/<category>/
+        val targetDir = if (jobKind == "model_download") {
+            File(getExternalFilesDir(null) ?: filesDir, "model_staging").apply { mkdirs() }
+        } else {
+            File(filesDir, "lokara_data/$safeSubdir").apply { mkdirs() }
+        }
         val baseFileName = if (customFileName.isNotBlank() &&
             !customFileName.contains("..") &&
             !customFileName.contains("/") &&
@@ -436,6 +445,9 @@ class LokaraBackgroundService : Service() {
                 val outcome = runSingleStreamingAttempt(
                     modelId = modelId,
                     displayName = displayName,
+                    fileFormat = fileFormat,
+                    category = category,
+                    baseFileName = baseFileName,
                     urlStr = urlStr,
                     expectedSha256 = expectedSha256,
                     estimatedTotalBytes = estimatedTotalBytes,
@@ -506,6 +518,9 @@ class LokaraBackgroundService : Service() {
     private fun runSingleStreamingAttempt(
         modelId: String,
         displayName: String,
+        fileFormat: String,
+        category: String,
+        baseFileName: String,
         urlStr: String,
         expectedSha256: String,
         estimatedTotalBytes: Long,
@@ -673,12 +688,33 @@ class LokaraBackgroundService : Service() {
                 )
             }
 
-            if (finalFile.exists()) finalFile.delete()
-            if (!partFile.renameTo(finalFile)) {
-                partFile.copyTo(finalFile, overwrite = true)
-                partFile.delete()
+            var finalSize = partFile.length()
+            var finalPathLabel = finalFile.absolutePath
+            var publishedUri = ""
+            var storageKind = "app_private"
+
+            if (jobKind == "model_download") {
+                val published = LokaraModelStorageBridge.publishStagedModelToPhoneMemory(
+                    context = this,
+                    modelId = modelId,
+                    category = category,
+                    fileName = baseFileName,
+                    fileFormat = fileFormat,
+                    stagedFile = partFile,
+                    sha256 = actualSha
+                )
+                finalSize = (published["sizeBytes"] as? Long) ?: finalSize
+                finalPathLabel = (published["displayPath"] as? String) ?: finalPathLabel
+                publishedUri = (published["uri"] as? String) ?: ""
+                storageKind = (published["storageKind"] as? String) ?: "media_store"
+            } else {
+                if (finalFile.exists()) finalFile.delete()
+                if (!partFile.renameTo(finalFile)) {
+                    partFile.copyTo(finalFile, overwrite = true)
+                    partFile.delete()
+                }
+                finalSize = finalFile.length()
             }
-            val finalSize = finalFile.length()
             activeJobs.remove(modelId)
 
             // Auto-resolve any prior INTERRUPTED download incidents for this item
@@ -690,18 +726,24 @@ class LokaraBackgroundService : Service() {
                     "kind" to jobKind,
                     "title" to displayName,
                     "state" to "installed",
-                    "filePath" to finalFile.absolutePath,
+                    "filePath" to finalPathLabel,
+                    "uri" to publishedUri,
+                    "storageKind" to storageKind,
                     "bytesDownloaded" to finalSize,
                     "totalBytes" to finalSize,
                     "verifiedSha256" to actualSha,
-                    "message" to "Verified & installed"
+                    "message" to if (jobKind == "model_download") "Saved to phone memory ($finalPathLabel)" else "Verified & installed"
                 )
             )
             LokaraNotificationManager.postAlert(
                 this,
                 modelId.hashCode(),
                 "$displayName Ready",
-                "Verified and saved offline (${String.format("%.1f MB", finalSize / (1024.0 * 1024.0))})."
+                if (jobKind == "model_download") {
+                    "Saved to phone memory (${String.format("%.1f MB", finalSize / (1024.0 * 1024.0))}). Loads into RAM on demand."
+                } else {
+                    "Verified and saved offline (${String.format("%.1f MB", finalSize / (1024.0 * 1024.0))})."
+                }
             )
             return AttemptOutcome.COMPLETED
         } finally {

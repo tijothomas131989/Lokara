@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lokara_ui/app/lokara_app.dart';
 import 'package:lokara_ui/core/bridge/lokara_app_settings.dart';
 import 'package:lokara_ui/core/bridge/lokara_language_catalog.dart';
+import 'package:lokara_ui/core/bridge/lokara_model_hub.dart';
 import 'package:lokara_ui/core/bridge/lokara_models.dart';
 import 'package:lokara_ui/core/bridge/lokara_studio_controller.dart';
 import 'package:lokara_ui/core/design_system/theme/lokara_theme_engine.dart';
@@ -4413,9 +4414,13 @@ void main() {
         'Auto-Setup Agents',
         'Recommended',
         'Ministral 3 3B',
+        'Phone Memory Storage',
+        'Starter Pack (6.4 GB)',
         'Models by Task',
         'Story and Narrative',
-        'Qwen3.5 4B',
+        'Qwen3.5 2B',
+        'Gemma 4 E2B',
+        'Granite 4.1 3B',
         'World and Environment',
         'Character and Animation',
         'Camera and Cinematic',
@@ -4423,6 +4428,12 @@ void main() {
         'Depth Estimation',
         'Voice, Dialogue and Sound',
         'Stable Audio Open Small',
+        'Picture Generation',
+        'Upscale and Finish',
+        '3D Objects and Humans',
+        'Cut-outs and Tracking',
+        'Indian Languages (Malayalam first)',
+        'Studio Packs (Laptop-Made)',
         'Installed Models',
         'Check Updates',
         'Manage Storage',
@@ -5110,6 +5121,158 @@ void main() {
       await tester.enterText(find.byType(TextField), 'Arabic');
       await tester.pump();
       expect(find.text('RTL'), findsWidgets);
+    },
+  );
+
+  test('Zero-duplicate 13-category model catalog integrity and phone-memory location model', () {
+    const catalog = LokaraModelManager.exactConceptCatalog21;
+    expect(catalog.length, 29);
+    final ids = catalog.map((m) => m.modelId).toSet();
+    expect(ids.length, 29);
+
+    // Only one Qwen kept (Qwen3.5 2B); dropped legacy duplicates absent
+    final qwenIds = ids.where((id) => id.contains('qwen')).toList();
+    expect(qwenIds, ['qwen3_5_2b']);
+    for (final dropped in const [
+      'qwen3_5_4b',
+      'qwen3_4b_instruct_2507',
+      'qwen3_1_7b',
+      'qwen3_5_0_8b',
+      'qwen3_vl_2b',
+      'llama_3_2_3b',
+      'granite_4_0_micro_3b',
+      'smolvlm2_2_2b',
+      'dpt_hybrid_midas',
+    ]) {
+      expect(ids.contains(dropped), isFalse, reason: dropped);
+    }
+
+    // All 13 categories served
+    const categories = [
+      'Story',
+      'World',
+      'Character',
+      'Camera',
+      'Vision',
+      'Depth',
+      'Voice',
+      'Image',
+      'Upscale',
+      '3D',
+      'Cut-outs',
+      'Indian',
+      'Studio Packs',
+    ];
+    for (final cat in categories) {
+      expect(
+        catalog.any((m) => m.servesCategory(cat)),
+        isTrue,
+        reason: 'Category $cat must have at least one model',
+      );
+    }
+
+    // Upgraded Granite 4.1 3B URL points to real granite-4.1-3b-GGUF
+    final granite = catalog.firstWhere((m) => m.modelId == 'granite_4_1_3b');
+    expect(granite.downloadUrl, contains('ibm-granite/granite-4.1-3b-GGUF'));
+
+    // Every pinned URL is HTTPS with exact 64-hex lowercase SHA-256
+    final hex64 = RegExp(r'^[0-9a-f]{64}$');
+    for (final m in catalog) {
+      if (m.downloadUrl != null || m.expectedSha256 != null) {
+        expect(
+          m.downloadUrl!.startsWith('https://'),
+          isTrue,
+          reason: m.modelId,
+        );
+        expect(hex64.hasMatch(m.expectedSha256!), isTrue, reason: m.modelId);
+      }
+    }
+
+    // Laptop packs never auto-assigned on mobile RAM tiers
+    final mgr = LokaraModelManager();
+    final laptopIds = catalog
+        .where((m) => m.isLaptopPack)
+        .map((m) => m.modelId)
+        .toSet();
+    expect(laptopIds, {
+      'z_image_turbo_pack',
+      'trellis_2_pack',
+      'wan_2_1_t2v_1_3b_pack',
+    });
+    for (final ram in const [4096, 6144, 8192]) {
+      final plan = mgr.resolveAutoPlan(totalRamMb: ram, availRamMb: ram ~/ 2);
+      expect(plan.assignments.length, 9);
+      for (final a in plan.assignments) {
+        expect(laptopIds.contains(a.modelId), isFalse, reason: a.modelId);
+      }
+    }
+
+    // Starter pack IDs exist in catalog
+    for (final sid in LokaraModelManager.starterPackIds) {
+      expect(ids.contains(sid), isTrue, reason: sid);
+    }
+
+    // External phone-memory location parsing
+    final loc = LokaraModelLocation.fromMap({
+      'modelId': 'gemma_4_e2b',
+      'category': 'story',
+      'fileName': 'gemma_4_e2b.gguf',
+      'fileFormat': 'gguf',
+      'uri': 'content://com.android.externalstorage.documents/tree/models',
+      'displayPath': 'Download/LOKARA/Models/story/gemma_4_e2b.gguf',
+      'sizeBytes': 3100000000,
+      'sha256': 'a' * 64,
+      'storageKind': 'saf_uri',
+      'registeredAtUtc': '2026-12-24T12:00:00Z',
+    });
+    expect(loc.modelId, 'gemma_4_e2b');
+    expect(loc.storageKind, 'saf_uri');
+    expect(loc.displayPath, contains('Download/LOKARA/Models'));
+  });
+
+  testWidgets(
+    'ModelHubScreen shows Reused shared core badge in Camera/Vision and Laptop Pack in Studio Packs',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LokaraThemeFactory.buildThemeData(
+            family: LokaraThemeFamily.values.first,
+            mode: LokaraThemeMode.dark,
+          ),
+          home: Scaffold(body: ModelHubScreen(controller: ctrl)),
+        ),
+      );
+      await tester.pump();
+
+      final cameraChip = find.widgetWithText(ChoiceChip, 'Camera');
+      await tester.ensureVisible(cameraChip);
+      await tester.pumpAndSettle();
+      await tester.tap(cameraChip);
+      await tester.pumpAndSettle();
+      expect(find.text('Reused · shared core'), findsWidgets);
+
+      final visionChip = find.widgetWithText(ChoiceChip, 'Vision');
+      await tester.ensureVisible(visionChip);
+      await tester.pumpAndSettle();
+      await tester.tap(visionChip);
+      await tester.pumpAndSettle();
+      expect(find.text('Reused · shared core'), findsWidgets);
+      expect(find.text('SmolVLM2 500M'), findsWidgets);
+
+      final packsChip = find.widgetWithText(ChoiceChip, 'Studio Packs');
+      await tester.ensureVisible(packsChip);
+      await tester.pumpAndSettle();
+      await tester.tap(packsChip);
+      await tester.pumpAndSettle();
+      expect(find.text('Laptop Pack'), findsWidgets);
+      expect(find.text('Z-Image-Turbo'), findsWidgets);
     },
   );
 }

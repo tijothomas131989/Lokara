@@ -7,9 +7,10 @@ import '../../core/design_system/theme/lokara_color_tokens.dart';
 import '../../core/design_system/widgets/lokara_concept_primitives.dart';
 
 /// Page 16 (`ModelHub.dc.html`) & Phase 9 (`9.1–9.4`) — Complete 20-theme
-/// Model Hub with **exact 21 concept models**, RAM-tier automatic agent-to-model
-/// setup pipeline, search + task/licence filtering, manifest URL + SHA-256 pin
-/// attachment, resumable HTTPS streaming downloads, and managed library actions.
+/// Model Hub with **13 categories & 29 unique entries** (26 phone files +
+/// 3 laptop Studio Packs, zero duplicates), phone-memory zero-copy storage,
+/// RAM-tier automatic agent-to-model setup, search + task/licence filtering,
+/// manifest URL + SHA-256 pin attachment, and resumable HTTPS downloads.
 class ModelHubScreen extends StatefulWidget {
   const ModelHubScreen({
     super.key,
@@ -45,6 +46,12 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
     'Vision',
     'Depth',
     'Voice',
+    'Image',
+    'Upscale',
+    '3D',
+    'Cut-outs',
+    'Indian',
+    'Studio Packs',
   ];
 
   static const _groupMeta = <String, (String, String, IconData)>{
@@ -82,6 +89,36 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
       'Voice, Dialogue and Sound',
       'Narration, listening and sound effects',
       Icons.graphic_eq_rounded,
+    ),
+    'Image': (
+      'Picture Generation',
+      'Photorealistic SD 1.5 & fast stills on phone',
+      Icons.photo_camera_back_outlined,
+    ),
+    'Upscale': (
+      'Upscale and Finish',
+      '4× enhancement from 512 px up to 2048 px',
+      Icons.hd_outlined,
+    ),
+    '3D': (
+      '3D Objects and Humans',
+      'Image-to-3D meshes, human bodies & 2.5D depth',
+      Icons.view_in_ar_rounded,
+    ),
+    'Cut-outs': (
+      'Cut-outs and Tracking',
+      'Video tracking, masks and background removal',
+      Icons.content_cut_rounded,
+    ),
+    'Indian': (
+      'Indian Languages (Malayalam first)',
+      'Translation, voice and Malayalam listening',
+      Icons.translate_rounded,
+    ),
+    'Studio Packs': (
+      'Studio Packs (Laptop-Made)',
+      'High-end stills, 3D PBR assets & 480p video packs',
+      Icons.laptop_mac_rounded,
     ),
   };
 
@@ -165,7 +202,7 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  '${model.taskCategory} · ${model.publisher} · v${model.version} · ${model.licenseLabel}',
+                  '${model.allCategories.join(' · ')} · ${model.publisher} · v${model.version} · ${model.licenseLabel}',
                   textAlign: TextAlign.center,
                   style: Theme.of(ctx).textTheme.bodySmall
                       ?.copyWith(color: c.textSecondary),
@@ -195,6 +232,16 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                         style: Theme.of(ctx).textTheme.bodySmall
                             ?.copyWith(color: c.warning),
                       ),
+                      if (model.licenceFlag != null) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          'Licence check: ${model.licenceFlag}',
+                          style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                            color: c.warning,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
                       for (final lim in model.limitations) ...[
                         const SizedBox(height: 3),
                         Text(
@@ -206,6 +253,84 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                     ],
                   ),
                 ),
+                if (_mgr.locationFor(model.modelId) case final loc?) ...[
+                  const SizedBox(height: 10),
+                  LokaraBevelCard(
+                    borderRadius: 14,
+                    lipHeight: 2,
+                    padding: const EdgeInsets.all(10),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          'Phone Memory (${loc.storageKind == 'saf_uri' ? 'Linked, Zero Copy' : 'Shared Storage'})',
+                          style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
+                            color: c.info,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          loc.displayPath.isNotEmpty
+                              ? loc.displayPath
+                              : loc.fileName,
+                          style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                            color: c.textSecondary,
+                            fontSize: 10.6,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () async {
+                                  final res = await _mgr
+                                      .verifyModelReadyOnPhoneMemory(
+                                        model.modelId,
+                                      );
+                                  if (!mounted) return;
+                                  _showMsg(res.message);
+                                },
+                                icon: Icon(
+                                  Icons.verified_outlined,
+                                  size: 14,
+                                  color: c.info,
+                                ),
+                                label: const Text(
+                                  'Verify',
+                                  style: TextStyle(fontSize: 11),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () async {
+                                  await _mgr.forgetModelLocation(model.modelId);
+                                  if (ctx.mounted) Navigator.of(ctx).pop();
+                                  if (!mounted) return;
+                                  _showMsg(
+                                    'Forgot saved location for ${model.displayName}. File on phone memory was kept.',
+                                  );
+                                },
+                                icon: Icon(
+                                  Icons.link_off_rounded,
+                                  size: 14,
+                                  color: c.error,
+                                ),
+                                label: const Text(
+                                  'Forget',
+                                  style: TextStyle(fontSize: 11),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 LokaraBevelCard(
                   borderRadius: 14,
@@ -219,6 +344,8 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                       Icon(
                         model.hasVerifiedPin
                             ? Icons.verified_rounded
+                            : model.isLaptopPack
+                            ? Icons.laptop_mac_rounded
                             : Icons.lock_outline_rounded,
                         size: 20,
                         color: model.hasVerifiedPin ? c.success : gold,
@@ -226,8 +353,10 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                       const SizedBox(height: 4),
                       Text(
                         model.hasVerifiedPin
-                            ? 'Ready for direct Hugging Face download (SHA-256 verified)'
-                            : 'Gated licence on Hugging Face — attach custom HTTPS mirror below',
+                            ? 'Ready for direct Hugging Face download to phone memory (SHA-256 verified)'
+                            : model.isLaptopPack
+                            ? 'Laptop-made Studio Pack — generate on your laptop or attach a custom HTTPS mirror below'
+                            : 'Gated or licence-check item — attach an authorized HTTPS mirror below',
                         textAlign: TextAlign.center,
                         style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
                           color: model.hasVerifiedPin ? c.success : c.warning,
@@ -342,7 +471,7 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
         final q = _query.trim().toLowerCase();
 
         final filtered = _mgr.catalog.where((m) {
-          if (_taskFilter != 'All' && m.taskCategory != _taskFilter) {
+          if (_taskFilter != 'All' && !m.servesCategory(_taskFilter)) {
             return false;
           }
           if (_licenceFilter != 'All' &&
@@ -353,7 +482,7 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
           }
           if (q.isNotEmpty) {
             final hay =
-                '${m.displayName} ${m.taskCategory} ${m.badge} ${m.publisher} ${m.licenseLabel}'
+                '${m.displayName} ${m.allCategories.join(' ')} ${m.badge} ${m.publisher} ${m.licenseLabel}'
                     .toLowerCase();
             if (!hay.contains(q)) return false;
           }
@@ -361,7 +490,11 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
         }).toList();
 
         final visibleKeys = _groupMeta.keys
-            .where((k) => filtered.any((m) => m.taskCategory == k))
+            .where(
+              (k) =>
+                  (_taskFilter == 'All' || _taskFilter == k) &&
+                  filtered.any((m) => m.servesCategory(k)),
+            )
             .toList();
 
         final installedModels = _mgr.catalog
@@ -629,13 +762,190 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                         ),
                         const SizedBox(height: 14),
 
-                        // SEARCH + MODELS BY TASK (All 21 models)
+                        // PHONE MEMORY STORAGE (Zero-Copy External Location)
+                        const LokaraSectionTitleBar(
+                          title: 'Phone Memory Storage',
+                        ),
+                        const SizedBox(height: 8),
+                        LokaraBevelCard(
+                          borderRadius: 20,
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  LokaraThemeIconBadge(
+                                    icon: Icons.sd_storage_outlined,
+                                    tint: c.info,
+                                    size: 38,
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          _mgr.modelsFolderLabel,
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .labelLarge
+                                              ?.copyWith(
+                                                color: c.heading,
+                                                fontWeight: FontWeight.w700,
+                                              ),
+                                        ),
+                                        Text(
+                                          'Stored on phone memory, not inside the app. Loaded into RAM on demand.',
+                                          style: Theme.of(context)
+                                              .textTheme
+                                              .bodySmall
+                                              ?.copyWith(
+                                                color: c.textSecondary,
+                                                fontSize: 10.6,
+                                              ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      style: OutlinedButton.styleFrom(
+                                        minimumSize: const Size(0, 38),
+                                        foregroundColor: c.heading,
+                                        side: BorderSide(
+                                          color: c.cardBorder.withValues(
+                                            alpha: 0.55,
+                                          ),
+                                        ),
+                                        shape: RoundedRectangleBorder(
+                                          borderRadius: BorderRadius.circular(
+                                            12,
+                                          ),
+                                        ),
+                                      ),
+                                      onPressed: () async {
+                                        final picked = await _mgr
+                                            .chooseModelsFolder();
+                                        if (!mounted) return;
+                                        _showMsg(
+                                          picked != null
+                                              ? 'Folder saved: ${picked.label}'
+                                              : 'Folder selection is only available on Android (cancelled).',
+                                        );
+                                      },
+                                      icon: Icon(
+                                        Icons.folder_open_rounded,
+                                        size: 16,
+                                        color: gold,
+                                      ),
+                                      label: const FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Text(
+                                          'Choose Folder',
+                                          style: TextStyle(fontSize: 11.5),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: LokaraBevelButton(
+                                      label: 'Import (No Copy)',
+                                      icon: Icons.link_rounded,
+                                      minHeight: 38,
+                                      borderRadius: 12,
+                                      onPressed: () async {
+                                        final cat = _taskFilter == 'All'
+                                            ? 'Story'
+                                            : _taskFilter;
+                                        final res = await _mgr
+                                            .importModelForCategory(cat);
+                                        if (!mounted) return;
+                                        _showMsg(res.message);
+                                      },
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+
+                        // STARTER PACK (6.4 GB shared core)
+                        const LokaraSectionTitleBar(
+                          title: 'Starter Pack (6.4 GB)',
+                        ),
+                        const SizedBox(height: 8),
+                        LokaraBevelCard(
+                          borderRadius: 20,
+                          padding: const EdgeInsets.all(12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Qwen3.5 2B + Gemma 4 E2B + Granite 4.1 3B cover categories 1 to 5 and listening in 7 with zero duplicate files.',
+                                style: Theme.of(context).textTheme.bodySmall
+                                    ?.copyWith(
+                                      color: c.textSecondary,
+                                      fontSize: 10.6,
+                                    ),
+                              ),
+                              const SizedBox(height: 8),
+                              Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
+                                  for (final sid
+                                      in LokaraModelManager.starterPackIds)
+                                    Builder(
+                                      builder: (_) {
+                                        final sm = _mgr.findById(sid);
+                                        if (sm == null) {
+                                          return const SizedBox.shrink();
+                                        }
+                                        final ok = _mgr.isInstalled(sid);
+                                        return ActionChip(
+                                          avatar: Icon(
+                                            ok
+                                                ? Icons.check_circle_rounded
+                                                : Icons.download_rounded,
+                                            size: 14,
+                                            color: ok ? c.success : gold,
+                                          ),
+                                          label: Text(
+                                            '${sm.displayName} (${sm.downloadSizeLabel})',
+                                            style: const TextStyle(
+                                              fontSize: 10.8,
+                                            ),
+                                          ),
+                                          onPressed: () => ok
+                                              ? _openModelDetailSheet(sm)
+                                              : _handleGetModel(sm),
+                                        );
+                                      },
+                                    ),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+
+                        // SEARCH + MODELS BY TASK (13 categories, 29 unique models)
                         const LokaraSectionTitleBar(title: 'Models by Task'),
                         const SizedBox(height: 8),
                         TextField(
                           onChanged: (v) => setState(() => _query = v),
                           decoration: InputDecoration(
-                            hintText: 'Search all 21 specialist models...',
+                            hintText: 'Search all 29 unique models (13 categories)...',
                             prefixIcon: const Icon(
                               Icons.search_rounded,
                               size: 18,
@@ -696,7 +1006,7 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                             builder: (_) {
                               final meta = _groupMeta[key]!;
                               final rows = filtered
-                                  .where((m) => m.taskCategory == key)
+                                  .where((m) => m.servesCategory(key))
                                   .toList();
                               return Padding(
                                 padding: const EdgeInsets.only(bottom: 10),
@@ -868,7 +1178,12 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                                             alpha: 0.25,
                                           ),
                                         ),
-                                        _buildModelRow(m, c, gold),
+                                        _buildModelRow(
+                                          m,
+                                          c,
+                                          gold,
+                                          activeCategory: key,
+                                        ),
                                       ],
                                     ],
                                   ),
@@ -918,7 +1233,7 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                                                 ),
                                           ),
                                           Text(
-                                            '${m.taskCategory} · ${m.downloadSizeLabel} · ${_mgr.isLoaded(m.modelId) ? "Loaded" : "Idle"}',
+                                            '${m.allCategories.join(', ')} · ${m.downloadSizeLabel} · ${_mgr.isLoaded(m.modelId) ? "Loaded in RAM" : "On disk (idle)"}',
                                             style: Theme.of(context)
                                                 .textTheme
                                                 .bodySmall
@@ -927,6 +1242,20 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                                                   fontSize: 10.5,
                                                 ),
                                           ),
+                                          if (_mgr.locationFor(m.modelId)
+                                              case final loc?)
+                                            Text(
+                                              'Phone Memory: ${loc.displayPath.isNotEmpty ? loc.displayPath : loc.fileName}',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .bodySmall
+                                                  ?.copyWith(
+                                                    color: c.info,
+                                                    fontSize: 9.8,
+                                                  ),
+                                            ),
                                         ],
                                       ),
                                     ),
@@ -1063,14 +1392,30 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
   Widget _buildModelRow(
     LokaraModelMetadata m,
     LokaraColorTokens c,
-    Color gold,
-  ) {
+    Color gold, {
+    String activeCategory = 'All',
+  }) {
     final installed = _mgr.isInstalled(m.modelId);
     final task = _mgr.taskFor(m.modelId);
+    final loc = _mgr.locationFor(m.modelId);
+    final reused = m.isReusedIn(activeCategory);
     final activeDl =
         task != null &&
         (task.state == LokaraDownloadState.downloading ||
             task.state == LokaraDownloadState.verifying);
+
+    Widget chip(String label, Color tint) => Container(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(8),
+        color: tint.withValues(alpha: 0.16),
+      ),
+      child: Text(
+        label,
+        style: Theme.of(context).textTheme.labelSmall
+            ?.copyWith(color: tint, fontSize: 9.2, fontWeight: FontWeight.w700),
+      ),
+    );
 
     return InkWell(
       onTap: () => _openModelDetailSheet(m),
@@ -1085,7 +1430,8 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Wrap(
-                        spacing: 6,
+                        spacing: 5,
+                        runSpacing: 3,
                         crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           Text(
@@ -1097,25 +1443,12 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                                   fontSize: 12.6,
                                 ),
                           ),
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 2,
-                            ),
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(8),
-                              color: gold.withValues(alpha: 0.16),
-                            ),
-                            child: Text(
-                              m.badge,
-                              style: Theme.of(context).textTheme.labelSmall
-                                  ?.copyWith(
-                                    color: gold,
-                                    fontSize: 9.5,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                            ),
-                          ),
+                          chip(m.badge, gold),
+                          if (reused) chip('Reused · shared core', c.info),
+                          if (m.isLaptopPack) chip('Laptop Pack', c.warning),
+                          if (m.licenceFlag != null)
+                            chip('Licence Check', c.warning),
+                          if (loc != null) chip('Phone Memory', c.success),
                         ],
                       ),
                       const SizedBox(height: 2),
@@ -1124,6 +1457,14 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                         style: Theme.of(context).textTheme.bodySmall
                             ?.copyWith(color: c.textSecondary, fontSize: 10.6),
                       ),
+                      if (loc != null && loc.displayPath.isNotEmpty)
+                        Text(
+                          loc.displayPath,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(color: c.info, fontSize: 9.6),
+                        ),
                     ],
                   ),
                 ),

@@ -620,7 +620,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             icon: Icons.view_in_ar_rounded,
                             tint: c.accentLight,
                             title: 'Model Manager',
-                            subtitle: '21 specialist models & auto-setup',
+                            subtitle:
+                                '13 categories · 29 models (zero duplicates)',
                             trailing:
                                 '${studioController.modelManager.installedIds.length} installed',
                             onTap: widget.onOpenModelHub ?? onOpenDiagnostics,

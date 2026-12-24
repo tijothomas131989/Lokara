@@ -671,6 +671,7 @@ class LokaraPlatformChannels {
     required String url,
     required String sha256,
     required int sizeBytes,
+    String category = 'shared',
   }) async {
     try {
       return await _backgroundJobsChannel.invokeMethod<bool>(
@@ -679,6 +680,7 @@ class LokaraPlatformChannels {
               'modelId': modelId,
               'displayName': displayName,
               'fileFormat': fileFormat,
+              'category': category,
               'url': url,
               'sha256': sha256,
               'sizeBytes': sizeBytes,
@@ -1001,6 +1003,56 @@ class LokaraPlatformChannels {
       );
     } on MissingPluginException {
       return null;
+    }
+  }
+
+  static Future<({String uri, String label})?> chooseModelsFolder() async {
+    try {
+      final raw = await _modelStorageChannel.invokeMapMethod<String, dynamic>(
+        'chooseModelsFolder',
+      );
+      if (raw == null) return null;
+      return (
+        uri: (raw['uri'] as String?) ?? '',
+        label: (raw['label'] as String?) ?? 'Download/LOKARA/Models',
+      );
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  static Future<Map<String, dynamic>?> listModelLocations() async {
+    try {
+      return await _modelStorageChannel.invokeMapMethod<String, dynamic>(
+        'listModelLocations',
+      );
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  static Future<Map<String, dynamic>?> resolveModelLocation(
+    String modelId,
+  ) async {
+    try {
+      return await _modelStorageChannel.invokeMapMethod<String, dynamic>(
+        'resolveModelLocation',
+        {'modelId': modelId},
+      );
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  static Future<bool> removeModelLocation(String modelId) async {
+    try {
+      return await _modelStorageChannel.invokeMethod<bool>(
+            'removeModelLocation',
+            {'modelId': modelId},
+          ) ??
+          false;
+    } on MissingPluginException {
+      return false;
     }
   }
 }

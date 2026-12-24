@@ -299,6 +299,7 @@ class MainActivity : FlutterActivity() {
                         putExtra(LokaraBackgroundService.EXTRA_MODEL_ID, call.argument<String>("modelId") ?: "")
                         putExtra(LokaraBackgroundService.EXTRA_DISPLAY_NAME, call.argument<String>("displayName") ?: "")
                         putExtra(LokaraBackgroundService.EXTRA_FILE_FORMAT, call.argument<String>("fileFormat") ?: "gguf")
+                        putExtra(LokaraBackgroundService.EXTRA_CATEGORY, call.argument<String>("category") ?: "shared")
                         putExtra(LokaraBackgroundService.EXTRA_URL, call.argument<String>("url") ?: "")
                         putExtra(LokaraBackgroundService.EXTRA_SHA256, call.argument<String>("sha256") ?: "")
                         putExtra(LokaraBackgroundService.EXTRA_SIZE_BYTES, (call.argument<Number>("sizeBytes")?.toLong()) ?: 0L)
@@ -413,6 +414,25 @@ class MainActivity : FlutterActivity() {
                         modelId = call.argument<String>("modelId") ?: "",
                         result = result
                     )
+                }
+                "chooseModelsFolder" -> {
+                    val bridge = modelStorageBridge
+                    if (bridge == null) {
+                        result.error("UNAVAILABLE", "Model storage bridge unavailable.", null)
+                        return@setMethodCallHandler
+                    }
+                    bridge.startFolderPicker(result)
+                }
+                "listModelLocations" -> {
+                    result.success(LokaraModelStorageBridge.getRegistrySnapshot(this))
+                }
+                "resolveModelLocation" -> {
+                    val modelId = call.argument<String>("modelId") ?: ""
+                    result.success(LokaraModelStorageBridge.verifyModelLocation(this, modelId))
+                }
+                "removeModelLocation" -> {
+                    val modelId = call.argument<String>("modelId") ?: ""
+                    result.success(LokaraModelStorageBridge.removeModelLocation(this, modelId))
                 }
                 else -> result.notImplemented()
             }
