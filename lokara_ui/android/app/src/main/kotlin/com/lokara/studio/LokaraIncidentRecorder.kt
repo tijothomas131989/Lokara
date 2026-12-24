@@ -15,6 +15,7 @@ import java.util.TimeZone
  */
 object LokaraIncidentRecorder {
     private const val MAX_ENTRIES = 50
+    private const val DEDUPE_WINDOW_MS = 60_000L
     private val lock = Any()
     @Volatile
     private var handlerInstalled = false
@@ -36,6 +37,24 @@ object LokaraIncidentRecorder {
         val fmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
         fmt.timeZone = TimeZone.getTimeZone("UTC")
         return fmt.format(Date())
+    }
+
+    private fun parseIsoMillis(iso: String): Long? {
+        if (iso.isBlank()) return null
+        return try {
+            val fmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US)
+            fmt.timeZone = TimeZone.getTimeZone("UTC")
+            fmt.parse(iso)?.time
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun writeAtomic(file: File, arr: JSONArray) {
+        val tmp = File(file.parentFile, "${file.name}.tmp")
+        tmp.writeText(arr.toString())
+        if (file.exists()) file.delete()
+        tmp.renameTo(file)
     }
 
     fun installUncaughtHandler(context: Context) {
@@ -88,15 +107,42 @@ object LokaraIncidentRecorder {
                 } else {
                     JSONArray()
                 }
+                val maskedWhat = maskPaths(whatHappened).take(400)
+                val maskedWhy = maskPaths(whyItHappened).take(600)
+                val ts = timestampUtc.ifBlank { nowUtcIso() }
+                val nowMs = parseIsoMillis(ts) ?: System.currentTimeMillis()
+
+                // Deduplicate identical incidents within a 60s window
+                for (i in 0 until existing.length()) {
+                    val prev = existing.optJSONObject(i) ?: continue
+                    val prevSub = prev.optString("subsystemName")
+                    val prevWhat = prev.optString("whatHappened")
+                    val prevMs = parseIsoMillis(prev.optString("timestampUtc")) ?: 0L
+                    if (prevSub == subsystemName &&
+                        prevWhat == maskedWhat &&
+                        (nowMs - prevMs) in 0L..DEDUPE_WINDOW_MS
+                    ) {
+                        val count = prev.optInt("repeatCount", 1) + 1
+                        prev.put("timestampUtc", ts)
+                        prev.put("repeatCount", count)
+                        prev.put("currentStatus", currentStatus.take(40))
+                        prev.put("whyItHappened", maskedWhy)
+                        prev.put("whatWasDone", maskPaths(whatWasDone).take(240))
+                        writeAtomic(file, existing)
+                        return
+                    }
+                }
+
                 val entry = JSONObject().apply {
                     put("incidentId", incidentId)
                     put("subsystemName", subsystemName)
-                    put("timestampUtc", timestampUtc.ifBlank { nowUtcIso() })
-                    put("whatHappened", maskPaths(whatHappened).take(400))
-                    put("whyItHappened", maskPaths(whyItHappened).take(600))
+                    put("timestampUtc", ts)
+                    put("whatHappened", maskedWhat)
+                    put("whyItHappened", maskedWhy)
                     put("whatWasAffected", maskPaths(whatWasAffected).take(160))
                     put("whatWasDone", maskPaths(whatWasDone).take(240))
                     put("currentStatus", currentStatus.take(40))
+                    put("repeatCount", 1)
                     put("howToVerify", "Open Diagnostics -> Incident History to inspect details.")
                 }
                 val next = JSONArray()
@@ -107,12 +153,39 @@ object LokaraIncidentRecorder {
                     if (prev.optString("incidentId") == incidentId) continue
                     next.put(prev)
                 }
-                val tmp = File(file.parentFile, "${file.name}.tmp")
-                tmp.writeText(next.toString())
-                if (file.exists()) file.delete()
-                tmp.renameTo(file)
+                writeAtomic(file, next)
             } catch (_: Throwable) {
                 // Best effort persistence
+            }
+        }
+    }
+
+    /**
+     * Marks previously INTERRUPTED incidents whose subsystem starts with [subsystemPrefix]
+     * as RESOLVED (e.g., once a model download finishes SHA-256 verification).
+     */
+    fun resolveBySubsystemPrefix(context: Context, subsystemPrefix: String): Int {
+        if (subsystemPrefix.isBlank()) return 0
+        synchronized(lock) {
+            val file = ledgerFile(context)
+            if (!file.exists()) return 0
+            return try {
+                val arr = JSONArray(file.readText())
+                var changed = 0
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val sub = obj.optString("subsystemName")
+                    val st = obj.optString("currentStatus").uppercase(Locale.US)
+                    if (sub.startsWith(subsystemPrefix) && st != "RESOLVED" && st != "NATIVE_CRASH") {
+                        obj.put("currentStatus", "RESOLVED")
+                        obj.put("whatWasDone", "Recovered cleanly and verified offline (${nowUtcIso()}).")
+                        changed++
+                    }
+                }
+                if (changed > 0) writeAtomic(file, arr)
+                changed
+            } catch (_: Throwable) {
+                0
             }
         }
     }
@@ -126,12 +199,15 @@ object LokaraIncidentRecorder {
                 val out = ArrayList<Map<String, String>>(arr.length())
                 for (i in 0 until arr.length()) {
                     val obj = arr.optJSONObject(i) ?: continue
+                    val count = obj.optInt("repeatCount", 1)
+                    val whatRaw = obj.optString("whatHappened")
+                    val whatDisplay = if (count > 1) "$whatRaw (×$count)" else whatRaw
                     out.add(
                         mapOf(
                             "incidentId" to obj.optString("incidentId"),
                             "subsystemName" to obj.optString("subsystemName"),
                             "timestampUtc" to obj.optString("timestampUtc"),
-                            "whatHappened" to obj.optString("whatHappened"),
+                            "whatHappened" to whatDisplay,
                             "whyItHappened" to obj.optString("whyItHappened"),
                             "whatWasAffected" to obj.optString("whatWasAffected"),
                             "whatWasDone" to obj.optString("whatWasDone"),

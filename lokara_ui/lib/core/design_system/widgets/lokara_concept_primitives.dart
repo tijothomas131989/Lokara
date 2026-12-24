@@ -649,7 +649,6 @@ class LokaraConceptHeroTopButtons extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = LokaraColors.of(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final goldRing = LokaraConceptPalette.orbRingGradient(context);
 
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -738,22 +737,73 @@ class LokaraConceptHeroTopButtons extends StatelessWidget {
           ),
         ),
         const SizedBox(width: 8),
-        Semantics(
+        LokaraProfileSettingsOrb(onTap: onTapProfileSettings),
+      ],
+    );
+  }
+}
+
+/// Global live notifier synced by `LokaraStudioController` so every main page's
+/// top-right [LokaraProfileSettingsOrb] updates immediately when the user edits
+/// their name or profile photo.
+class LokaraProfileAvatarNotifier {
+  LokaraProfileAvatarNotifier._();
+
+  static final ValueNotifier<({String? avatarPath, String initials})> current =
+      ValueNotifier<({String? avatarPath, String initials})>((
+        avatarPath: null,
+        initials: 'LK',
+      ));
+
+  static void update({String? avatarPath, required String initials}) {
+    current.value = (avatarPath: avatarPath, initials: initials);
+  }
+}
+
+/// Reusable circular Profile/Settings orb matching the concept design across
+/// ALL main pages: displays the user's saved avatar photo (or initials/icon
+/// fallback) with the small bottom-right settings gear badge.
+class LokaraProfileSettingsOrb extends StatelessWidget {
+  const LokaraProfileSettingsOrb({
+    super.key,
+    required this.onTap,
+    this.size = 48,
+    this.tooltip = 'Profile and settings',
+  });
+
+  final VoidCallback onTap;
+  final double size;
+  final String tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = LokaraColors.of(context);
+    final goldRing = LokaraConceptPalette.orbRingGradient(context);
+    final badgeSize = (size * 0.44).clamp(18.0, 22.0);
+
+    return ValueListenableBuilder<({String? avatarPath, String initials})>(
+      valueListenable: LokaraProfileAvatarNotifier.current,
+      builder: (context, profile, _) {
+        final path = profile.avatarPath;
+        final hasFile =
+            path != null && path.isNotEmpty && File(path).existsSync();
+
+        return Semantics(
           button: true,
-          label: 'Profile and settings',
+          label: tooltip,
           child: Tooltip(
-            message: 'Profile and settings',
+            message: tooltip,
             child: GestureDetector(
-              onTap: onTapProfileSettings,
+              onTap: onTap,
               child: SizedBox(
-                width: 48,
-                height: 48,
+                width: size,
+                height: size,
                 child: Stack(
                   clipBehavior: Clip.none,
                   children: [
                     Container(
-                      width: 48,
-                      height: 48,
+                      width: size,
+                      height: size,
                       padding: const EdgeInsets.all(2.5),
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
@@ -770,24 +820,33 @@ class LokaraConceptHeroTopButtons extends StatelessWidget {
                           ),
                         ],
                       ),
-                      child: Container(
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: LokaraGradients.primaryAction(c),
-                        ),
-                        child: Icon(
-                          Icons.person_outline_rounded,
-                          color: c.primaryActionIcon,
-                          size: 23,
-                        ),
+                      child: ClipOval(
+                        child: hasFile
+                            ? Image.file(
+                                File(path),
+                                fit: BoxFit.cover,
+                                errorBuilder: (errCtx, errObj, stackTrace) =>
+                                    _fallbackCircle(
+                                      context,
+                                      c,
+                                      profile.initials,
+                                      size,
+                                    ),
+                              )
+                            : _fallbackCircle(
+                                context,
+                                c,
+                                profile.initials,
+                                size,
+                              ),
                       ),
                     ),
                     Positioned(
                       right: -3,
                       bottom: -3,
                       child: Container(
-                        width: 21,
-                        height: 21,
+                        width: badgeSize,
+                        height: badgeSize,
                         decoration: BoxDecoration(
                           shape: BoxShape.circle,
                           gradient: goldRing,
@@ -805,7 +864,7 @@ class LokaraConceptHeroTopButtons extends StatelessWidget {
                         ),
                         child: Icon(
                           Icons.settings_rounded,
-                          size: 12,
+                          size: badgeSize * 0.56,
                           color: c.backgroundStart,
                         ),
                       ),
@@ -815,8 +874,38 @@ class LokaraConceptHeroTopButtons extends StatelessWidget {
               ),
             ),
           ),
-        ),
-      ],
+        );
+      },
+    );
+  }
+
+  Widget _fallbackCircle(
+    BuildContext context,
+    LokaraColorTokens c,
+    String initials,
+    double size,
+  ) {
+    final hasCustomInitials = initials.isNotEmpty && initials != 'LK';
+    return Container(
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LokaraGradients.primaryAction(c),
+      ),
+      alignment: Alignment.center,
+      child: hasCustomInitials
+          ? Text(
+              initials,
+              style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                color: c.primaryActionIcon,
+                fontWeight: FontWeight.w800,
+                fontSize: (size * 0.31).clamp(11.0, 16.0),
+              ),
+            )
+          : Icon(
+              Icons.person_outline_rounded,
+              color: c.primaryActionIcon,
+              size: (size * 0.48).clamp(18.0, 24.0),
+            ),
     );
   }
 }
@@ -1398,30 +1487,36 @@ class LokaraConceptSubpageHeader extends StatelessWidget {
             Positioned(
               right: 12,
               top: topInset + 10,
-              child: Tooltip(
-                message: rightActionTooltip,
-                child: GestureDetector(
-                  onTap: onRightAction,
-                  child: Container(
-                    width: 44,
-                    height: 44,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: c.hudGlassSurface.withValues(
-                        alpha: isDark ? 0.72 : 0.90,
-                      ),
-                      border: Border.all(
-                        color: c.hudGlassBorder.withValues(alpha: 0.65),
+              child: rightActionTooltip == 'Settings'
+                  ? LokaraProfileSettingsOrb(
+                      onTap: onRightAction!,
+                      size: 46,
+                      tooltip: rightActionTooltip,
+                    )
+                  : Tooltip(
+                      message: rightActionTooltip,
+                      child: GestureDetector(
+                        onTap: onRightAction,
+                        child: Container(
+                          width: 44,
+                          height: 44,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: c.hudGlassSurface.withValues(
+                              alpha: isDark ? 0.72 : 0.90,
+                            ),
+                            border: Border.all(
+                              color: c.hudGlassBorder.withValues(alpha: 0.65),
+                            ),
+                          ),
+                          child: Icon(
+                            rightActionIcon,
+                            size: 21,
+                            color: c.hudGlassText,
+                          ),
+                        ),
                       ),
                     ),
-                    child: Icon(
-                      rightActionIcon,
-                      size: 21,
-                      color: c.hudGlassText,
-                    ),
-                  ),
-                ),
-              ),
             ),
           Positioned(
             left: 14,

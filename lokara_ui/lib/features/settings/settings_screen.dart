@@ -1,5 +1,8 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 
+import '../../core/bridge/lokara_language_catalog.dart';
 import '../../core/bridge/lokara_studio_controller.dart';
 import '../../core/design_system/layout/window_size_class.dart';
 import '../../core/design_system/theme/lokara_color_tokens.dart';
@@ -21,6 +24,7 @@ class SettingsScreen extends StatefulWidget {
     this.onOpenNotifications,
     this.onOpenStorage,
     this.onOpenAbout,
+    this.onOpenLanguages,
   });
 
   final LokaraThemeController themeController;
@@ -32,23 +36,220 @@ class SettingsScreen extends StatefulWidget {
   final VoidCallback? onOpenNotifications;
   final VoidCallback? onOpenStorage;
   final VoidCallback? onOpenAbout;
+  final VoidCallback? onOpenLanguages;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  bool _thermalProtection = true;
-  bool _autoBackup = true;
-  bool _reduceMotion = false;
-  bool _privateProjects = true;
-  bool _appLock = false;
-  String _defaultQuality = 'Balanced';
-  String _textSize = 'Default';
-
   LokaraThemeController get themeController => widget.themeController;
   LokaraStudioController get studioController => widget.studioController;
   VoidCallback get onOpenDiagnostics => widget.onOpenDiagnostics;
+
+  void _msg(String text) {
+    ScaffoldMessenger.maybeOf(context)
+        ?.showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  Future<void> _openEditProfileSheet() async {
+    final profile = studioController.userProfile;
+    final nameCtrl = TextEditingController(text: profile.displayName);
+    final roleCtrl = TextEditingController(text: profile.creatorRole);
+    final bioCtrl = TextEditingController(text: profile.bio);
+
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (sheetCtx) {
+        final c = LokaraColors.of(sheetCtx);
+        final gold = LokaraConceptPalette.goldMid(sheetCtx);
+        return ListenableBuilder(
+          listenable: studioController,
+          builder: (ctx, _) {
+            final cur = studioController.userProfile;
+            final hasAvatar = cur.hasExistingAvatar;
+            return Padding(
+              padding: EdgeInsets.only(
+                bottom: MediaQuery.viewInsetsOf(ctx).bottom,
+              ),
+              child: Container(
+                margin: const EdgeInsets.all(12),
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  color: c.cardStart,
+                  borderRadius: BorderRadius.circular(24),
+                  border: Border.all(
+                    color: LokaraConceptPalette.goldBorder(ctx),
+                  ),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Text(
+                      'Edit Profile',
+                      textAlign: TextAlign.center,
+                      style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                        color: c.heading,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Container(
+                          width: 68,
+                          height: 68,
+                          padding: const EdgeInsets.all(2.5),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: LokaraConceptPalette.orbRingGradient(ctx),
+                          ),
+                          child: ClipOval(
+                            child: hasAvatar
+                                ? Image.file(
+                                    File(cur.avatarPath!),
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (errCtx, errObj, stack) =>
+                                        _buildInitialsCircle(
+                                          ctx,
+                                          c,
+                                          cur.initials,
+                                        ),
+                                  )
+                                : _buildInitialsCircle(ctx, c, cur.initials),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            children: [
+                              OutlinedButton.icon(
+                                onPressed: () async {
+                                  final saved = await studioController
+                                      .pickAndSaveProfileAvatar();
+                                  if (saved != null) {
+                                    _msg('Profile photo updated.');
+                                  }
+                                },
+                                icon: Icon(
+                                  Icons.photo_library_outlined,
+                                  size: 16,
+                                  color: gold,
+                                ),
+                                label: const Text('Choose photo'),
+                              ),
+                              if (hasAvatar)
+                                TextButton.icon(
+                                  onPressed: () async {
+                                    await studioController
+                                        .removeProfileAvatar();
+                                    _msg('Profile photo removed.');
+                                  },
+                                  icon: Icon(
+                                    Icons.delete_outline_rounded,
+                                    size: 16,
+                                    color: c.error,
+                                  ),
+                                  label: Text(
+                                    'Remove',
+                                    style: TextStyle(color: c.error),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: nameCtrl,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: const InputDecoration(
+                        labelText: 'Display Name',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: roleCtrl,
+                      textCapitalization: TextCapitalization.words,
+                      decoration: const InputDecoration(
+                        labelText: 'Creator Role',
+                        hintText: 'Storyteller, Director, 3D Artist...',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    TextField(
+                      controller: bioCtrl,
+                      maxLines: 2,
+                      decoration: const InputDecoration(
+                        labelText: 'Short Bio (optional)',
+                        border: OutlineInputBorder(),
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton(
+                            onPressed: () => Navigator.of(ctx).pop(),
+                            child: const Text('Cancel'),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: FilledButton(
+                            onPressed: () async {
+                              await studioController.updateUserProfile(
+                                displayName: nameCtrl.text,
+                                creatorRole: roleCtrl.text,
+                                bio: bioCtrl.text,
+                              );
+                              if (ctx.mounted) Navigator.of(ctx).pop();
+                              _msg('Profile saved locally.');
+                            },
+                            child: const Text('Save'),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        );
+      },
+    );
+    nameCtrl.dispose();
+    roleCtrl.dispose();
+    bioCtrl.dispose();
+  }
+
+  Widget _buildInitialsCircle(
+    BuildContext context,
+    LokaraColorTokens c,
+    String initials,
+  ) {
+    return Container(
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LokaraGradients.primaryAction(c),
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        initials,
+        style: Theme.of(context).textTheme.headlineSmall
+            ?.copyWith(color: c.primaryActionIcon, fontWeight: FontWeight.w800),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -59,6 +260,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final healthScore = studioController.diagnosticsReport?.healthScore ?? 98;
     final projectCount = studioController.visibleProjects.length;
     final worldCount = projectCount > 0 ? projectCount : 1;
+    final profile = studioController.userProfile;
+    final settings = studioController.appSettings;
+    final unreadCount = studioController.unreadNotificationCount;
 
     return LokaraAmbientGlowBackdrop(
       child: Center(
@@ -68,10 +272,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             padding: EdgeInsets.fromLTRB(0, 0, 0, isCompact ? 118 : 28),
             children: [
               _SettingsHeroHeader(
-                notificationCount:
-                    studioController.issueProjects.length +
-                    (studioController.lowMemoryWarningActive ? 1 : 0) +
-                    2,
+                notificationCount: unreadCount,
                 onBack: widget.onBack,
                 onTapNotifications:
                     widget.onOpenNotifications ?? onOpenDiagnostics,
@@ -81,7 +282,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    // USER PROFILE (Settings.dc.html)
+                    // USER PROFILE (bare top-right edit icon — zero padding/circle/border!)
                     const LokaraSectionTitleBar(title: 'User Profile'),
                     const SizedBox(height: 8),
                     LokaraBevelCard(
@@ -89,17 +290,35 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       borderRadius: 22,
                       lipHeight: 5,
                       padding: const EdgeInsets.all(12),
-                      child: Column(
+                      child: Stack(
                         children: [
-                          Row(
+                          Positioned(
+                            right: 0,
+                            top: 0,
+                            child: Semantics(
+                              button: true,
+                              label: 'Edit profile',
+                              child: Tooltip(
+                                message: 'Edit profile',
+                                child: GestureDetector(
+                                  behavior: HitTestBehavior.opaque,
+                                  onTap: _openEditProfileSheet,
+                                  child: Icon(
+                                    Icons.edit_outlined,
+                                    size: 20,
+                                    color: gold,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                          Column(
                             children: [
-                              SizedBox(
-                                width: 82,
-                                height: 82,
-                                child: Stack(
-                                  clipBehavior: Clip.none,
-                                  children: [
-                                    Container(
+                              Row(
+                                children: [
+                                  GestureDetector(
+                                    onTap: _openEditProfileSheet,
+                                    child: Container(
                                       width: 82,
                                       height: 82,
                                       padding: const EdgeInsets.all(3.5),
@@ -116,194 +335,197 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                           ),
                                         ],
                                       ),
-                                      child: Container(
-                                        decoration: BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          gradient:
-                                              LokaraGradients.primaryAction(c),
-                                        ),
-                                        alignment: Alignment.center,
-                                        child: Text(
-                                          'LK',
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .headlineSmall
-                                              ?.copyWith(
-                                                color: c.primaryActionIcon,
-                                                fontWeight: FontWeight.w800,
-                                              ),
-                                        ),
-                                      ),
-                                    ),
-                                    Positioned(
-                                      right: -2,
-                                      bottom: -2,
-                                      child: Container(
-                                        width: 28,
-                                        height: 28,
-                                        decoration: BoxDecoration(
-                                          shape: BoxShape.circle,
-                                          gradient:
-                                              LokaraConceptPalette.orbRingGradient(
-                                                context,
-                                              ),
-                                          border: Border.all(
-                                            color: c.backgroundStart,
-                                            width: 2,
-                                          ),
-                                        ),
-                                        child: Icon(
-                                          Icons.edit_rounded,
-                                          size: 13,
-                                          color: c.backgroundStart,
-                                        ),
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  children: [
-                                    Text(
-                                      'LOKARA Creator',
-                                      textAlign: TextAlign.center,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .titleMedium
-                                          ?.copyWith(
-                                            color: c.heading,
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                    ),
-                                    const SizedBox(height: 3),
-                                    Text(
-                                      studioController.lowMemoryWarningActive
-                                          ? 'Mem: LOW (${studioController.memoryPressureLevel})'
-                                          : 'Lifecycle: ${studioController.lastLifecycleEvent}',
-                                      textAlign: TextAlign.center,
-                                      style: Theme.of(context)
-                                          .textTheme
-                                          .bodySmall
-                                          ?.copyWith(
-                                            color:
-                                                studioController
-                                                    .lowMemoryWarningActive
-                                                ? c.warning
-                                                : c.textSecondary,
-                                            fontSize: 11.2,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                    ),
-                                    const SizedBox(height: 6),
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 4,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        borderRadius: BorderRadius.circular(12),
-                                        color: c.backgroundStart.withValues(
-                                          alpha: 0.65,
-                                        ),
-                                        border: Border.all(
-                                          color:
-                                              LokaraConceptPalette.goldBorder(
-                                                context,
-                                              ),
-                                        ),
-                                      ),
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          Icon(
-                                            Icons.shield_outlined,
-                                            size: 12,
-                                            color: gold,
-                                          ),
-                                          const SizedBox(width: 5),
-                                          Flexible(
-                                            child: Text(
-                                              'Local profile · Offline ready',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: Theme.of(context)
-                                                  .textTheme
-                                                  .labelSmall
-                                                  ?.copyWith(
-                                                    color:
-                                                        LokaraConceptPalette.goldHighlight(
+                                      child: ClipOval(
+                                        child: profile.hasExistingAvatar
+                                            ? Image.file(
+                                                File(profile.avatarPath!),
+                                                fit: BoxFit.cover,
+                                                errorBuilder:
+                                                    (errCtx, errObj, stack) =>
+                                                        _buildInitialsCircle(
                                                           context,
+                                                          c,
+                                                          profile.initials,
                                                         ),
-                                                    fontSize: 10.2,
-                                                    fontWeight: FontWeight.w700,
-                                                  ),
-                                            ),
-                                          ),
-                                        ],
+                                              )
+                                            : _buildInitialsCircle(
+                                                context,
+                                                c,
+                                                profile.initials,
+                                              ),
                                       ),
                                     ),
-                                  ],
-                                ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 12),
-                          Row(
-                            children: [
-                              for (final (idx, val, lbl) in [
-                                (0, '$projectCount', 'Projects'),
-                                (1, '$worldCount', 'Worlds'),
-                                (
-                                  2,
-                                  'v${studioController.buildInfo.appVersion}',
-                                  'Build',
-                                ),
-                              ]) ...[
-                                if (idx > 0) const SizedBox(width: 8),
-                                Expanded(
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      vertical: 8,
-                                      horizontal: 4,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      borderRadius: BorderRadius.circular(14),
-                                      color: c.backgroundStart.withValues(
-                                        alpha: 0.45,
-                                      ),
-                                    ),
-                                    child: Column(
-                                      children: [
-                                        FittedBox(
-                                          fit: BoxFit.scaleDown,
-                                          child: Text(
-                                            val,
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Expanded(
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(right: 22),
+                                      child: Column(
+                                        children: [
+                                          Text(
+                                            profile.displayName,
+                                            textAlign: TextAlign.center,
                                             style: Theme.of(context)
                                                 .textTheme
                                                 .titleMedium
                                                 ?.copyWith(
                                                   color: c.heading,
-                                                  fontWeight: FontWeight.w800,
+                                                  fontWeight: FontWeight.w700,
                                                 ),
                                           ),
-                                        ),
-                                        Text(
-                                          lbl,
-                                          style: Theme.of(context)
-                                              .textTheme
-                                              .bodySmall
-                                              ?.copyWith(
-                                                color: c.textMuted,
-                                                fontSize: 10.5,
+                                          const SizedBox(height: 3),
+                                          Text(
+                                            profile.bio.isNotEmpty
+                                                ? profile.bio
+                                                : profile.creatorRole,
+                                            textAlign: TextAlign.center,
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .bodySmall
+                                                ?.copyWith(
+                                                  color: c.textSecondary,
+                                                  fontSize: 11.2,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            studioController
+                                                    .lowMemoryWarningActive
+                                                ? 'Mem: LOW (${studioController.memoryPressureLevel})'
+                                                : 'Lifecycle: ${studioController.lastLifecycleEvent}',
+                                            textAlign: TextAlign.center,
+                                            style: Theme.of(context)
+                                                .textTheme
+                                                .bodySmall
+                                                ?.copyWith(
+                                                  color:
+                                                      studioController
+                                                          .lowMemoryWarningActive
+                                                      ? c.warning
+                                                      : c.textMuted,
+                                                  fontSize: 10.2,
+                                                  fontWeight: FontWeight.w600,
+                                                ),
+                                          ),
+                                          const SizedBox(height: 6),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 10,
+                                              vertical: 4,
+                                            ),
+                                            decoration: BoxDecoration(
+                                              borderRadius:
+                                                  BorderRadius.circular(12),
+                                              color: c.backgroundStart
+                                                  .withValues(alpha: 0.65),
+                                              border: Border.all(
+                                                color:
+                                                    LokaraConceptPalette.goldBorder(
+                                                      context,
+                                                    ),
                                               ),
-                                        ),
-                                      ],
+                                            ),
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              children: [
+                                                Icon(
+                                                  Icons.shield_outlined,
+                                                  size: 12,
+                                                  color: gold,
+                                                ),
+                                                const SizedBox(width: 5),
+                                                Flexible(
+                                                  child: Text(
+                                                    'Local profile · Offline ready',
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: Theme.of(context)
+                                                        .textTheme
+                                                        .labelSmall
+                                                        ?.copyWith(
+                                                          color:
+                                                              LokaraConceptPalette.goldHighlight(
+                                                                context,
+                                                              ),
+                                                          fontSize: 10.2,
+                                                          fontWeight:
+                                                              FontWeight.w700,
+                                                        ),
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ],
+                                ],
+                              ),
+                              const SizedBox(height: 12),
+                              Row(
+                                children: [
+                                  for (final (idx, val, lbl) in [
+                                    (0, '$projectCount', 'Projects'),
+                                    (1, '$worldCount', 'Worlds'),
+                                    (
+                                      2,
+                                      'v${studioController.buildInfo.appVersion}',
+                                      'Build',
+                                    ),
+                                  ]) ...[
+                                    if (idx > 0) const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 8,
+                                          horizontal: 4,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          borderRadius: BorderRadius.circular(
+                                            14,
+                                          ),
+                                          color: c.backgroundStart.withValues(
+                                            alpha: 0.45,
+                                          ),
+                                        ),
+                                        child: Column(
+                                          children: [
+                                            FittedBox(
+                                              fit: BoxFit.scaleDown,
+                                              child: Text(
+                                                val,
+                                                style: Theme.of(context)
+                                                    .textTheme
+                                                    .titleMedium
+                                                    ?.copyWith(
+                                                      color: c.heading,
+                                                      fontWeight:
+                                                          FontWeight.w800,
+                                                    ),
+                                              ),
+                                            ),
+                                            Text(
+                                              lbl,
+                                              style: Theme.of(context)
+                                                  .textTheme
+                                                  .bodySmall
+                                                  ?.copyWith(
+                                                    color: c.textMuted,
+                                                    fontSize: 10.5,
+                                                  ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
                             ],
                           ),
                         ],
@@ -419,14 +641,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             title: 'Download on Wi-Fi only',
                             subtitle: 'Large model downloads',
                             value:
-                                studioController.modelManager.wifiOnlyDownloads,
-                            onChanged: (v) => setState(
-                              () =>
-                                  studioController
-                                          .modelManager
-                                          .wifiOnlyDownloads =
-                                      v,
-                            ),
+                                studioController.appSettings.wifiOnlyDownloads,
+                            onChanged: (v) async {
+                              await studioController.setWifiOnlyDownloads(v);
+                            },
                           ),
                         ],
                       ),
@@ -451,7 +669,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                   icon: Icons.speed_rounded,
                                   tint: c.warning,
                                   title: 'Default Quality',
-                                  subtitle: 'Advanced needs a capable device',
+                                  subtitle:
+                                      studioController.thermalThrottleActive
+                                      ? 'Protected: running ${studioController.effectiveQualityLabel}'
+                                      : 'Advanced needs a capable device',
                                 ),
                                 const SizedBox(height: 8),
                                 _ConceptSegmentedPill<String>(
@@ -460,9 +681,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     ('Balanced', 'Balanced', null),
                                     ('Advanced', 'Advanced', null),
                                   ],
-                                  selected: _defaultQuality,
-                                  onSelected: (v) =>
-                                      setState(() => _defaultQuality = v),
+                                  selected: settings.defaultQuality,
+                                  onSelected: (v) async {
+                                    await studioController.setDefaultQuality(v);
+                                  },
                                 ),
                               ],
                             ),
@@ -472,10 +694,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             icon: Icons.thermostat_rounded,
                             tint: c.error,
                             title: 'Thermal and Battery Protection',
-                            subtitle: 'Lowers quality when the device runs hot',
-                            value: _thermalProtection,
-                            onChanged: (v) =>
-                                setState(() => _thermalProtection = v),
+                            subtitle: studioController.thermalThrottleActive
+                                ? (studioController.thermalThrottleReason ??
+                                      'Protection active')
+                                : 'Lowers quality when the device runs hot',
+                            value: settings.thermalProtection,
+                            onChanged: (v) async {
+                              await studioController.setThermalProtection(v);
+                            },
                           ),
                         ],
                       ),
@@ -504,16 +730,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             icon: Icons.backup_rounded,
                             tint: c.success,
                             title: 'Auto Backup',
-                            subtitle: 'Recovery snapshots every session',
-                            value: _autoBackup,
-                            onChanged: (v) => setState(() => _autoBackup = v),
+                            subtitle: settings.lastBackupUtc == null
+                                ? 'Recovery snapshots every session'
+                                : 'Last backup saved locally',
+                            value: settings.autoBackup,
+                            onChanged: (v) async {
+                              await studioController.setAutoBackup(v);
+                            },
                           ),
                         ],
                       ),
                     ),
                     const SizedBox(height: 14),
 
-                    // GENERAL (includes live English / Español switcher!)
+                    // GENERAL (World Languages hub + Text Size + real Notifications + Reduce Motion)
                     const LokaraSectionTitleBar(title: 'General'),
                     const SizedBox(height: 8),
                     LokaraBevelCard(
@@ -521,48 +751,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       padding: EdgeInsets.zero,
                       child: Column(
                         children: [
-                          Padding(
-                            padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
-                            child: Column(
-                              children: [
-                                _SettingsHeaderInline(
-                                  icon: Icons.translate_rounded,
-                                  tint: c.info,
-                                  title: 'Language',
-                                  subtitle: 'Applies immediately across LOKARA',
-                                ),
-                                const SizedBox(height: 8),
-                                SegmentedButton<String>(
-                                  showSelectedIcon: false,
-                                  segments: const [
-                                    ButtonSegment(
-                                      value: 'en',
-                                      icon: Icon(Icons.translate_rounded),
-                                      label: FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        child: Text('English'),
-                                      ),
-                                    ),
-                                    ButtonSegment(
-                                      value: 'es',
-                                      icon: Icon(Icons.translate_rounded),
-                                      label: FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        child: Text('Español'),
-                                      ),
-                                    ),
-                                  ],
-                                  selected: {
-                                    studioController.locale.languageCode,
-                                  },
-                                  onSelectionChanged: (set) {
-                                    studioController.setLocale(
-                                      Locale(set.first),
-                                    );
-                                  },
-                                ),
-                              ],
-                            ),
+                          Builder(
+                            builder: (_) {
+                              final activeLang =
+                                  LokaraLanguageCatalog.findByCode(
+                                    settings.activeLanguageCode,
+                                  );
+                              final fontsReady = studioController
+                                  .languageManager
+                                  .installedFontsCount(activeLang.code);
+                              return _SettingsNavRow(
+                                icon: Icons.translate_rounded,
+                                tint: c.info,
+                                title: 'Language',
+                                subtitle:
+                                    '${activeLang.englishName} · $fontsReady/5 fonts · 115 world languages',
+                                trailing: activeLang.nativeName,
+                                onTap:
+                                    widget.onOpenLanguages ?? onOpenDiagnostics,
+                              );
+                            },
                           ),
                           _rowDivider(c),
                           Padding(
@@ -582,9 +790,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                                     ('Default', 'Default', null),
                                     ('Large', 'Large', null),
                                   ],
-                                  selected: _textSize,
-                                  onSelected: (v) =>
-                                      setState(() => _textSize = v),
+                                  selected: settings.textSize,
+                                  onSelected: (v) async {
+                                    await studioController.setTextSize(v);
+                                  },
                                 ),
                               ],
                             ),
@@ -595,7 +804,9 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             tint: c.error,
                             title: 'Notification Center',
                             subtitle: 'Render, download and system alerts',
-                            trailing: '3 new',
+                            trailing: unreadCount == 0
+                                ? 'All read'
+                                : '$unreadCount new',
                             onTap:
                                 widget.onOpenNotifications ?? onOpenDiagnostics,
                           ),
@@ -605,8 +816,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             tint: c.accentLight,
                             title: 'Reduce Motion',
                             subtitle: 'Calmer animations',
-                            value: _reduceMotion,
-                            onChanged: (v) => setState(() => _reduceMotion = v),
+                            value: settings.reduceMotion,
+                            onChanged: (v) async {
+                              await studioController.setReduceMotion(v);
+                            },
                           ),
                         ],
                       ),
@@ -625,19 +838,26 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             icon: Icons.shield_outlined,
                             tint: c.success,
                             title: 'Keep Projects Private',
-                            subtitle: 'Stored on this device by default',
-                            value: _privateProjects,
-                            onChanged: (v) =>
-                                setState(() => _privateProjects = v),
+                            subtitle: 'Masks titles & omits export metadata',
+                            value: settings.privateProjects,
+                            onChanged: (v) async {
+                              await studioController.setPrivateProjects(v);
+                            },
                           ),
                           _rowDivider(c),
                           _SettingsSwitchRow(
                             icon: Icons.lock_outline_rounded,
                             tint: c.info,
                             title: 'App Lock',
-                            subtitle: 'Fingerprint or face unlock',
-                            value: _appLock,
-                            onChanged: (v) => setState(() => _appLock = v),
+                            subtitle: 'Fingerprint, face, or device PIN',
+                            value: settings.appLockEnabled,
+                            onChanged: (v) async {
+                              final res = await studioController
+                                  .setAppLockEnabled(v);
+                              if (mounted && (!res.ok || v)) {
+                                _msg(res.message);
+                              }
+                            },
                           ),
                         ],
                       ),

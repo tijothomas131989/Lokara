@@ -6,7 +6,9 @@ import 'dart:ui' show Locale;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import 'lokara_app_settings.dart';
 import 'lokara_incident_log.dart';
+import 'lokara_language_catalog.dart';
 import 'lokara_model_hub.dart';
 import 'lokara_models.dart';
 import 'lokara_native_bridge.dart';
@@ -22,6 +24,7 @@ import 'report_exporter.dart';
 ///   from staged UI surfaces.
 class LokaraStudioController extends ChangeNotifier {
   final LokaraModelManager modelManager = LokaraModelManager();
+  final LokaraLanguageManager languageManager = LokaraLanguageManager();
 
   final List<LokaraProjectSummary> _projects = [
     const LokaraProjectSummary(
@@ -357,6 +360,17 @@ class LokaraStudioController extends ChangeNotifier {
   String? _probeEncodeSummary;
   bool _phase02ProbesRunning = false;
   Locale _locale = const Locale('en');
+  LokaraAppSettings _appSettings = const LokaraAppSettings();
+  LokaraUserProfile _userProfile = const LokaraUserProfile();
+  bool _appLocked = false;
+  bool _thermalThrottleActive = false;
+  String? _thermalThrottleReason;
+  final List<LokaraNotificationEntry> _notifications = [];
+  final Set<String> _loadedFontFamilies = {};
+  String? _activeFontFamily;
+  String? _activeFontFilePath;
+  bool _activeLanguageRtl = false;
+  bool _autoBackupRunning = false;
   LokaraDiagnosticsReport? _diagnosticsReport;
   String? _lastExportMessage;
 
@@ -1173,6 +1187,8 @@ class LokaraStudioController extends ChangeNotifier {
       modelManager.managedRootPath = dataDir;
       modelManager.attachBackgroundEvents();
       modelManager.syncFromRustBridge();
+      languageManager.managedRootPath = dataDir;
+      languageManager.attachBackgroundEvents();
       final pingRaw = bridge.tryPing();
       final pingDecoded = _decodeBridgeResponse(pingRaw);
       _nativePingBanner =
@@ -1187,6 +1203,9 @@ class LokaraStudioController extends ChangeNotifier {
           'Failed to initialize lokara_init';
       _nativePingBanner = 'Rust FFI init error: $_lastBridgeError';
     }
+
+    // Hydrate authoritative local settings & creator profile atomically.
+    unawaited(_hydrateSettingsAndProfile());
 
     // Load frozen Phase 0.1 specification directly from Rust domain via C-ABI FFI.
     final specRaw = bridge.tryGetProductSpec();
@@ -1499,6 +1518,12 @@ class LokaraStudioController extends ChangeNotifier {
       );
       if (eventName == 'paused' || eventName == 'detached') {
         cancelActiveNativeTask();
+        if (_appSettings.autoBackup) {
+          unawaited(backupAllProjectsNow(silent: true));
+        }
+        if (_appSettings.appLockEnabled) {
+          _appLocked = true;
+        }
       }
       LokaraNativeBridge.instance.tryNotifyLifecycleEvent(
         eventName,
@@ -1507,6 +1532,9 @@ class LokaraStudioController extends ChangeNotifier {
       notifyListeners();
       await LokaraPlatformChannels.pauseFilamentSurface();
     } else if (eventName == 'resumed') {
+      if (_appSettings.thermalProtection) {
+        unawaited(refreshDeviceTelemetry());
+      }
       LokaraNativeBridge.instance.tryNotifyLifecycleEvent(
         eventName,
         _lowMemoryWarningActive,
@@ -4228,11 +4256,19 @@ explanation: "$safeExpl"
   }
 
   String _sanitizeSensitivePaths(String raw) {
-    return raw
+    var out = raw
         .replaceAll(RegExp(r'/data/user/0/\S+'), '<REDACTED_PATH>')
         .replaceAll(RegExp(r'/data/data/\S+'), '<REDACTED_PATH>')
         .replaceAll(RegExp(r'/storage/emulated/0/\S+'), '<REDACTED_PATH>')
         .replaceAll(RegExp(r'/Users/\S+'), '<REDACTED_PATH>');
+    if (_appSettings.privateProjects) {
+      for (final p in _projects) {
+        if (p.title.trim().length >= 3) {
+          out = out.replaceAll(p.title, '<PRIVATE_PROJECT>');
+        }
+      }
+    }
+    return out;
   }
 
   /// Refreshes real Android RAM, storage, CPU, thermal, and device metadata.
@@ -4245,6 +4281,7 @@ explanation: "$safeExpl"
         if (tel.availRamMb > 0) _deviceAvailRamMb = tel.availRamMb;
         if (tel.availStorageMb > 0) _deviceAvailStorageMb = tel.availStorageMb;
         if (tel.totalStorageMb > 0) _deviceTotalStorageMb = tel.totalStorageMb;
+        _evaluateThermalAndBatteryGuard(tel);
         notifyListeners();
       }
       return tel;
@@ -4663,7 +4700,7 @@ explanation: "$safeExpl"
           outputPath: null,
         );
       }
-      if (embedMetadata) {
+      if (embedMetadata && !_appSettings.privateProjects) {
         await File('$outPath.meta.json').writeAsString(
           jsonEncode(<String, dynamic>{
             'project_id': pid,
@@ -4688,8 +4725,10 @@ explanation: "$safeExpl"
     final payload = <String, dynamic>{
       'schema_version': 1,
       'export_type': exportType,
-      'project_id': pid,
-      'title': activeProject.title,
+      'project_id': _appSettings.privateProjects ? 'private' : pid,
+      'title': _appSettings.privateProjects
+          ? 'Private Project'
+          : activeProject.title,
       'seed': activeProject.seed,
       'revision': activeProject.revision,
       'exported_at_utc': DateTime.now().toUtc().toIso8601String(),
@@ -4709,4 +4748,435 @@ explanation: "$safeExpl"
 
   Future<bool> cancelActiveExport() =>
       LokaraPlatformChannels.cancelVideoExport();
+
+  // ---------------------------------------------------------------------------
+  // Persistent App Settings, User Profile, Real Notifications & World Languages
+  // ---------------------------------------------------------------------------
+
+  LokaraAppSettings get appSettings => _appSettings;
+  LokaraUserProfile get userProfile => _userProfile;
+  bool get isAppLocked => _appLocked && _appSettings.appLockEnabled;
+  bool get thermalThrottleActive => _thermalThrottleActive;
+  String? get thermalThrottleReason => _thermalThrottleReason;
+  bool get autoBackupRunning => _autoBackupRunning;
+  String? get activeFontFamily => _activeFontFamily;
+  String? get activeFontFilePath => _activeFontFilePath;
+  bool get activeLanguageRtl => _activeLanguageRtl;
+
+  /// Effective runtime quality label accounting for Thermal & Battery Protection.
+  String get effectiveQualityLabel {
+    if (!_appSettings.thermalProtection || !_thermalThrottleActive) {
+      return _appSettings.defaultQuality;
+    }
+    return switch (_appSettings.defaultQuality) {
+      'Advanced' => 'Balanced',
+      'Balanced' => 'Simplified',
+      _ => 'Simplified',
+    };
+  }
+
+  List<LokaraNotificationEntry> get notifications =>
+      List.unmodifiable(_notifications);
+
+  int get unreadNotificationCount =>
+      _notifications.where((n) => !n.read).length;
+
+  Future<void> _hydrateSettingsAndProfile() async {
+    final loadedSettings = await LokaraSettingsStore.loadSettings(
+      _runtimeDataDir,
+    );
+    final loadedProfile = await LokaraSettingsStore.loadProfile(
+      _runtimeDataDir,
+    );
+    _appSettings = loadedSettings;
+    _userProfile = loadedProfile;
+    _locale = Locale(loadedSettings.activeLanguageCode);
+    modelManager.wifiOnlyDownloads = loadedSettings.wifiOnlyDownloads;
+    unawaited(
+      LokaraPlatformChannels.setDownloadPolicy(
+        wifiOnly: loadedSettings.wifiOnlyDownloads,
+      ),
+    );
+    if (loadedSettings.appLockEnabled) {
+      _appLocked = true;
+    }
+    _seedRealNotifications();
+    if (_appSettings.thermalProtection) {
+      unawaited(refreshDeviceTelemetry());
+    }
+    notifyListeners();
+  }
+
+  void _seedRealNotifications() {
+    if (_notifications.isNotEmpty) return;
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final issues = issueProjects.length;
+    if (issues > 0) {
+      _notifications.add(
+        LokaraNotificationEntry(
+          id: 'sys_project_issues',
+          category: 'System',
+          title: '$issues project(s) need attention',
+          detail: 'Open Projects or Diagnostics to run safe recovery.',
+          timestampUtc: nowIso,
+          actionLabel: 'Open',
+          read: false,
+        ),
+      );
+    }
+    if (_lowMemoryWarningActive) {
+      _notifications.add(
+        LokaraNotificationEntry(
+          id: 'sys_low_mem',
+          category: 'System',
+          title: 'Low memory pressure detected',
+          detail: 'Non-essential tasks paused to protect active projects.',
+          timestampUtc: nowIso,
+          read: false,
+        ),
+      );
+    }
+  }
+
+  void pushNotification({
+    required String category,
+    required String title,
+    required String detail,
+    String? actionLabel,
+  }) {
+    _notifications.insert(
+      0,
+      LokaraNotificationEntry(
+        id: 'n_${DateTime.now().microsecondsSinceEpoch}',
+        category: category,
+        title: title,
+        detail: detail,
+        timestampUtc: DateTime.now().toUtc().toIso8601String(),
+        actionLabel: actionLabel,
+        read: false,
+      ),
+    );
+    if (_notifications.length > 60) {
+      _notifications.removeRange(60, _notifications.length);
+    }
+    notifyListeners();
+  }
+
+  void markNotificationRead(String id) {
+    final idx = _notifications.indexWhere((n) => n.id == id);
+    if (idx < 0 || _notifications[idx].read) return;
+    _notifications[idx] = _notifications[idx].copyWith(read: true);
+    notifyListeners();
+  }
+
+  void markAllNotificationsRead() {
+    var changed = false;
+    for (var i = 0; i < _notifications.length; i++) {
+      if (!_notifications[i].read) {
+        _notifications[i] = _notifications[i].copyWith(read: true);
+        changed = true;
+      }
+    }
+    if (changed) notifyListeners();
+  }
+
+  void clearNotifications() {
+    if (_notifications.isEmpty) return;
+    _notifications.clear();
+    notifyListeners();
+  }
+
+  Future<void> _updateSettings(LokaraAppSettings next) async {
+    _appSettings = next;
+    notifyListeners();
+    await LokaraSettingsStore.saveSettings(_runtimeDataDir, next);
+  }
+
+  Future<void> setWifiOnlyDownloads(bool value) async {
+    modelManager.wifiOnlyDownloads = value;
+    await _updateSettings(_appSettings.copyWith(wifiOnlyDownloads: value));
+    await LokaraPlatformChannels.setDownloadPolicy(wifiOnly: value);
+  }
+
+  Future<void> setDefaultQuality(String quality) async {
+    const allowed = {'Simplified', 'Balanced', 'Advanced'};
+    if (!allowed.contains(quality)) return;
+    await _updateSettings(_appSettings.copyWith(defaultQuality: quality));
+    final mood = switch (quality) {
+      'Simplified' => 'preview',
+      'Advanced' => 'final',
+      _ => 'balanced',
+    };
+    unawaited(
+      LokaraPlatformChannels.setVisualQuality(
+        toneMapping: mood == 'final' ? 'aces_filmic' : 'reinhard',
+        fogEnabled: quality != 'Simplified',
+        fogDensity: quality == 'Advanced' ? 0.24 : 0.16,
+        shadowsEnabled: quality != 'Simplified',
+      ),
+    );
+  }
+
+  Future<void> setThermalProtection(bool value) async {
+    await _updateSettings(_appSettings.copyWith(thermalProtection: value));
+    if (!value) {
+      _thermalThrottleActive = false;
+      _thermalThrottleReason = null;
+      notifyListeners();
+    } else if (_deviceTelemetry != null) {
+      _evaluateThermalAndBatteryGuard(_deviceTelemetry!);
+      notifyListeners();
+    } else {
+      await refreshDeviceTelemetry();
+    }
+  }
+
+  void _evaluateThermalAndBatteryGuard(LokaraDeviceTelemetry tel) {
+    if (!_appSettings.thermalProtection) {
+      _thermalThrottleActive = false;
+      _thermalThrottleReason = null;
+      return;
+    }
+    final status = tel.thermalStatus.toLowerCase();
+    final isHot =
+        status == 'warm' ||
+        status == 'hot' ||
+        status == 'critical' ||
+        status == 'shutdown';
+    final isLowBattery =
+        tel.batteryLevelPct != null &&
+        tel.batteryLevelPct! < 15 &&
+        !tel.isCharging;
+    final wasActive = _thermalThrottleActive;
+    if (isHot) {
+      _thermalThrottleActive = true;
+      _thermalThrottleReason =
+          'Thermal state is ${tel.thermalStatus}; stepped down quality to protect device.';
+    } else if (isLowBattery) {
+      _thermalThrottleActive = true;
+      _thermalThrottleReason =
+          'Battery at ${tel.batteryLevelPct}% (unplugged); stepped down quality to save power.';
+    } else {
+      _thermalThrottleActive = false;
+      _thermalThrottleReason = null;
+    }
+    if (!wasActive && _thermalThrottleActive) {
+      pushNotification(
+        category: 'System',
+        title: 'Protection stepped quality down',
+        detail: _thermalThrottleReason!,
+      );
+    }
+  }
+
+  Future<void> setAutoBackup(bool value) async {
+    await _updateSettings(_appSettings.copyWith(autoBackup: value));
+  }
+
+  /// Writes atomic recovery snapshots for all active projects (retains latest 5 each).
+  Future<int> backupAllProjectsNow({bool silent = false}) async {
+    if (_autoBackupRunning || _runtimeDataDir.isEmpty) return 0;
+    _autoBackupRunning = true;
+    var count = 0;
+    try {
+      final now = DateTime.now().toUtc();
+      String p2(int n) => n.toString().padLeft(2, '0');
+      final stamp =
+          '${now.year}${p2(now.month)}${p2(now.day)}_${p2(now.hour)}${p2(now.minute)}${p2(now.second)}';
+      for (final p in visibleProjects) {
+        final recDir = Directory(
+          '$_runtimeDataDir/projects/${p.projectId}/recovery',
+        );
+        await recDir.create(recursive: true);
+        final payload = <String, dynamic>{
+          'schemaVersion': 1,
+          'projectId': p.projectId,
+          'title': p.title,
+          'seed': p.seed,
+          'revision': p.revision,
+          'backedUpAtUtc': now.toIso8601String(),
+          'worldState': loadWorldState(p.projectId),
+        };
+        final target = File('${recDir.path}/auto_$stamp.snapshot');
+        final tmp = File('${target.path}.tmp');
+        await tmp.writeAsString(jsonEncode(payload), flush: true);
+        if (target.existsSync()) await target.delete();
+        await tmp.rename(target.path);
+        count++;
+
+        // Enforce retention cap: keep latest 5 snapshots per project
+        final snaps =
+            recDir
+                .listSync()
+                .whereType<File>()
+                .where((f) => f.path.endsWith('.snapshot'))
+                .toList()
+              ..sort((a, b) => b.path.compareTo(a.path));
+        if (snaps.length > 5) {
+          for (final old in snaps.sublist(5)) {
+            try {
+              await old.delete();
+            } catch (_) {}
+          }
+        }
+      }
+      final utc = now.toIso8601String();
+      await _updateSettings(_appSettings.copyWith(lastBackupUtc: utc));
+      if (!silent) {
+        pushNotification(
+          category: 'System',
+          title: 'Backup complete',
+          detail: 'Saved $count recovery snapshot(s) locally.',
+        );
+      }
+    } catch (_) {
+      // Best effort snapshot
+    } finally {
+      _autoBackupRunning = false;
+      notifyListeners();
+    }
+    return count;
+  }
+
+  Future<void> setTextSize(String size) async {
+    const allowed = {'Small', 'Default', 'Large'};
+    if (!allowed.contains(size)) return;
+    await _updateSettings(_appSettings.copyWith(textSize: size));
+  }
+
+  Future<void> setReduceMotion(bool value) async {
+    await _updateSettings(_appSettings.copyWith(reduceMotion: value));
+  }
+
+  Future<void> setPrivateProjects(bool value) async {
+    await _updateSettings(_appSettings.copyWith(privateProjects: value));
+  }
+
+  /// Checks hardware capability honestly before enabling App Lock.
+  Future<({bool ok, String message})> setAppLockEnabled(bool value) async {
+    if (!value) {
+      await _updateSettings(_appSettings.copyWith(appLockEnabled: false));
+      _appLocked = false;
+      notifyListeners();
+      return (ok: true, message: 'App Lock turned off.');
+    }
+    final cap = await LokaraPlatformChannels.canUseAppLock();
+    if (!cap.supported) {
+      return (ok: false, message: cap.reason);
+    }
+    final auth = await LokaraPlatformChannels.authenticateAppLock(
+      title: 'Enable LOKARA App Lock',
+      subtitle: 'Confirm your biometric or device lock',
+    );
+    if (!auth.ok) {
+      return (
+        ok: false,
+        message: auth.error ?? 'Authentication required to enable App Lock.',
+      );
+    }
+    await _updateSettings(_appSettings.copyWith(appLockEnabled: true));
+    _appLocked = false;
+    notifyListeners();
+    return (ok: true, message: 'App Lock enabled.');
+  }
+
+  Future<({bool ok, String? error})> unlockAppWithBiometric() async {
+    final res = await LokaraPlatformChannels.authenticateAppLock();
+    if (res.ok) {
+      _appLocked = false;
+      notifyListeners();
+    }
+    return res;
+  }
+
+  void lockAppNowIfEnabled() {
+    if (_appSettings.appLockEnabled) {
+      _appLocked = true;
+      notifyListeners();
+    }
+  }
+
+  Future<void> updateUserProfile({
+    String? displayName,
+    String? creatorRole,
+    String? bio,
+    String? avatarPath,
+    bool clearAvatar = false,
+    String? preferredLanguageCode,
+  }) async {
+    final next = _userProfile.copyWith(
+      displayName: displayName?.trim().isNotEmpty == true
+          ? displayName!.trim()
+          : _userProfile.displayName,
+      creatorRole: creatorRole?.trim(),
+      bio: bio?.trim(),
+      avatarPath: avatarPath,
+      clearAvatar: clearAvatar,
+      preferredLanguageCode: preferredLanguageCode,
+      updatedAtUtc: DateTime.now().toUtc().toIso8601String(),
+    );
+    _userProfile = next;
+    notifyListeners();
+    await LokaraSettingsStore.saveProfile(_runtimeDataDir, next);
+  }
+
+  Future<String?> pickAndSaveProfileAvatar() async {
+    final savedPath = await LokaraPlatformChannels.pickAndSaveAvatar();
+    if (savedPath != null && savedPath.isNotEmpty) {
+      await updateUserProfile(avatarPath: savedPath);
+    }
+    return savedPath;
+  }
+
+  Future<void> removeProfileAvatar() async {
+    await LokaraPlatformChannels.removeAvatar();
+    await updateUserProfile(clearAvatar: true);
+  }
+
+  /// Applies active world language code + optional downloaded TTF/OTF font file
+  /// dynamically via Flutter `FontLoader` (zero app rebuild required!).
+  Future<void> setActiveWorldLanguage(
+    String code, {
+    String? fontId,
+    String? fontFamily,
+    String? fontFilePath,
+    bool rtl = false,
+  }) async {
+    _locale = Locale(code.split('-').first);
+    _activeLanguageRtl = rtl;
+    if (fontFamily != null && fontFilePath != null && fontFilePath.isNotEmpty) {
+      await loadDownloadedFontFile(fontFamily, fontFilePath);
+      _activeFontFamily = fontFamily;
+      _activeFontFilePath = fontFilePath;
+    } else if (fontFamily == null) {
+      _activeFontFamily = null;
+      _activeFontFilePath = null;
+    }
+    await _updateSettings(
+      _appSettings.copyWith(
+        activeLanguageCode: code,
+        activeFontId: fontId ?? _appSettings.activeFontId,
+      ),
+    );
+    await updateUserProfile(preferredLanguageCode: code);
+  }
+
+  Future<bool> loadDownloadedFontFile(
+    String familyName,
+    String filePath,
+  ) async {
+    if (_loadedFontFamilies.contains(familyName)) return true;
+    try {
+      final f = File(filePath);
+      if (!f.existsSync()) return false;
+      final bytes = await f.readAsBytes();
+      final loader = FontLoader(familyName)
+        ..addFont(Future.value(ByteData.view(bytes.buffer)));
+      await loader.load();
+      _loadedFontFamilies.add(familyName);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
 }

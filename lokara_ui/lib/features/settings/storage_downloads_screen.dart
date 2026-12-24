@@ -398,6 +398,37 @@ class _StorageDownloadsScreenState extends State<StorageDownloadsScreen> {
                           ),
                         const SizedBox(height: 14),
 
+                        // RECOVERY BACKUP
+                        const LokaraSectionTitleBar(title: 'Recovery Backups'),
+                        const SizedBox(height: 8),
+                        LokaraBevelCard(
+                          borderRadius: 20,
+                          padding: EdgeInsets.zero,
+                          child: _CleanRow(
+                            icon: Icons.backup_rounded,
+                            tint: c.success,
+                            title: 'Backup All Projects Now',
+                            subtitle:
+                                widget.controller.appSettings.lastBackupUtc ==
+                                    null
+                                ? 'No recovery snapshot saved yet'
+                                : 'Last: ${widget.controller.appSettings.lastBackupUtc!.split('T').first}',
+                            actionLabel: widget.controller.autoBackupRunning
+                                ? 'Saving...'
+                                : 'Backup',
+                            onTap: () async {
+                              final count = await widget.controller
+                                  .backupAllProjectsNow();
+                              _msg(
+                                count > 0
+                                    ? 'Saved $count recovery snapshot(s) locally.'
+                                    : 'No projects available to back up yet.',
+                              );
+                            },
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+
                         // DOWNLOAD SETTINGS
                         const LokaraSectionTitleBar(title: 'Download Settings'),
                         const SizedBox(height: 8),
@@ -422,9 +453,14 @@ class _StorageDownloadsScreenState extends State<StorageDownloadsScreen> {
                                   style: Theme.of(context).textTheme.bodySmall
                                       ?.copyWith(color: c.textSecondary),
                                 ),
-                                value: _mgr.wifiOnlyDownloads,
-                                onChanged: (v) {
-                                  setState(() => _mgr.wifiOnlyDownloads = v);
+                                value: widget
+                                    .controller
+                                    .appSettings
+                                    .wifiOnlyDownloads,
+                                onChanged: (v) async {
+                                  await widget.controller.setWifiOnlyDownloads(
+                                    v,
+                                  );
                                 },
                               ),
                               _rowDivider(c),

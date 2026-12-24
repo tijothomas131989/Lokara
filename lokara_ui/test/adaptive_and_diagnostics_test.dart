@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lokara_ui/app/lokara_app.dart';
+import 'package:lokara_ui/core/bridge/lokara_app_settings.dart';
+import 'package:lokara_ui/core/bridge/lokara_language_catalog.dart';
 import 'package:lokara_ui/core/bridge/lokara_models.dart';
 import 'package:lokara_ui/core/bridge/lokara_studio_controller.dart';
 import 'package:lokara_ui/core/design_system/theme/lokara_theme_engine.dart';
@@ -14,6 +16,7 @@ import 'package:lokara_ui/features/library/library_screen.dart';
 import 'package:lokara_ui/features/projects/project_detail_screen.dart';
 import 'package:lokara_ui/features/projects/projects_screen.dart';
 import 'package:lokara_ui/features/settings/ai_runtime_screen.dart';
+import 'package:lokara_ui/features/settings/languages_screen.dart';
 import 'package:lokara_ui/features/settings/model_hub_screen.dart';
 import 'package:lokara_ui/features/settings/notification_center_screen.dart';
 import 'package:lokara_ui/features/settings/settings_screen.dart';
@@ -404,15 +407,38 @@ void main() {
       await tester.tap(find.text('Settings'));
       await tester.pumpAndSettle();
 
-      final esBtn = find.text('Español');
+      final langRow = find.text('Language');
       await tester.scrollUntilVisible(
-        esBtn,
+        langRow,
         250,
         scrollable: find.byType(Scrollable).last,
       );
-      await tester.ensureVisible(esBtn);
+      await tester.ensureVisible(langRow);
       await tester.pumpAndSettle();
-      await tester.tap(esBtn);
+      await tester.tap(langRow);
+      await tester.pumpAndSettle();
+
+      await tester.enterText(find.byType(TextField), 'Spanish');
+      await tester.pumpAndSettle();
+      final spanishCard = find.textContaining('Spanish (Español)').first;
+      await tester.scrollUntilVisible(
+        spanishCard,
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.ensureVisible(spanishCard);
+      await tester.pumpAndSettle();
+      await tester.tap(spanishCard);
+      await tester.pumpAndSettle();
+      final setActiveBtn = find.text('Set Active');
+      await tester.scrollUntilVisible(
+        setActiveBtn,
+        200,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.ensureVisible(setActiveBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(setActiveBtn);
       await tester.pumpAndSettle();
 
       expect(find.text('Proyectos'), findsWidgets);
@@ -3027,7 +3053,7 @@ void main() {
       await tester.tap(find.byTooltip('Profile and settings'));
       await tester.pumpAndSettle();
       expect(find.byType(SettingsScreen), findsOneWidget);
-      final langFinder = find.text('Español');
+      final langFinder = find.text('Language');
       await tester.scrollUntilVisible(
         langFinder,
         240,
@@ -4578,6 +4604,41 @@ void main() {
 
       var backCalls = 0;
 
+      // Empty state first (zero fake hardcoded notifications!)
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LokaraThemeFactory.buildThemeData(
+            family: themeCtrl.family,
+            mode: themeCtrl.mode,
+          ),
+          home: Scaffold(
+            body: NotificationCenterScreen(
+              controller: ctrl,
+              onBack: () => backCalls++,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('All caught up'), findsOneWidget);
+
+      ctrl.pushNotification(
+        category: 'Generation',
+        title: 'World generated',
+        detail: 'Valley Region 2 is ready',
+        actionLabel: 'Open',
+      );
+      ctrl.pushNotification(
+        category: 'Downloads',
+        title: 'Model installed',
+        detail: 'Story Planner v1.4',
+      );
+      ctrl.pushNotification(
+        category: 'System',
+        title: 'Backup completed',
+        detail: 'Saved recovery snapshot locally',
+      );
+
       for (final family in LokaraThemeFamily.values) {
         for (final mode in LokaraThemeMode.values) {
           themeCtrl.setFamily(family);
@@ -4610,15 +4671,11 @@ void main() {
 
       for (final label in const [
         'Generation, downloads and system alerts',
+        '3 unread',
         'Mark all read',
-        'Today',
-        'Earlier',
+        'Recent',
         'World generated',
-        'Rendering 64%',
         'Model installed',
-        'Download interrupted',
-        'Memory warning',
-        'Director plan ready',
         'Backup completed',
         'Alerts',
       ]) {
@@ -4629,6 +4686,11 @@ void main() {
       await tester.pump();
       expect(find.text('Model installed'), findsOneWidget);
       expect(find.text('World generated'), findsNothing);
+
+      await tester.tap(find.text('Mark all read'));
+      await tester.pump();
+      expect(ctrl.unreadNotificationCount, 0);
+      expect(find.text('0 unread'), findsOneWidget);
     },
   );
 
@@ -4910,6 +4972,144 @@ void main() {
         find.textContaining('Analytical Archimedes buoyancy approximation'),
         findsOneWidget,
       );
+    },
+  );
+
+  test('Stage A: LokaraIncidentHistoryItem reports real status instead of hardcoded RESOLVED', () {
+    const interrupted = LokaraIncidentHistoryItem(
+      incidentId: 'DL-1',
+      subsystemName: 'Model Downloader (qwen3_vl_2b)',
+      timestampUtc: '2026-12-20T16:35:09Z',
+      rootCause: LokaraRootCause(
+        whatHappened: 'timeout',
+        whyItHappened: 'SocketTimeoutException',
+        whatWasAffected: 'AI Model Hub download queue',
+        whatWasDone: 'Kept partial file.',
+        currentStatus: 'INTERRUPTED',
+        howToVerify: 'Retry on Wi-Fi.',
+      ),
+    );
+    expect(interrupted.status, 'INTERRUPTED');
+
+    const resolved = LokaraIncidentHistoryItem(
+      incidentId: 'DL-2',
+      subsystemName: 'Model Downloader (qwen3_vl_2b)',
+      timestampUtc: '2026-12-20T16:40:00Z',
+      rootCause: LokaraRootCause(
+        whatHappened: 'timeout',
+        whyItHappened: 'SocketTimeoutException',
+        whatWasAffected: 'AI Model Hub download queue',
+        whatWasDone: 'Recovered cleanly.',
+        currentStatus: 'resolved',
+        howToVerify: 'Done.',
+      ),
+    );
+    expect(resolved.status, 'RESOLVED');
+  });
+
+  test('Stage B/C: LokaraAppSettings and LokaraUserProfile round-trip JSON and map profiles cleanly', () {
+    const settings = LokaraAppSettings(
+      wifiOnlyDownloads: false,
+      defaultQuality: 'Advanced',
+      thermalProtection: true,
+      autoBackup: false,
+      textSize: 'Large',
+      reduceMotion: true,
+      privateProjects: false,
+      appLockEnabled: true,
+      activeLanguageCode: 'ml',
+      activeFontId: 'manjari',
+    );
+    final parsedSettings = LokaraAppSettings.fromJson(settings.toJson());
+    expect(parsedSettings.wifiOnlyDownloads, isFalse);
+    expect(parsedSettings.defaultQuality, 'Advanced');
+    expect(parsedSettings.rustQualityProfile, 'CINEMATIC');
+    expect(parsedSettings.textScaleFactor, 1.18);
+    expect(parsedSettings.reduceMotion, isTrue);
+    expect(parsedSettings.privateProjects, isFalse);
+    expect(parsedSettings.appLockEnabled, isTrue);
+    expect(parsedSettings.activeLanguageCode, 'ml');
+    expect(parsedSettings.activeFontId, 'manjari');
+
+    const profile = LokaraUserProfile(
+      displayName: 'Tijo Thomas',
+      creatorRole: 'Director',
+      bio: 'Building living 3D worlds offline.',
+      preferredLanguageCode: 'ml',
+    );
+    final parsedProfile = LokaraUserProfile.fromJson(profile.toJson());
+    expect(parsedProfile.displayName, 'Tijo Thomas');
+    expect(parsedProfile.initials, 'TT');
+    expect(parsedProfile.creatorRole, 'Director');
+    expect(parsedProfile.preferredLanguageCode, 'ml');
+  });
+
+  test('Stage D: World Languages catalog ships 100+ languages with 5 verified OFL fonts and valid HTTPS/SHA-256 pins', () {
+    expect(
+      LokaraLanguageCatalog.allLanguages.length,
+      greaterThanOrEqualTo(100),
+    );
+    for (final f in LokaraLanguageCatalog.verifiedFonts.values) {
+      expect(f.url.startsWith('https://'), isTrue, reason: f.fontId);
+      expect(f.sha256.length, 64, reason: f.fontId);
+      expect(f.sizeBytes, greaterThan(10000), reason: f.fontId);
+    }
+    for (final v in LokaraLanguageCatalog.verifiedVoices.values) {
+      expect(v.url.startsWith('https://'), isTrue, reason: v.voiceId);
+      expect(v.sha256.length, 64, reason: v.voiceId);
+      expect(v.sizeBytes, greaterThan(1000000), reason: v.voiceId);
+    }
+    expect(LokaraLanguageCatalog.findByCode('ml').fonts.length, 5);
+    expect(LokaraLanguageCatalog.findByCode('ar').rtl, isTrue);
+    expect(LokaraLanguageCatalog.findByCode('he').rtl, isTrue);
+    expect(LokaraLanguageCatalog.findByCode('ur').rtl, isTrue);
+    expect(LokaraLanguageCatalog.findByCode('en').rtl, isFalse);
+    expect(LokaraLanguageCatalog.findByCode('ml').neuralVoice, isNotNull);
+  });
+
+  testWidgets(
+    'Stage D: LanguagesScreen renders across all 20 themes and searches Malayalam & Arabic RTL',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final ctrl = LokaraStudioController();
+      final themeCtrl = LokaraThemeController();
+      addTearDown(ctrl.dispose);
+      addTearDown(themeCtrl.dispose);
+
+      for (final family in LokaraThemeFamily.values) {
+        for (final mode in LokaraThemeMode.values) {
+          themeCtrl.setFamily(family);
+          themeCtrl.setMode(mode);
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: LokaraThemeFactory.buildThemeData(
+                family: themeCtrl.family,
+                mode: themeCtrl.mode,
+              ),
+              home: Scaffold(
+                body: LanguagesScreen(
+                  controller: ctrl,
+                  onBack: () {},
+                  onOpenSettings: () {},
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+          expect(find.text('World Languages'), findsOneWidget);
+        }
+      }
+
+      await tester.enterText(find.byType(TextField), 'Malayalam');
+      await tester.pump();
+      expect(find.textContaining('മലയാളം'), findsWidgets);
+
+      await tester.enterText(find.byType(TextField), 'Arabic');
+      await tester.pump();
+      expect(find.text('RTL'), findsWidgets);
     },
   );
 }

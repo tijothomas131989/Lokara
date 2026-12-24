@@ -51,8 +51,36 @@ class LokaraIncidentLog {
     final nowUtc = DateTime.now().toUtc().toIso8601String();
     final safeWhat = maskPii(whatHappened);
     final safeWhy = maskPii(whyItHappened);
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final idx = _cache.indexWhere((e) {
+      if (e.subsystemName != subsystemName ||
+          e.rootCause.whatHappened != safeWhat) {
+        return false;
+      }
+      final prevMs = DateTime.tryParse(e.timestampUtc)?.millisecondsSinceEpoch;
+      return prevMs != null && (nowMs - prevMs).abs() <= 60000;
+    });
+    if (idx >= 0) {
+      final prev = _cache[idx];
+      _cache[idx] = LokaraIncidentHistoryItem(
+        incidentId: prev.incidentId,
+        subsystemName: prev.subsystemName,
+        timestampUtc: nowUtc,
+        rootCause: LokaraRootCause(
+          whatHappened: safeWhat,
+          whyItHappened: safeWhy,
+          whatWasAffected: whatWasAffected,
+          whatWasDone: whatWasDone,
+          currentStatus: currentStatus,
+          howToVerify: howToVerify,
+        ),
+      );
+      await _persistCache();
+      return;
+    }
+
     final item = LokaraIncidentHistoryItem(
-      incidentId: 'INC-${DateTime.now().millisecondsSinceEpoch}',
+      incidentId: 'INC-$nowMs',
       subsystemName: subsystemName,
       timestampUtc: nowUtc,
       rootCause: LokaraRootCause(
@@ -82,17 +110,55 @@ class LokaraIncidentLog {
       );
     } catch (_) {}
 
-    final f = _ledgerFile();
-    if (f != null) {
-      try {
-        await f.parent.create(recursive: true);
-        final list = _cache.map(_toJson).toList();
-        final tmp = File('${f.path}.tmp');
-        await tmp.writeAsString(jsonEncode(list), flush: true);
-        if (f.existsSync()) await f.delete();
-        await tmp.rename(f.path);
-      } catch (_) {}
+    await _persistCache();
+  }
+
+  /// Auto-resolves prior INTERRUPTED incidents for a subsystem prefix (e.g.,
+  /// `Model Downloader (<id>)`) once download verification succeeds.
+  static Future<void> resolveBySubsystemPrefix(String prefix) async {
+    if (prefix.isEmpty) return;
+    final nowUtc = DateTime.now().toUtc().toIso8601String();
+    var changed = false;
+    for (var i = 0; i < _cache.length; i++) {
+      final e = _cache[i];
+      if (e.subsystemName.startsWith(prefix) &&
+          e.status != 'RESOLVED' &&
+          e.status != 'NATIVE_CRASH') {
+        _cache[i] = LokaraIncidentHistoryItem(
+          incidentId: e.incidentId,
+          subsystemName: e.subsystemName,
+          timestampUtc: e.timestampUtc,
+          rootCause: LokaraRootCause(
+            whatHappened: e.rootCause.whatHappened,
+            whyItHappened: e.rootCause.whyItHappened,
+            whatWasAffected: e.rootCause.whatWasAffected,
+            whatWasDone: 'Recovered cleanly and verified offline ($nowUtc).',
+            currentStatus: 'RESOLVED',
+            howToVerify: e.rootCause.howToVerify,
+          ),
+        );
+        changed = true;
+      }
     }
+    if (changed) {
+      await _persistCache();
+    }
+    try {
+      await LokaraPlatformChannels.resolveIncidentsByPrefix(prefix);
+    } catch (_) {}
+  }
+
+  static Future<void> _persistCache() async {
+    final f = _ledgerFile();
+    if (f == null) return;
+    try {
+      await f.parent.create(recursive: true);
+      final list = _cache.map(_toJson).toList();
+      final tmp = File('${f.path}.tmp');
+      await tmp.writeAsString(jsonEncode(list), flush: true);
+      if (f.existsSync()) await f.delete();
+      await tmp.rename(f.path);
+    } catch (_) {}
   }
 
   /// Loads merged incident records from native Android crash ledger & local file.

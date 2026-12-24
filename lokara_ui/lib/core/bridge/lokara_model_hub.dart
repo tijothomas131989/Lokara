@@ -259,6 +259,9 @@ class LokaraModelManager extends ChangeNotifier {
 
     if (state == LokaraDownloadState.installed && meta != null) {
       _installedIds.add(id);
+      unawaited(
+        LokaraIncidentLog.resolveBySubsystemPrefix('Model Downloader ($id)'),
+      );
       final filePath =
           (event['filePath'] as String?) ??
           '${_resolvedModelsDir().path}/${meta.modelId}.${meta.fileFormat}';
@@ -504,8 +507,25 @@ class LokaraModelManager extends ChangeNotifier {
         existing == LokaraDownloadState.verifying) {
       return 'Duplicate download blocked for ${meta.displayName}.';
     }
-    if (wifiOnlyDownloads && !onWifi) {
-      return 'Wi-Fi-only download protection is enabled.';
+    if (wifiOnlyDownloads) {
+      final effectiveOnWifi = Platform.isAndroid
+          ? (await LokaraPlatformChannels.getNetworkStatus()).isWifi
+          : onWifi;
+      if (!effectiveOnWifi) {
+        return 'Wi-Fi-only download protection is enabled. Connect to Wi-Fi or turn it off in Settings.';
+      }
+      if (!onWifi) {
+        return 'Wi-Fi-only download protection is enabled.';
+      }
+    }
+    if (Platform.isAndroid) {
+      final net = await LokaraPlatformChannels.getNetworkStatus();
+      if (!net.hasInternet) {
+        return 'No internet connection detected. Waiting to resume safely.';
+      }
+      unawaited(
+        LokaraPlatformChannels.setDownloadPolicy(wifiOnly: wifiOnlyDownloads),
+      );
     }
     final requiredMb = meta.downloadSizeMb + 512;
     if (availableStorageMb < requiredMb) {
@@ -661,6 +681,11 @@ class LokaraModelManager extends ChangeNotifier {
         if (finalFile.existsSync()) await finalFile.delete();
         await partFile.rename(finalFile.path);
         _installedIds.add(meta.modelId);
+        unawaited(
+          LokaraIncidentLog.resolveBySubsystemPrefix(
+            'Model Downloader (${meta.modelId})',
+          ),
+        );
         _tasks[meta.modelId] = LokaraModelDownloadTask(
           modelId: meta.modelId,
           state: LokaraDownloadState.installed,

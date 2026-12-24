@@ -5,16 +5,24 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import io.flutter.plugin.common.EventChannel
+import java.io.EOFException
 import java.io.File
+import java.io.IOException
+import java.io.InterruptedIOException
 import java.io.RandomAccessFile
 import java.net.HttpURLConnection
+import java.net.SocketException
+import java.net.SocketTimeoutException
 import java.net.URL
+import java.net.UnknownHostException
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
@@ -22,11 +30,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Authoritative Android Foreground Service for ALL long-running LOKARA tasks:
- * - Crash-free O(1)-RAM HTTPS AI model downloads (128 KB fixed buffer + Range resume + off-thread SHA-256)
- * - Background world generation, animation baking, video rendering & model export slots
- *
- * Uses partial WakeLock strictly while active, displays live notification progress
- * with Pause/Cancel actions, and streams state events to Flutter via EventChannel.
+ * - Crash-free O(1)-RAM HTTPS downloads (128 KB fixed buffer + Range resume + off-thread SHA-256)
+ * - Serialized queue (default 1 concurrent heavy download to eliminate bandwidth timeouts)
+ * - ConnectivityManager pre-flight & mid-stream Wi-Fi-only enforcement
+ * - Automatic exponential-backoff retry (3s -> 10s -> 30s) on transient network drops
+ * - Auto-resolves prior INTERRUPTED download incidents when verification succeeds
+ * - Supports both AI models and World Language packs/voices/fonts cleanly
  */
 class LokaraBackgroundService : Service() {
     companion object {
@@ -35,6 +44,7 @@ class LokaraBackgroundService : Service() {
         const val ACTION_CANCEL_MODEL_DOWNLOAD = "com.lokara.studio.action.CANCEL_MODEL_DOWNLOAD"
         const val ACTION_UPDATE_JOB = "com.lokara.studio.action.UPDATE_JOB"
         const val ACTION_FINISH_JOB = "com.lokara.studio.action.FINISH_JOB"
+        const val ACTION_SET_POLICY = "com.lokara.studio.action.SET_POLICY"
 
         const val EXTRA_MODEL_ID = "modelId"
         const val EXTRA_DISPLAY_NAME = "displayName"
@@ -42,6 +52,10 @@ class LokaraBackgroundService : Service() {
         const val EXTRA_URL = "url"
         const val EXTRA_SHA256 = "sha256"
         const val EXTRA_SIZE_BYTES = "sizeBytes"
+        const val EXTRA_DEST_SUBDIR = "destSubdir"
+        const val EXTRA_FILE_NAME = "fileName"
+        const val EXTRA_JOB_KIND = "jobKind"
+        const val EXTRA_WIFI_ONLY = "wifiOnly"
         const val EXTRA_JOB_ID = "jobId"
         const val EXTRA_JOB_TITLE = "jobTitle"
         const val EXTRA_JOB_TEXT = "jobText"
@@ -49,9 +63,17 @@ class LokaraBackgroundService : Service() {
         const val EXTRA_JOB_SUCCESS = "jobSuccess"
 
         private const val FG_NOTIFICATION_ID = 4201
+        private val RETRY_DELAYS_MS = longArrayOf(3_000L, 10_000L, 30_000L)
         private val mainHandler = Handler(Looper.getMainLooper())
+
         @Volatile
         var eventSink: EventChannel.EventSink? = null
+
+        @Volatile
+        var wifiOnlyEnabled: Boolean = true
+
+        @Volatile
+        var thermalProtectionEnabled: Boolean = true
 
         private val cancelFlags = ConcurrentHashMap<String, AtomicBoolean>()
         private val pauseFlags = ConcurrentHashMap<String, AtomicBoolean>()
@@ -75,9 +97,26 @@ class LokaraBackgroundService : Service() {
                 context.startService(intent)
             }
         }
+
+        fun queryNetworkState(context: Context): Pair<Boolean, Boolean> {
+            return try {
+                val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+                val network = cm.activeNetwork ?: return Pair(false, false)
+                val caps = cm.getNetworkCapabilities(network) ?: return Pair(false, false)
+                val hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+                val isWifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+                Pair(hasInternet || isWifi, isWifi)
+            } catch (_: Throwable) {
+                // Fail open only if platform cannot inspect network
+                Pair(true, true)
+            }
+        }
     }
 
-    private val downloadExecutor = Executors.newFixedThreadPool(2)
+    // Serialized queue: 1 heavy download at a time prevents mobile bandwidth contention timeouts
+    private val downloadExecutor = Executors.newSingleThreadExecutor()
     private var wakeLock: PowerManager.WakeLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -173,31 +212,61 @@ class LokaraBackgroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val action = intent?.action ?: return START_NOT_STICKY
         when (action) {
+            ACTION_SET_POLICY -> {
+                if (intent.hasExtra(EXTRA_WIFI_ONLY)) {
+                    wifiOnlyEnabled = intent.getBooleanExtra(EXTRA_WIFI_ONLY, true)
+                }
+            }
             ACTION_START_MODEL_DOWNLOAD -> {
                 val modelId = intent.getStringExtra(EXTRA_MODEL_ID) ?: return START_NOT_STICKY
                 val displayName = intent.getStringExtra(EXTRA_DISPLAY_NAME) ?: modelId
                 val fileFormat = intent.getStringExtra(EXTRA_FILE_FORMAT) ?: "gguf"
                 val url = intent.getStringExtra(EXTRA_URL) ?: return START_NOT_STICKY
-                val sha256 = intent.getStringExtra(EXTRA_SHA256) ?: return START_NOT_STICKY
+                val sha256 = intent.getStringExtra(EXTRA_SHA256) ?: ""
                 val estTotal = intent.getLongExtra(EXTRA_SIZE_BYTES, 0L)
+                val destSubdir = intent.getStringExtra(EXTRA_DEST_SUBDIR) ?: "models"
+                val customFileName = intent.getStringExtra(EXTRA_FILE_NAME) ?: ""
+                val jobKind = intent.getStringExtra(EXTRA_JOB_KIND) ?: "model_download"
+                val wifiOnlyForCall = if (intent.hasExtra(EXTRA_WIFI_ONLY)) {
+                    intent.getBooleanExtra(EXTRA_WIFI_ONLY, wifiOnlyEnabled)
+                } else {
+                    wifiOnlyEnabled
+                }
+
+                // Prevent duplicate queuing if already actively downloading
+                val existingState = activeJobs[modelId]?.get("state") as? String
+                if (existingState == "downloading" || existingState == "queued" || existingState == "verifying") {
+                    return START_NOT_STICKY
+                }
 
                 cancelFlags[modelId] = AtomicBoolean(false)
                 pauseFlags[modelId] = AtomicBoolean(false)
                 activeJobs[modelId] = mapOf(
                     "jobId" to modelId,
-                    "kind" to "model_download",
+                    "kind" to jobKind,
                     "title" to displayName,
-                    "state" to "downloading",
+                    "state" to "queued",
                     "bytesDownloaded" to 0L,
                     "totalBytes" to estTotal,
-                    "message" to "Connecting over HTTPS..."
+                    "message" to "Queued (1 download at a time)"
                 )
                 acquireWakeLock()
-                enterForeground("Downloading $displayName", "Connecting over HTTPS...", 0, modelId)
+                enterForeground("Queued $displayName", "Waiting in download queue...", 0, modelId)
                 emitEvent(activeJobs[modelId]!!)
 
                 downloadExecutor.execute {
-                    runStreamingDownload(modelId, displayName, fileFormat, url, sha256, estTotal)
+                    runStreamingDownloadWithRetry(
+                        modelId = modelId,
+                        displayName = displayName,
+                        fileFormat = fileFormat,
+                        urlStr = url,
+                        expectedSha256 = sha256,
+                        estimatedTotalBytes = estTotal,
+                        destSubdir = destSubdir,
+                        customFileName = customFileName,
+                        jobKind = jobKind,
+                        wifiOnly = wifiOnlyForCall
+                    )
                 }
             }
             ACTION_PAUSE_MODEL_DOWNLOAD -> {
@@ -252,26 +321,210 @@ class LokaraBackgroundService : Service() {
         return START_NOT_STICKY
     }
 
-    private fun runStreamingDownload(
+    private fun isSafeRelativeSubdir(subdir: String): Boolean {
+        val norm = subdir.replace('\\', '/').trim('/')
+        if (norm.isEmpty()) return false
+        return norm.split('/').all { seg ->
+            seg.isNotEmpty() && seg != "." && seg != ".." && seg.matches(Regex("[a-zA-Z0-9._-]+"))
+        }
+    }
+
+    private fun isTransientNetworkError(t: Throwable): Boolean {
+        return t is SocketTimeoutException ||
+            t is UnknownHostException ||
+            t is SocketException ||
+            t is InterruptedIOException ||
+            t is EOFException ||
+            (t is IOException && t !is SecurityException)
+    }
+
+    private fun sleepInterruptibly(delayMs: Long, pauseFlag: AtomicBoolean, cancelFlag: AtomicBoolean): Boolean {
+        var remaining = delayMs
+        while (remaining > 0L) {
+            if (cancelFlag.get() || pauseFlag.get()) return false
+            val step = remaining.coerceAtMost(250L)
+            try {
+                Thread.sleep(step)
+            } catch (_: InterruptedException) {
+                return false
+            }
+            remaining -= step
+        }
+        return true
+    }
+
+    private fun runStreamingDownloadWithRetry(
         modelId: String,
         displayName: String,
         fileFormat: String,
         urlStr: String,
         expectedSha256: String,
-        estimatedTotalBytes: Long
+        estimatedTotalBytes: Long,
+        destSubdir: String,
+        customFileName: String,
+        jobKind: String,
+        wifiOnly: Boolean
     ) {
-        val modelsDir = File(filesDir, "lokara_data/models").apply { mkdirs() }
-        val partFile = File(modelsDir, "$modelId.$fileFormat.part")
-        val finalFile = File(modelsDir, "$modelId.$fileFormat")
         val pauseFlag = pauseFlags[modelId] ?: AtomicBoolean(false)
         val cancelFlag = cancelFlags[modelId] ?: AtomicBoolean(false)
 
+        if (!urlStr.startsWith("https://", ignoreCase = true)) {
+            emitInterrupted(modelId, displayName, jobKind, "Refused non-HTTPS URL for security.", recordIncident = false)
+            cleanupFlags(modelId)
+            return
+        }
+
+        val safeSubdir = if (isSafeRelativeSubdir(destSubdir)) destSubdir.trim('/') else "models"
+        val targetDir = File(filesDir, "lokara_data/$safeSubdir").apply { mkdirs() }
+        val baseFileName = if (customFileName.isNotBlank() &&
+            !customFileName.contains("..") &&
+            !customFileName.contains("/") &&
+            !customFileName.contains("\\")
+        ) {
+            customFileName
+        } else {
+            "$modelId.$fileFormat"
+        }
+        val partFile = File(targetDir, "$baseFileName.part")
+        val finalFile = File(targetDir, baseFileName)
+
+        // Pre-flight check: avoid DNS spam when offline or on cellular under Wi-Fi-only
+        val (hasNet, isWifi) = queryNetworkState(this)
+        if (!hasNet) {
+            emitPaused(modelId, displayName, jobKind, partFile.length(), estimatedTotalBytes, "Waiting for internet connection")
+            cleanupFlags(modelId)
+            return
+        }
+        if ((wifiOnly || wifiOnlyEnabled) && !isWifi) {
+            emitPaused(modelId, displayName, jobKind, partFile.length(), estimatedTotalBytes, "Paused — waiting for Wi-Fi")
+            LokaraNotificationManager.postAlert(
+                this,
+                modelId.hashCode(),
+                "$displayName Waiting for Wi-Fi",
+                "Download on Wi-Fi only is enabled. Reconnect to Wi-Fi to resume."
+            )
+            cleanupFlags(modelId)
+            return
+        }
+
+        val maxAttempts = RETRY_DELAYS_MS.size + 1
+        var attempt = 0
+        var lastError: Throwable? = null
+
+        while (attempt < maxAttempts) {
+            if (cancelFlag.get()) {
+                partFile.delete()
+                activeJobs.remove(modelId)
+                emitEvent(
+                    mapOf(
+                        "jobId" to modelId,
+                        "kind" to jobKind,
+                        "state" to "cancelled",
+                        "message" to "Cancelled"
+                    )
+                )
+                cleanupFlags(modelId)
+                return
+            }
+            if (pauseFlag.get()) {
+                emitPaused(modelId, displayName, jobKind, partFile.length(), estimatedTotalBytes, "Paused — resumable")
+                cleanupFlags(modelId)
+                return
+            }
+
+            try {
+                val outcome = runSingleStreamingAttempt(
+                    modelId = modelId,
+                    displayName = displayName,
+                    urlStr = urlStr,
+                    expectedSha256 = expectedSha256,
+                    estimatedTotalBytes = estimatedTotalBytes,
+                    partFile = partFile,
+                    finalFile = finalFile,
+                    jobKind = jobKind,
+                    wifiOnly = wifiOnly,
+                    pauseFlag = pauseFlag,
+                    cancelFlag = cancelFlag
+                )
+                if (outcome == AttemptOutcome.COMPLETED || outcome == AttemptOutcome.PAUSED || outcome == AttemptOutcome.CANCELLED) {
+                    cleanupFlags(modelId)
+                    return
+                }
+            } catch (t: Throwable) {
+                lastError = t
+                if (t is SecurityException || !isTransientNetworkError(t) || attempt >= RETRY_DELAYS_MS.size) {
+                    break
+                }
+                val delayMs = RETRY_DELAYS_MS[attempt]
+                attempt++
+                val secs = delayMs / 1000L
+                val waitMsg = "Connection dropped — retrying in ${secs}s (${attempt}/${RETRY_DELAYS_MS.size})"
+                activeJobs[modelId] = mapOf(
+                    "jobId" to modelId,
+                    "kind" to jobKind,
+                    "title" to displayName,
+                    "state" to "downloading",
+                    "bytesDownloaded" to partFile.length(),
+                    "totalBytes" to estimatedTotalBytes,
+                    "message" to waitMsg
+                )
+                enterForeground("Retrying $displayName", waitMsg, -1, modelId)
+                emitEvent(activeJobs[modelId]!!)
+                if (!sleepInterruptibly(delayMs, pauseFlag, cancelFlag)) {
+                    if (cancelFlag.get()) {
+                        partFile.delete()
+                        activeJobs.remove(modelId)
+                        emitEvent(mapOf("jobId" to modelId, "kind" to jobKind, "state" to "cancelled", "message" to "Cancelled"))
+                    } else {
+                        emitPaused(modelId, displayName, jobKind, partFile.length(), estimatedTotalBytes, "Paused — resumable")
+                    }
+                    cleanupFlags(modelId)
+                    return
+                }
+                // Check network before next retry attempt
+                val (netOk, wifiOk) = queryNetworkState(this)
+                if (!netOk) {
+                    emitPaused(modelId, displayName, jobKind, partFile.length(), estimatedTotalBytes, "Waiting for internet — resumable")
+                    cleanupFlags(modelId)
+                    return
+                }
+                if ((wifiOnly || wifiOnlyEnabled) && !wifiOk) {
+                    emitPaused(modelId, displayName, jobKind, partFile.length(), estimatedTotalBytes, "Paused — waiting for Wi-Fi")
+                    cleanupFlags(modelId)
+                    return
+                }
+            }
+        }
+
+        val errMsg = lastError?.message ?: lastError?.javaClass?.simpleName ?: "Network interrupted"
+        emitInterrupted(modelId, displayName, jobKind, errMsg, recordIncident = true, errorClass = lastError?.javaClass?.simpleName ?: "IOException")
+        cleanupFlags(modelId)
+    }
+
+    private enum class AttemptOutcome { COMPLETED, PAUSED, CANCELLED }
+
+    private fun runSingleStreamingAttempt(
+        modelId: String,
+        displayName: String,
+        urlStr: String,
+        expectedSha256: String,
+        estimatedTotalBytes: Long,
+        partFile: File,
+        finalFile: File,
+        jobKind: String,
+        wifiOnly: Boolean,
+        pauseFlag: AtomicBoolean,
+        cancelFlag: AtomicBoolean
+    ): AttemptOutcome {
         var conn: HttpURLConnection? = null
         try {
             var currentUrl = urlStr
             var existingBytes = if (partFile.exists()) partFile.length() else 0L
             var redirects = 0
             while (true) {
+                if (!currentUrl.startsWith("https://", ignoreCase = true)) {
+                    throw SecurityException("Redirected to non-HTTPS URL; aborted for security.")
+                }
                 conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                     instanceFollowRedirects = true
                     connectTimeout = 20_000
@@ -290,7 +543,6 @@ class LokaraBackgroundService : Service() {
                     continue
                 }
                 if (code == 416) {
-                    // Range already satisfied — verify existing file
                     existingBytes = partFile.length()
                     break
                 }
@@ -312,7 +564,8 @@ class LokaraBackgroundService : Service() {
 
                 var downloaded = existingBytes
                 var lastTick = 0L
-                val buf = ByteArray(128 * 1024) // O(1) bounded memory — never blows heap!
+                var lastNetCheck = System.currentTimeMillis()
+                val buf = ByteArray(128 * 1024) // O(1) bounded memory
 
                 RandomAccessFile(partFile, "rw").use { raf ->
                     if (isResume) raf.seek(existingBytes)
@@ -324,35 +577,47 @@ class LokaraBackgroundService : Service() {
                                 emitEvent(
                                     mapOf(
                                         "jobId" to modelId,
-                                        "kind" to "model_download",
+                                        "kind" to jobKind,
                                         "state" to "cancelled",
                                         "message" to "Cancelled"
                                     )
                                 )
-                                maybeStopWhenIdle()
-                                return
+                                return AttemptOutcome.CANCELLED
                             }
                             if (pauseFlag.get()) {
-                                activeJobs.remove(modelId)
-                                emitEvent(
-                                    mapOf(
-                                        "jobId" to modelId,
-                                        "kind" to "model_download",
-                                        "state" to "paused",
-                                        "bytesDownloaded" to downloaded,
-                                        "totalBytes" to totalBytes,
-                                        "message" to "Paused — resumable"
-                                    )
-                                )
-                                maybeStopWhenIdle()
-                                return
+                                emitPaused(modelId, displayName, jobKind, downloaded, totalBytes, "Paused — resumable")
+                                return AttemptOutcome.PAUSED
                             }
+
+                            val now = System.currentTimeMillis()
+                            // Mid-stream Wi-Fi-only guard: pauses cleanly if phone leaves Wi-Fi
+                            if ((wifiOnly || wifiOnlyEnabled) && now - lastNetCheck >= 1_500L) {
+                                lastNetCheck = now
+                                val (_, isWifiNow) = queryNetworkState(this)
+                                if (!isWifiNow) {
+                                    emitPaused(
+                                        modelId,
+                                        displayName,
+                                        jobKind,
+                                        downloaded,
+                                        totalBytes,
+                                        "Paused — switched off Wi-Fi"
+                                    )
+                                    LokaraNotificationManager.postAlert(
+                                        this,
+                                        modelId.hashCode(),
+                                        "$displayName Paused (No Wi-Fi)",
+                                        "Switched off Wi-Fi. Partial file saved safely for resume."
+                                    )
+                                    return AttemptOutcome.PAUSED
+                                }
+                            }
+
                             val read = input.read(buf)
                             if (read <= 0) break
                             raf.write(buf, 0, read)
                             downloaded += read
 
-                            val now = System.currentTimeMillis()
                             if (now - lastTick >= 250L) {
                                 lastTick = now
                                 val pct = if (totalBytes > 0L) {
@@ -369,7 +634,7 @@ class LokaraBackgroundService : Service() {
                                 }
                                 activeJobs[modelId] = mapOf(
                                     "jobId" to modelId,
-                                    "kind" to "model_download",
+                                    "kind" to jobKind,
                                     "title" to displayName,
                                     "state" to "downloading",
                                     "bytesDownloaded" to downloaded,
@@ -385,10 +650,10 @@ class LokaraBackgroundService : Service() {
                 break
             }
 
-            // Off-thread streaming SHA-256 verification (zero UI thread ANR!)
+            // Off-thread streaming SHA-256 verification
             val verifyEvent = mapOf(
                 "jobId" to modelId,
-                "kind" to "model_download",
+                "kind" to jobKind,
                 "title" to displayName,
                 "state" to "verifying",
                 "bytesDownloaded" to partFile.length(),
@@ -400,9 +665,12 @@ class LokaraBackgroundService : Service() {
             emitEvent(verifyEvent)
 
             val actualSha = sha256OfFile(partFile)
-            if (!actualSha.equals(expectedSha256.trim(), ignoreCase = true)) {
+            val expectedTrim = expectedSha256.trim()
+            if (expectedTrim.isNotEmpty() && !actualSha.equals(expectedTrim, ignoreCase = true)) {
                 partFile.delete()
-                throw SecurityException("SHA-256 mismatch (expected ${expectedSha256.take(8)}..., got ${actualSha.take(8)}...).")
+                throw SecurityException(
+                    "SHA-256 mismatch (expected ${expectedTrim.take(8)}..., got ${actualSha.take(8)}...)."
+                )
             }
 
             if (finalFile.exists()) finalFile.delete()
@@ -412,10 +680,14 @@ class LokaraBackgroundService : Service() {
             }
             val finalSize = finalFile.length()
             activeJobs.remove(modelId)
+
+            // Auto-resolve any prior INTERRUPTED download incidents for this item
+            LokaraIncidentRecorder.resolveBySubsystemPrefix(this, "Model Downloader ($modelId)")
+
             emitEvent(
                 mapOf(
                     "jobId" to modelId,
-                    "kind" to "model_download",
+                    "kind" to jobKind,
                     "title" to displayName,
                     "state" to "installed",
                     "filePath" to finalFile.absolutePath,
@@ -429,43 +701,79 @@ class LokaraBackgroundService : Service() {
                 this,
                 modelId.hashCode(),
                 "$displayName Ready",
-                "Verified SHA-256 and saved offline (${String.format("%.1f MB", finalSize / (1024.0 * 1024.0))})."
+                "Verified and saved offline (${String.format("%.1f MB", finalSize / (1024.0 * 1024.0))})."
             )
-        } catch (t: Throwable) {
-            activeJobs.remove(modelId)
-            val errMsg = t.message ?: t.javaClass.simpleName
+            return AttemptOutcome.COMPLETED
+        } finally {
+            conn?.disconnect()
+        }
+    }
+
+    private fun emitPaused(
+        modelId: String,
+        displayName: String,
+        jobKind: String,
+        downloaded: Long,
+        totalBytes: Long,
+        message: String
+    ) {
+        activeJobs.remove(modelId)
+        emitEvent(
+            mapOf(
+                "jobId" to modelId,
+                "kind" to jobKind,
+                "title" to displayName,
+                "state" to "paused",
+                "bytesDownloaded" to downloaded,
+                "totalBytes" to totalBytes,
+                "message" to message
+            )
+        )
+    }
+
+    private fun emitInterrupted(
+        modelId: String,
+        displayName: String,
+        jobKind: String,
+        errMsg: String,
+        recordIncident: Boolean,
+        errorClass: String = "IOException"
+    ) {
+        activeJobs.remove(modelId)
+        if (recordIncident) {
             LokaraIncidentRecorder.record(
                 context = this,
                 incidentId = "DL-${System.currentTimeMillis()}",
                 subsystemName = "Model Downloader ($modelId)",
                 timestampUtc = "",
                 whatHappened = "Download interrupted for $displayName: $errMsg",
-                whyItHappened = t.javaClass.simpleName,
-                whatWasAffected = "AI Model Hub download queue",
-                whatWasDone = "Kept partial file for safe resume (unless checksum failed).",
+                whyItHappened = errorClass,
+                whatWasAffected = if (jobKind == "model_download") "AI Model Hub download queue" else "Language pack download queue",
+                whatWasDone = "Retried automatically with backoff; kept partial file for safe resume.",
                 currentStatus = "INTERRUPTED"
             )
-            emitEvent(
-                mapOf(
-                    "jobId" to modelId,
-                    "kind" to "model_download",
-                    "title" to displayName,
-                    "state" to "interrupted",
-                    "message" to "Interrupted: $errMsg"
-                )
-            )
-            LokaraNotificationManager.postAlert(
-                this,
-                modelId.hashCode(),
-                "$displayName Interrupted",
-                "Tap to open Model Hub and resume safely. ($errMsg)"
-            )
-        } finally {
-            conn?.disconnect()
-            pauseFlags.remove(modelId)
-            cancelFlags.remove(modelId)
-            maybeStopWhenIdle()
         }
+        emitEvent(
+            mapOf(
+                "jobId" to modelId,
+                "kind" to jobKind,
+                "title" to displayName,
+                "state" to "interrupted",
+                "message" to "Interrupted: $errMsg"
+            )
+        )
+        LokaraNotificationManager.postAlert(
+            this,
+            modelId.hashCode(),
+            "$displayName Interrupted",
+            "Tap to open LOKARA and resume safely. ($errMsg)"
+        )
+    }
+
+    private fun cleanupFlags(modelId: String) {
+        pauseFlags.remove(modelId)
+        cancelFlags.remove(modelId)
+        maybeStopWhenIdle()
     }
 
     private fun sha256OfFile(file: File): String {

@@ -35,6 +35,9 @@ class MainActivity : FlutterActivity() {
     private var viewportPlugin: LokaraFilamentViewportPlugin? = null
     private var videoExporter: LokaraMediaCodecExporter? = null
     private var modelStorageBridge: LokaraModelStorageBridge? = null
+    private var profileBridge: LokaraProfileBridge? = null
+    private var appLockHelper: LokaraAppLockHelper? = null
+    private var ttsHelper: LokaraTtsHelper? = null
     private var runtimeEnvChannel: MethodChannel? = null
     private var notificationChannel: MethodChannel? = null
     private var backgroundChannel: MethodChannel? = null
@@ -59,6 +62,9 @@ class MainActivity : FlutterActivity() {
             it.register(flutterEngine)
         }
         modelStorageBridge = LokaraModelStorageBridge(this)
+        profileBridge = LokaraProfileBridge(this)
+        appLockHelper = LokaraAppLockHelper(this)
+        ttsHelper = LokaraTtsHelper(this)
 
         val messenger = flutterEngine.dartExecutor.binaryMessenger
 
@@ -130,6 +136,87 @@ class MainActivity : FlutterActivity() {
                 "clearIncidents" -> {
                     LokaraIncidentRecorder.clear(this)
                     result.success(true)
+                }
+                "resolveIncidentsByPrefix" -> {
+                    val prefix = call.argument<String>("prefix") ?: ""
+                    result.success(LokaraIncidentRecorder.resolveBySubsystemPrefix(this, prefix))
+                }
+                "getNetworkStatus" -> {
+                    val (hasInternet, isWifi) = LokaraBackgroundService.queryNetworkState(this)
+                    result.success(
+                        mapOf(
+                            "hasInternet" to hasInternet,
+                            "isWifi" to isWifi,
+                            "isMetered" to (!isWifi && hasInternet)
+                        )
+                    )
+                }
+                "pickAndSaveAvatar" -> {
+                    val bridge = profileBridge
+                    if (bridge == null) {
+                        result.error("UNAVAILABLE", "Profile bridge unavailable.", null)
+                    } else {
+                        bridge.startPickAvatar(result)
+                    }
+                }
+                "removeAvatar" -> {
+                    result.success(profileBridge?.removeAvatar() ?: false)
+                }
+                "canUseAppLock" -> {
+                    val helper = appLockHelper
+                    if (helper == null) {
+                        result.success(mapOf("supported" to false, "reason" to "Unavailable"))
+                    } else {
+                        result.success(helper.canUseAppLock())
+                    }
+                }
+                "authenticateAppLock" -> {
+                    val helper = appLockHelper
+                    if (helper == null) {
+                        result.success(mapOf("ok" to false, "error" to "Unavailable"))
+                    } else {
+                        val title = call.argument<String>("title") ?: "Unlock LOKARA"
+                        val subtitle = call.argument<String>("subtitle") ?: "Verify your identity to access your projects"
+                        helper.authenticate(title, subtitle, result)
+                    }
+                }
+                "getAvailableTtsLanguages" -> {
+                    result.success(ttsHelper?.getAvailableLanguageTags() ?: emptyList<String>())
+                }
+                "speakTtsPreview" -> {
+                    val lang = call.argument<String>("languageCode") ?: "en-US"
+                    val text = call.argument<String>("text") ?: "Hello from LOKARA."
+                    result.success(ttsHelper?.speakPreview(lang, text) ?: false)
+                }
+                "stopTts" -> {
+                    ttsHelper?.stop()
+                    result.success(true)
+                }
+                "rasterizeTextOverlay" -> {
+                    val text = call.argument<String>("text") ?: ""
+                    val fontPath = call.argument<String>("fontPath")
+                    val outputPath = call.argument<String>("outputPath") ?: ""
+                    val fontSizePx = (call.argument<Number>("fontSizePx")?.toFloat()) ?: 48f
+                    val maxWidthPx = (call.argument<Number>("maxWidthPx")?.toInt()) ?: 1024
+                    val rtl = call.argument<Boolean>("rtl") ?: false
+                    if (outputPath.isBlank()) {
+                        result.error("INVALID_PATH", "outputPath is required", null)
+                    } else {
+                        try {
+                            result.success(
+                                LokaraTextRasterizer.rasterizeToPngFile(
+                                    text = text,
+                                    fontPath = fontPath,
+                                    outputPath = outputPath,
+                                    fontSizePx = fontSizePx,
+                                    maxWidthPx = maxWidthPx,
+                                    rtl = rtl
+                                )
+                            )
+                        } catch (t: Throwable) {
+                            result.error("RASTERIZE_FAILED", t.message ?: "Text rasterization failed", null)
+                        }
+                    }
                 }
                 "openBatteryOptimizationSettings" -> {
                     val ok = try {
@@ -215,8 +302,31 @@ class MainActivity : FlutterActivity() {
                         putExtra(LokaraBackgroundService.EXTRA_URL, call.argument<String>("url") ?: "")
                         putExtra(LokaraBackgroundService.EXTRA_SHA256, call.argument<String>("sha256") ?: "")
                         putExtra(LokaraBackgroundService.EXTRA_SIZE_BYTES, (call.argument<Number>("sizeBytes")?.toLong()) ?: 0L)
+                        putExtra(LokaraBackgroundService.EXTRA_DEST_SUBDIR, "models")
+                        putExtra(LokaraBackgroundService.EXTRA_JOB_KIND, "model_download")
                     }
                     LokaraBackgroundService.startForegroundSafe(this, intent)
+                    result.success(true)
+                }
+                "startFileDownload" -> {
+                    val intent = Intent(this, LokaraBackgroundService::class.java).apply {
+                        action = LokaraBackgroundService.ACTION_START_MODEL_DOWNLOAD
+                        putExtra(LokaraBackgroundService.EXTRA_MODEL_ID, call.argument<String>("jobId") ?: "")
+                        putExtra(LokaraBackgroundService.EXTRA_DISPLAY_NAME, call.argument<String>("displayName") ?: "")
+                        putExtra(LokaraBackgroundService.EXTRA_URL, call.argument<String>("url") ?: "")
+                        putExtra(LokaraBackgroundService.EXTRA_SHA256, call.argument<String>("sha256") ?: "")
+                        putExtra(LokaraBackgroundService.EXTRA_SIZE_BYTES, (call.argument<Number>("sizeBytes")?.toLong()) ?: 0L)
+                        putExtra(LokaraBackgroundService.EXTRA_DEST_SUBDIR, call.argument<String>("destSubdir") ?: "languages")
+                        putExtra(LokaraBackgroundService.EXTRA_FILE_NAME, call.argument<String>("fileName") ?: "")
+                        putExtra(LokaraBackgroundService.EXTRA_JOB_KIND, call.argument<String>("jobKind") ?: "language_asset")
+                        putExtra(LokaraBackgroundService.EXTRA_WIFI_ONLY, call.argument<Boolean>("wifiOnly") ?: LokaraBackgroundService.wifiOnlyEnabled)
+                    }
+                    LokaraBackgroundService.startForegroundSafe(this, intent)
+                    result.success(true)
+                }
+                "setDownloadPolicy" -> {
+                    val wifiOnly = call.argument<Boolean>("wifiOnly") ?: true
+                    LokaraBackgroundService.wifiOnlyEnabled = wifiOnly
                     result.success(true)
                 }
                 "pauseModelDownload" -> {
@@ -350,6 +460,12 @@ class MainActivity : FlutterActivity() {
         if (modelStorageBridge?.handleActivityResult(requestCode, resultCode, data) == true) {
             return
         }
+        if (profileBridge?.handleActivityResult(requestCode, resultCode, data) == true) {
+            return
+        }
+        if (appLockHelper?.handleActivityResult(requestCode, resultCode) == true) {
+            return
+        }
         super.onActivityResult(requestCode, resultCode, data)
     }
 
@@ -456,6 +572,16 @@ class MainActivity : FlutterActivity() {
         } else {
             null
         }
+        val rawLevel = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+        val rawScale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+        val batteryLevelPct: Int? = if (rawLevel >= 0 && rawScale > 0) {
+            ((rawLevel * 100) / rawScale).coerceIn(0, 100)
+        } else {
+            null
+        }
+        val chargeStatus = batteryIntent?.getIntExtra(BatteryManager.EXTRA_STATUS, -1) ?: -1
+        val isCharging = chargeStatus == BatteryManager.BATTERY_STATUS_CHARGING ||
+            chargeStatus == BatteryManager.BATTERY_STATUS_FULL
 
         val thermalStatus = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             try {
@@ -491,6 +617,8 @@ class MainActivity : FlutterActivity() {
             "cpuCores" to Runtime.getRuntime().availableProcessors(),
             "cpuUsagePct" to readCpuUsagePct(),
             "batteryTempC" to batteryTempC,
+            "batteryLevelPct" to batteryLevelPct,
+            "isCharging" to isCharging,
             "thermalStatus" to thermalStatus,
             "deviceModel" to deviceModel.ifBlank { "Android device" },
             "androidRelease" to (Build.VERSION.RELEASE ?: ""),
@@ -503,6 +631,8 @@ class MainActivity : FlutterActivity() {
         viewportPlugin?.onHostDestroy()
         videoExporter?.shutdown()
         modelStorageBridge?.shutdown()
+        profileBridge?.shutdown()
+        ttsHelper?.shutdown()
         super.onDestroy()
     }
 }

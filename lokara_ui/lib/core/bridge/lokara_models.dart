@@ -715,7 +715,10 @@ class LokaraIncidentHistoryItem {
   final String timestampUtc;
   final LokaraRootCause rootCause;
 
-  String get status => 'RESOLVED';
+  String get status {
+    final raw = rootCause.currentStatus.trim();
+    return raw.isEmpty ? 'RECORDED' : raw.toUpperCase();
+  }
 }
 
 @immutable

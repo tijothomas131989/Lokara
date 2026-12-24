@@ -27,6 +27,8 @@ class LokaraDeviceTelemetry {
     required this.cpuCores,
     this.cpuUsagePct,
     this.batteryTempC,
+    this.batteryLevelPct,
+    this.isCharging = false,
     required this.thermalStatus,
     required this.deviceModel,
     required this.androidRelease,
@@ -43,6 +45,8 @@ class LokaraDeviceTelemetry {
   final int cpuCores;
   final double? cpuUsagePct;
   final double? batteryTempC;
+  final int? batteryLevelPct;
+  final bool isCharging;
   final String thermalStatus;
   final String deviceModel;
   final String androidRelease;
@@ -170,6 +174,8 @@ class LokaraPlatformChannels {
         cpuCores: (raw['cpuCores'] as num?)?.toInt() ?? 0,
         cpuUsagePct: (raw['cpuUsagePct'] as num?)?.toDouble(),
         batteryTempC: (raw['batteryTempC'] as num?)?.toDouble(),
+        batteryLevelPct: (raw['batteryLevelPct'] as num?)?.toInt(),
+        isCharging: (raw['isCharging'] as bool?) ?? false,
         thermalStatus: (raw['thermalStatus'] as String?) ?? 'Normal',
         deviceModel: (raw['deviceModel'] as String?) ?? 'Android device',
         androidRelease: (raw['androidRelease'] as String?) ?? '',
@@ -486,6 +492,9 @@ class LokaraPlatformChannels {
     required int height,
     required int fps,
     required double durationSeconds,
+    String? subtitleText,
+    String? fontPath,
+    bool subtitleRtl = false,
   }) async {
     try {
       return await _videoExportChannel.invokeMethod<String>('startExport', {
@@ -494,6 +503,10 @@ class LokaraPlatformChannels {
         'height': height,
         'fps': fps,
         'durationSeconds': durationSeconds,
+        if (subtitleText != null && subtitleText.isNotEmpty)
+          'subtitleText': subtitleText,
+        if (fontPath != null && fontPath.isNotEmpty) 'fontPath': fontPath,
+        'subtitleRtl': subtitleRtl,
       });
     } on MissingPluginException {
       return null;
@@ -784,6 +797,207 @@ class LokaraPlatformChannels {
       return await _modelStorageChannel.invokeMapMethod<String, dynamic>(
         'importModel',
         {'category': category, 'modelId': modelId},
+      );
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  static Future<int> resolveIncidentsByPrefix(String prefix) async {
+    try {
+      return await _runtimeEnvChannel.invokeMethod<int>(
+            'resolveIncidentsByPrefix',
+            {'prefix': prefix},
+          ) ??
+          0;
+    } on MissingPluginException {
+      return 0;
+    }
+  }
+
+  static Future<({bool hasInternet, bool isWifi, bool isMetered})>
+  getNetworkStatus() async {
+    try {
+      final raw = await _runtimeEnvChannel.invokeMapMethod<String, dynamic>(
+        'getNetworkStatus',
+      );
+      if (raw == null) {
+        return (hasInternet: true, isWifi: true, isMetered: false);
+      }
+      return (
+        hasInternet: (raw['hasInternet'] as bool?) ?? true,
+        isWifi: (raw['isWifi'] as bool?) ?? true,
+        isMetered: (raw['isMetered'] as bool?) ?? false,
+      );
+    } on MissingPluginException {
+      // Non-Android desktop/test host
+      return (hasInternet: true, isWifi: true, isMetered: false);
+    }
+  }
+
+  static Future<bool> setDownloadPolicy({required bool wifiOnly}) async {
+    try {
+      return await _backgroundJobsChannel.invokeMethod<bool>(
+            'setDownloadPolicy',
+            {'wifiOnly': wifiOnly},
+          ) ??
+          false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  static Future<bool> startBackgroundFileDownload({
+    required String jobId,
+    required String displayName,
+    required String url,
+    required String destSubdir,
+    required String fileName,
+    String sha256 = '',
+    int sizeBytes = 0,
+    String jobKind = 'language_asset',
+    bool wifiOnly = true,
+  }) async {
+    try {
+      return await _backgroundJobsChannel.invokeMethod<bool>(
+            'startFileDownload',
+            {
+              'jobId': jobId,
+              'displayName': displayName,
+              'url': url,
+              'destSubdir': destSubdir,
+              'fileName': fileName,
+              'sha256': sha256,
+              'sizeBytes': sizeBytes,
+              'jobKind': jobKind,
+              'wifiOnly': wifiOnly,
+            },
+          ) ??
+          false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  static Future<String?> pickAndSaveAvatar() async {
+    try {
+      return await _runtimeEnvChannel.invokeMethod<String>('pickAndSaveAvatar');
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  static Future<bool> removeAvatar() async {
+    try {
+      return await _runtimeEnvChannel.invokeMethod<bool>('removeAvatar') ??
+          false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  static Future<
+    ({
+      bool supported,
+      bool hasBiometric,
+      bool hasDeviceCredential,
+      String reason,
+    })
+  >
+  canUseAppLock() async {
+    try {
+      final raw = await _runtimeEnvChannel.invokeMapMethod<String, dynamic>(
+        'canUseAppLock',
+      );
+      return (
+        supported: (raw?['supported'] as bool?) ?? false,
+        hasBiometric: (raw?['hasBiometric'] as bool?) ?? false,
+        hasDeviceCredential: (raw?['hasDeviceCredential'] as bool?) ?? false,
+        reason:
+            (raw?['reason'] as String?) ??
+            'Biometric or screen lock is unavailable on this platform.',
+      );
+    } on MissingPluginException {
+      return (
+        supported: false,
+        hasBiometric: false,
+        hasDeviceCredential: false,
+        reason: 'Biometric unlock is only available on Android devices.',
+      );
+    }
+  }
+
+  static Future<({bool ok, String? error})> authenticateAppLock({
+    String title = 'Unlock LOKARA',
+    String subtitle = 'Verify your identity to access your projects',
+  }) async {
+    try {
+      final raw = await _runtimeEnvChannel.invokeMapMethod<String, dynamic>(
+        'authenticateAppLock',
+        {'title': title, 'subtitle': subtitle},
+      );
+      return (
+        ok: (raw?['ok'] as bool?) ?? false,
+        error: raw?['error'] as String?,
+      );
+    } on MissingPluginException {
+      return (ok: true, error: null);
+    }
+  }
+
+  static Future<List<String>> getAvailableTtsLanguages() async {
+    try {
+      final raw = await _runtimeEnvChannel.invokeListMethod<dynamic>(
+        'getAvailableTtsLanguages',
+      );
+      return raw?.map((e) => e.toString()).toList() ?? const [];
+    } on MissingPluginException {
+      return const [];
+    }
+  }
+
+  static Future<bool> speakTtsPreview({
+    required String languageCode,
+    required String text,
+  }) async {
+    try {
+      return await _runtimeEnvChannel.invokeMethod<bool>('speakTtsPreview', {
+            'languageCode': languageCode,
+            'text': text,
+          }) ??
+          false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
+  static Future<void> stopTts() async {
+    try {
+      await _runtimeEnvChannel.invokeMethod<bool>('stopTts');
+    } on MissingPluginException {
+      // Safe no-op
+    }
+  }
+
+  static Future<Map<String, dynamic>?> rasterizeTextOverlay({
+    required String text,
+    String? fontPath,
+    required String outputPath,
+    double fontSizePx = 48.0,
+    int maxWidthPx = 1024,
+    bool rtl = false,
+  }) async {
+    try {
+      return await _runtimeEnvChannel.invokeMapMethod<String, dynamic>(
+        'rasterizeTextOverlay',
+        {
+          'text': text,
+          'fontPath': fontPath,
+          'outputPath': outputPath,
+          'fontSizePx': fontSizePx,
+          'maxWidthPx': maxWidthPx,
+          'rtl': rtl,
+        },
       );
     } on MissingPluginException {
       return null;

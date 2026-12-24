@@ -345,10 +345,7 @@ class _StudioProductionScreenState extends State<StudioProductionScreen> {
     final project = widget.controller.activeProject;
     final openWorld = widget.onOpenWorldEditor ?? widget.onOpenDiagnostics;
     final gold = LokaraConceptPalette.goldMid(context);
-    final badgeCount =
-        (widget.controller.lowMemoryWarningActive ? 1 : 0) +
-        widget.controller.issueProjects.length +
-        2;
+    final badgeCount = widget.controller.unreadNotificationCount;
 
     return LokaraAmbientGlowBackdrop(
       child: Center(

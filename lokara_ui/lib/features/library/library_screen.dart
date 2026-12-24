@@ -155,10 +155,7 @@ class _LokaraLibraryHubScreenState extends State<LokaraLibraryHubScreen> {
     final isCompact = metrics.sizeClass == LokaraWindowSizeClass.compact;
     final gold = LokaraConceptPalette.goldMid(context);
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final badgeCount =
-        (widget.controller.lowMemoryWarningActive ? 1 : 0) +
-        widget.controller.issueProjects.length +
-        2;
+    final badgeCount = widget.controller.unreadNotificationCount;
 
     final filtered = _filteredAssets;
     final preview = _activePreview;

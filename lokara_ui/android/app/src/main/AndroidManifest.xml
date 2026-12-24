@@ -1,6 +1,10 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Offline-first: internet only used optionally in Model Hub for user-initiated model downloads -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+
+    <!-- Optional biometric / device credential App Lock -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
 
     <!-- Local progress & completion notifications (Android 13+ runtime permission) -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />

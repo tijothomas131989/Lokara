@@ -148,10 +148,7 @@ class LokaraConceptHomeScreen extends StatelessWidget {
     final metrics = LokaraAdaptiveMetrics.fromContext(context);
     final isCompact = metrics.sizeClass == LokaraWindowSizeClass.compact;
     final alerts = _buildAlerts(c);
-    final badgeCount =
-        alerts.length +
-        controller.issueProjects.length +
-        (controller.lowMemoryWarningActive ? 1 : 0);
+    final badgeCount = controller.unreadNotificationCount + alerts.length;
 
     final active = controller.activeProject;
     final savedWorld = controller.loadWorldState(active.projectId);

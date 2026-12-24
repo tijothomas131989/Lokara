@@ -5,6 +5,7 @@ import 'package:flutter_localizations/flutter_localizations.dart';
 import '../core/bridge/lokara_platform_channels.dart';
 import '../core/bridge/lokara_studio_controller.dart';
 import '../core/design_system/layout/adaptive_scaffold.dart';
+import '../core/design_system/theme/lokara_color_tokens.dart';
 import '../core/design_system/theme/lokara_theme_engine.dart';
 import '../core/design_system/theme/lokara_theme_family.dart';
 import '../core/design_system/widgets/lokara_concept_primitives.dart';
@@ -17,6 +18,7 @@ import '../features/projects/project_detail_screen.dart';
 import '../features/projects/projects_screen.dart';
 import '../features/settings/about_lokara_screen.dart';
 import '../features/settings/ai_runtime_screen.dart';
+import '../features/settings/languages_screen.dart';
 import '../features/settings/model_hub_screen.dart';
 import '../features/settings/notification_center_screen.dart';
 import '../features/settings/settings_screen.dart';
@@ -279,10 +281,22 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
     return ListenableBuilder(
       listenable: Listenable.merge([_themeController, _studioController]),
       builder: (context, _) {
-        final theme = LokaraThemeFactory.buildThemeData(
+        final profile = _studioController.userProfile;
+        LokaraProfileAvatarNotifier.update(
+          avatarPath: profile.avatarPath,
+          initials: profile.initials,
+        );
+        final settings = _studioController.appSettings;
+        final baseTheme = LokaraThemeFactory.buildThemeData(
           family: _themeController.family,
           mode: _themeController.mode,
         );
+        final activeFont = _studioController.activeFontFamily;
+        final theme = activeFont == null
+            ? baseTheme
+            : baseTheme.copyWith(
+                textTheme: baseTheme.textTheme.apply(fontFamily: activeFont),
+              );
 
         final s = LokaraStrings(_studioController.locale.languageCode);
         final destinations = _buildDestinations(s);
@@ -299,6 +313,30 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
             GlobalWidgetsLocalizations.delegate,
             GlobalCupertinoLocalizations.delegate,
           ],
+          builder: (context, child) {
+            final mq = MediaQuery.of(context);
+            return Directionality(
+              textDirection: _studioController.activeLanguageRtl
+                  ? TextDirection.rtl
+                  : TextDirection.ltr,
+              child: MediaQuery(
+                data: mq.copyWith(
+                  textScaler: TextScaler.linear(settings.textScaleFactor),
+                  disableAnimations: settings.reduceMotion,
+                ),
+                child: Stack(
+                  children: [
+                    child ?? const SizedBox.shrink(),
+                    if (_studioController.isAppLocked)
+                      _AppLockOverlay(
+                        controller: _studioController,
+                        theme: theme,
+                      ),
+                  ],
+                ),
+              ),
+            );
+          },
           home: PopScope(
             canPop: false,
             onPopInvokedWithResult: (didPop, _) {
@@ -520,6 +558,12 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
                       controller: _studioController,
                       onBack: () => setState(() => _settingsSubpage = null),
                     ),
+                    'languages' => LanguagesScreen(
+                      controller: _studioController,
+                      onBack: () => setState(() => _settingsSubpage = null),
+                      onOpenSettings: () =>
+                          setState(() => _settingsSubpage = null),
+                    ),
                     _ => SettingsScreen(
                       themeController: _themeController,
                       studioController: _studioController,
@@ -534,6 +578,8 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
                           setState(() => _settingsSubpage = 'storage'),
                       onOpenAbout: () =>
                           setState(() => _settingsSubpage = 'about'),
+                      onOpenLanguages: () =>
+                          setState(() => _settingsSubpage = 'languages'),
                       onBack: _handleSystemBack,
                     ),
                   },
@@ -543,6 +589,103 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
           ),
         );
       },
+    );
+  }
+}
+
+class _AppLockOverlay extends StatefulWidget {
+  const _AppLockOverlay({required this.controller, required this.theme});
+
+  final LokaraStudioController controller;
+  final ThemeData theme;
+
+  @override
+  State<_AppLockOverlay> createState() => _AppLockOverlayState();
+}
+
+class _AppLockOverlayState extends State<_AppLockOverlay> {
+  String? _error;
+  bool _unlocking = false;
+
+  Future<void> _unlock() async {
+    setState(() {
+      _unlocking = true;
+      _error = null;
+    });
+    final res = await widget.controller.unlockAppWithBiometric();
+    if (!mounted) return;
+    setState(() {
+      _unlocking = false;
+      _error = res.ok ? null : (res.error ?? 'Authentication cancelled.');
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = widget.theme.extension<LokaraColorTokens>()!;
+    return Material(
+      color: c.backgroundStart.withValues(alpha: 0.97),
+      child: SafeArea(
+        child: Center(
+          child: Padding(
+            padding: const EdgeInsets.all(28),
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 360),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 72,
+                    height: 72,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: c.cardStart,
+                      border: Border.all(color: c.cardBorder),
+                    ),
+                    child: Icon(
+                      Icons.lock_outline_rounded,
+                      size: 34,
+                      color: c.accentLight,
+                    ),
+                  ),
+                  const SizedBox(height: 18),
+                  Text(
+                    'LOKARA Locked',
+                    style: widget.theme.textTheme.headlineSmall?.copyWith(
+                      color: c.heading,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Verify with biometric or device PIN to access your studio.',
+                    textAlign: TextAlign.center,
+                    style: widget.theme.textTheme.bodyMedium?.copyWith(
+                      color: c.textSecondary,
+                    ),
+                  ),
+                  if (_error != null) ...[
+                    const SizedBox(height: 12),
+                    Text(
+                      _error!,
+                      textAlign: TextAlign.center,
+                      style: widget.theme.textTheme.bodySmall?.copyWith(
+                        color: c.error,
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 22),
+                  FilledButton.icon(
+                    onPressed: _unlocking ? null : _unlock,
+                    icon: const Icon(Icons.fingerprint_rounded),
+                    label: Text(_unlocking ? 'Verifying...' : 'Unlock'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }
