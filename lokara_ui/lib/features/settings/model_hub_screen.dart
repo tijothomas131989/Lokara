@@ -37,6 +37,14 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
 
   LokaraModelManager get _mgr => widget.controller.modelManager;
 
+  @override
+  void initState() {
+    super.initState();
+    _mgr.attachBackgroundEvents();
+    _mgr.syncModelLocationsFromAndroid();
+    _mgr.syncActiveBackgroundJobs();
+  }
+
   static const _filters = [
     'All',
     'Story',
@@ -506,7 +514,7 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 680),
               child: ListView(
-                padding: EdgeInsets.fromLTRB(0, 0, 0, isCompact ? 118 : 28),
+                padding: EdgeInsets.fromLTRB(0, 0, 0, isCompact ? 132 : 28),
                 children: [
                   LokaraConceptSubpageHeader(
                     title: 'Model Hub',
@@ -945,7 +953,7 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                         TextField(
                           onChanged: (v) => setState(() => _query = v),
                           decoration: InputDecoration(
-                            hintText: 'Search all 29 unique models (13 categories)...',
+                            hintText: 'Search 29 models (13 categories)...',
                             prefixIcon: const Icon(
                               Icons.search_rounded,
                               size: 18,
@@ -1204,6 +1212,18 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
+                              if (installedModels.isEmpty)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: Text(
+                                    'No models installed yet. Download a model above or tap Import (No Copy) to link one from phone memory.',
+                                    style: Theme.of(context).textTheme.bodySmall
+                                        ?.copyWith(
+                                          color: c.textSecondary,
+                                          fontSize: 11,
+                                        ),
+                                  ),
+                                ),
                               for (final m in installedModels) ...[
                                 Row(
                                   children: [

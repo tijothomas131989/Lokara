@@ -83,6 +83,16 @@ jobs:
             echo "path=" >> "$GITHUB_OUTPUT"
             echo "mode=debug-fallback" >> "$GITHUB_OUTPUT"
             echo "::warning::LOKARA_KEYSTORE_BASE64 secret not set; APK signed with ephemeral debug key (see docs/ANDROID_RELEASE_SIGNING.md)."
+            {
+              echo "### ⚠️ Ephemeral Debug Signing Active"
+              echo "In-place APK updates will fail with \`INSTALL_FAILED_UPDATE_INCOMPATIBLE\` until you configure the 4 permanent signing secrets in **Settings → Secrets and variables → Actions**:"
+              echo "- \`LOKARA_KEYSTORE_BASE64\`"
+              echo "- \`LOKARA_KEYSTORE_PASSWORD\`"
+              echo "- \`LOKARA_KEY_ALIAS\`"
+              echo "- \`LOKARA_KEY_PASSWORD\`"
+              echo ""
+              echo "See \`docs/ANDROID_RELEASE_SIGNING.md\` for the 5-minute one-time setup."
+            } >> "$GITHUB_STEP_SUMMARY"
           fi
 
       - name: Bootstrap Gradle Wrapper & Build Android Release APKs

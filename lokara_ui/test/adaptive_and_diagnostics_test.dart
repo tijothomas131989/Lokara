@@ -6,6 +6,7 @@ import 'package:lokara_ui/core/bridge/lokara_app_settings.dart';
 import 'package:lokara_ui/core/bridge/lokara_language_catalog.dart';
 import 'package:lokara_ui/core/bridge/lokara_model_hub.dart';
 import 'package:lokara_ui/core/bridge/lokara_models.dart';
+import 'package:lokara_ui/core/bridge/lokara_platform_channels.dart';
 import 'package:lokara_ui/core/bridge/lokara_studio_controller.dart';
 import 'package:lokara_ui/core/design_system/theme/lokara_theme_engine.dart';
 import 'package:lokara_ui/core/design_system/theme/lokara_theme_family.dart';
@@ -5275,4 +5276,19 @@ void main() {
       expect(find.text('Z-Image-Turbo'), findsWidgets);
     },
   );
+
+  test('Fresh ModelManager has zero dummy installed models and backgroundJobEvents shares one broadcast stream', () {
+    final mgr = LokaraModelManager();
+    expect(mgr.installedIds, isEmpty);
+    expect(mgr.loadedIds, isEmpty);
+    expect(mgr.isInstalled('qwen3_5_2b'), isFalse);
+    expect(mgr.isInstalled('depth_anything_v2_small'), isFalse);
+    expect(mgr.isInstalled('kokoro_82m'), isFalse);
+
+    // Multiple listeners (modelManager + languageManager) must share one broadcast stream
+    final s1 = LokaraPlatformChannels.backgroundJobEvents();
+    final s2 = LokaraPlatformChannels.backgroundJobEvents();
+    expect(identical(s1, s2), isTrue);
+    expect(s1.isBroadcast, isTrue);
+  });
 }

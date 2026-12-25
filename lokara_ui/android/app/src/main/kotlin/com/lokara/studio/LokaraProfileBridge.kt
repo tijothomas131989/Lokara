@@ -4,19 +4,25 @@ import android.app.Activity
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.util.concurrent.Executors
 import kotlin.math.min
 
 /**
  * Native zero-permission profile avatar picker using ACTION_OPEN_DOCUMENT.
- * Decodes, center-crops square, resizes to max 512x512 JPEG off the UI thread,
- * and saves atomically to `filesDir/lokara_data/profile/avatar.jpg`.
+ * Copies the picked stream once into cache while the grant is fresh, applies
+ * EXIF orientation, center-crops square, resizes to max 512x512 JPEG off the
+ * UI thread, and saves atomically to `filesDir/lokara_data/profile/avatar.jpg`.
  */
 class LokaraProfileBridge(private val activity: Activity) {
     companion object {
@@ -42,6 +48,7 @@ class LokaraProfileBridge(private val activity: Activity) {
         try {
             val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                 addCategory(Intent.CATEGORY_OPENABLE)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 type = "image/*"
                 putExtra(Intent.EXTRA_LOCAL_ONLY, false)
             }
@@ -73,46 +80,110 @@ class LokaraProfileBridge(private val activity: Activity) {
             return true
         }
 
+        // Copy picked image bytes into local cache BEFORE async decode so temporary
+        // provider URI grants (Samsung Gallery, Google Photos, cloud docs) never expire mid-read.
+        val pickedTmp = File(activity.cacheDir, "avatar_pick_${System.currentTimeMillis()}.tmp")
+        val copied = try {
+            copyUriToTempFile(uri, pickedTmp)
+        } catch (t: Throwable) {
+            pickedTmp.delete()
+            res.error("AVATAR_SAVE_FAILED", t.message ?: "Cannot read selected image.", null)
+            return true
+        }
+        if (!copied || !pickedTmp.exists() || pickedTmp.length() == 0L) {
+            pickedTmp.delete()
+            res.error("AVATAR_SAVE_FAILED", "Cannot read selected image from this gallery provider.", null)
+            return true
+        }
+
         executor.execute {
             try {
-                val savedPath = decodeCropAndSave(uri)
+                val savedPath = decodeCropAndSave(pickedTmp)
                 mainHandler.post { res.success(savedPath) }
             } catch (t: Throwable) {
                 mainHandler.post {
                     res.error("AVATAR_SAVE_FAILED", t.message ?: "Failed to save profile photo.", null)
+                }
+            } finally {
+                try {
+                    pickedTmp.delete()
+                } catch (_: Throwable) {
                 }
             }
         }
         return true
     }
 
-    private fun decodeCropAndSave(uri: Uri): String {
-        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        activity.contentResolver.openInputStream(uri)?.use { input ->
-            BitmapFactory.decodeStream(input, null, boundsOpts)
-        } ?: throw IllegalStateException("Cannot read selected image.")
+    private fun copyUriToTempFile(uri: Uri, dest: File): Boolean {
+        val streamCopied = try {
+            activity.contentResolver.openInputStream(uri)?.use { input ->
+                FileOutputStream(dest).use { out ->
+                    input.copyTo(out, bufferSize = 64 * 1024)
+                    out.flush()
+                }
+                true
+            } ?: false
+        } catch (_: Throwable) {
+            false
+        }
+        if (streamCopied && dest.length() > 0L) return true
 
+        // Fallback via FileDescriptor for providers that disallow openInputStream directly
+        return try {
+            activity.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+                FileInputStream(pfd.fileDescriptor).use { input ->
+                    FileOutputStream(dest).use { out ->
+                        input.copyTo(out, bufferSize = 64 * 1024)
+                        out.flush()
+                    }
+                }
+                dest.length() > 0L
+            } ?: false
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun decodeCropAndSave(srcFile: File): String {
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(srcFile.absolutePath, boundsOpts)
+
+        var raw: Bitmap? = null
         val srcW = boundsOpts.outWidth
         val srcH = boundsOpts.outHeight
-        if (srcW <= 0 || srcH <= 0) {
-            throw IllegalStateException("Selected file is not a valid image.")
+        if (srcW > 0 && srcH > 0) {
+            var sample = 1
+            while ((srcW / sample) > TARGET_SIZE * 2 && (srcH / sample) > TARGET_SIZE * 2) {
+                sample *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
+            raw = BitmapFactory.decodeFile(srcFile.absolutePath, decodeOpts)
         }
 
-        var sample = 1
-        while ((srcW / sample) > TARGET_SIZE * 2 && (srcH / sample) > TARGET_SIZE * 2) {
-            sample *= 2
+        // Fallback to ImageDecoder on API 28+ (handles HEIC/AVIF/WebP camera photos cleanly)
+        if (raw == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val source = ImageDecoder.createSource(srcFile)
+            raw = ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                val maxDim = info.size.width.coerceAtLeast(info.size.height)
+                if (maxDim > TARGET_SIZE * 2) {
+                    val scale = (TARGET_SIZE * 2).toFloat() / maxDim.toFloat()
+                    decoder.setTargetSize(
+                        (info.size.width * scale).toInt().coerceAtLeast(1),
+                        (info.size.height * scale).toInt().coerceAtLeast(1)
+                    )
+                }
+            }
         }
 
-        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sample }
-        val raw = activity.contentResolver.openInputStream(uri)?.use { input ->
-            BitmapFactory.decodeStream(input, null, decodeOpts)
-        } ?: throw IllegalStateException("Cannot decode selected image.")
+        val decoded = raw ?: throw IllegalStateException("Selected file could not be decoded as an image.")
+        val rotated = applyExifOrientation(srcFile, decoded)
 
-        val side = min(raw.width, raw.height)
-        val x = (raw.width - side) / 2
-        val y = (raw.height - side) / 2
-        val square = Bitmap.createBitmap(raw, x, y, side, side)
-        if (square != raw) raw.recycle()
+        val side = min(rotated.width, rotated.height)
+        val x = (rotated.width - side) / 2
+        val y = (rotated.height - side) / 2
+        val square = Bitmap.createBitmap(rotated, x, y, side, side)
+        if (square != rotated) rotated.recycle()
 
         val scaled = if (side != TARGET_SIZE) {
             val s = Bitmap.createScaledBitmap(square, TARGET_SIZE, TARGET_SIZE, true)
@@ -140,6 +211,30 @@ class LokaraProfileBridge(private val activity: Activity) {
             scaled.recycle()
         }
         return outFile.absolutePath
+    }
+
+    private fun applyExifOrientation(srcFile: File, bmp: Bitmap): Bitmap {
+        return try {
+            val exif = ExifInterface(srcFile.absolutePath)
+            val orientation = exif.getAttributeInt(
+                ExifInterface.TAG_ORIENTATION,
+                ExifInterface.ORIENTATION_NORMAL
+            )
+            val matrix = Matrix()
+            when (orientation) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+                ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+                ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.preScale(-1f, 1f)
+                ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.preScale(1f, -1f)
+                else -> return bmp
+            }
+            val out = Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, matrix, true)
+            if (out != bmp) bmp.recycle()
+            out
+        } catch (_: Throwable) {
+            bmp
+        }
     }
 
     fun shutdown() {

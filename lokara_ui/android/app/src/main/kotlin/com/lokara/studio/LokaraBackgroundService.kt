@@ -24,6 +24,7 @@ import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.UnknownHostException
 import java.security.MessageDigest
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -104,11 +105,11 @@ class LokaraBackgroundService : Service() {
                 val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
                 val network = cm.activeNetwork ?: return Pair(false, false)
                 val caps = cm.getNetworkCapabilities(network) ?: return Pair(false, false)
-                val hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
-                    caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
                 val isWifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
                     caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
-                Pair(hasInternet || isWifi, isWifi)
+                // Require NET_CAPABILITY_INTERNET (avoid false offline blocks when VALIDATED lags on cellular/VPN)
+                val hasInternet = caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) || isWifi
+                Pair(hasInternet, isWifi)
             } catch (_: Throwable) {
                 // Fail open only if platform cannot inspect network
                 Pair(true, true)
@@ -188,17 +189,21 @@ class LokaraBackgroundService : Service() {
             cancelIntent = cancelPi
         )
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val fgsType = if (modelId != null) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val fgsType = if (modelId != null) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
+                } else {
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                }
+                startForeground(FG_NOTIFICATION_ID, notif, fgsType)
             } else {
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
+                startForeground(FG_NOTIFICATION_ID, notif)
             }
-            startForeground(FG_NOTIFICATION_ID, notif, fgsType)
-        } else {
-            startForeground(FG_NOTIFICATION_ID, notif)
+        } catch (_: Throwable) {
+            // Keep service alive for in-app transfers if OEM/Android 14+ restricts FGS start momentarily
         }
     }
 
@@ -257,19 +262,33 @@ class LokaraBackgroundService : Service() {
                 emitEvent(activeJobs[modelId]!!)
 
                 downloadExecutor.execute {
-                    runStreamingDownloadWithRetry(
-                        modelId = modelId,
-                        displayName = displayName,
-                        fileFormat = fileFormat,
-                        category = category,
-                        urlStr = url,
-                        expectedSha256 = sha256,
-                        estimatedTotalBytes = estTotal,
-                        destSubdir = destSubdir,
-                        customFileName = customFileName,
-                        jobKind = jobKind,
-                        wifiOnly = wifiOnlyForCall
-                    )
+                    try {
+                        runStreamingDownloadWithRetry(
+                            modelId = modelId,
+                            displayName = displayName,
+                            fileFormat = fileFormat,
+                            category = category,
+                            urlStr = url,
+                            expectedSha256 = sha256,
+                            estimatedTotalBytes = estTotal,
+                            destSubdir = destSubdir,
+                            customFileName = customFileName,
+                            jobKind = jobKind,
+                            wifiOnly = wifiOnlyForCall
+                        )
+                    } catch (t: Throwable) {
+                        val msg = t.message ?: t.javaClass.simpleName
+                        emitInterrupted(
+                            modelId = modelId,
+                            displayName = displayName,
+                            jobKind = jobKind,
+                            errMsg = msg,
+                            recordIncident = true,
+                            errorClass = t.javaClass.simpleName
+                        )
+                    } finally {
+                        cleanupFlags(modelId)
+                    }
                 }
             }
             ACTION_PAUSE_MODEL_DOWNLOAD -> {
@@ -404,7 +423,7 @@ class LokaraBackgroundService : Service() {
             cleanupFlags(modelId)
             return
         }
-        if ((wifiOnly || wifiOnlyEnabled) && !isWifi) {
+        if (wifiOnly && !isWifi) {
             emitPaused(modelId, displayName, jobKind, partFile.length(), estimatedTotalBytes, "Paused — waiting for Wi-Fi")
             LokaraNotificationManager.postAlert(
                 this,
@@ -442,6 +461,19 @@ class LokaraBackgroundService : Service() {
             }
 
             try {
+                val connectEvent = mapOf(
+                    "jobId" to modelId,
+                    "kind" to jobKind,
+                    "title" to displayName,
+                    "state" to "downloading",
+                    "bytesDownloaded" to partFile.length(),
+                    "totalBytes" to estimatedTotalBytes,
+                    "message" to if (attempt == 0) "Connecting to server..." else "Reconnecting (attempt ${attempt + 1}/$maxAttempts)..."
+                )
+                activeJobs[modelId] = connectEvent
+                enterForeground("Connecting $displayName", connectEvent["message"] as String, -1, modelId)
+                emitEvent(connectEvent)
+
                 val outcome = runSingleStreamingAttempt(
                     modelId = modelId,
                     displayName = displayName,
@@ -500,7 +532,7 @@ class LokaraBackgroundService : Service() {
                     cleanupFlags(modelId)
                     return
                 }
-                if ((wifiOnly || wifiOnlyEnabled) && !wifiOk) {
+                if (wifiOnly && !wifiOk) {
                     emitPaused(modelId, displayName, jobKind, partFile.length(), estimatedTotalBytes, "Paused — waiting for Wi-Fi")
                     cleanupFlags(modelId)
                     return
@@ -541,19 +573,23 @@ class LokaraBackgroundService : Service() {
                     throw SecurityException("Redirected to non-HTTPS URL; aborted for security.")
                 }
                 conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
-                    instanceFollowRedirects = true
+                    // Follow redirects manually so cross-host/relative HF LFS redirects keep headers & HTTPS check
+                    instanceFollowRedirects = false
                     connectTimeout = 20_000
                     readTimeout = 30_000
                     setRequestProperty("User-Agent", "Lokara-Android/0.1")
+                    setRequestProperty("Accept-Encoding", "identity")
                     if (existingBytes > 0L) {
                         setRequestProperty("Range", "bytes=$existingBytes-")
                     }
                 }
                 val code = conn.responseCode
-                if (code in listOf(301, 302, 303, 307, 308) && redirects < 8) {
+                if (code in listOf(301, 302, 303, 307, 308) && redirects < 10) {
                     val nextLoc = conn.getHeaderField("Location") ?: break
+                    val resolvedUrl = URL(URL(currentUrl), nextLoc).toString()
                     conn.disconnect()
-                    currentUrl = nextLoc
+                    conn = null
+                    currentUrl = resolvedUrl
                     redirects++
                     continue
                 }
@@ -606,7 +642,7 @@ class LokaraBackgroundService : Service() {
 
                             val now = System.currentTimeMillis()
                             // Mid-stream Wi-Fi-only guard: pauses cleanly if phone leaves Wi-Fi
-                            if ((wifiOnly || wifiOnlyEnabled) && now - lastNetCheck >= 1_500L) {
+                            if (wifiOnly && now - lastNetCheck >= 1_500L) {
                                 lastNetCheck = now
                                 val (_, isWifiNow) = queryNetworkState(this)
                                 if (!isWifiNow) {
@@ -640,12 +676,13 @@ class LokaraBackgroundService : Service() {
                                 } else -1
                                 val msg = if (totalBytes > 0L) {
                                     String.format(
+                                        Locale.US,
                                         "%.1f / %.1f MB",
                                         downloaded / (1024.0 * 1024.0),
                                         totalBytes / (1024.0 * 1024.0)
                                     )
                                 } else {
-                                    String.format("%.1f MB", downloaded / (1024.0 * 1024.0))
+                                    String.format(Locale.US, "%.1f MB", downloaded / (1024.0 * 1024.0))
                                 }
                                 activeJobs[modelId] = mapOf(
                                     "jobId" to modelId,

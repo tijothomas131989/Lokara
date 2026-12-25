@@ -4026,7 +4026,7 @@ explanation: "$safeExpl"
         name: 'Model Hub & Local Model Storage',
         status: LokaraSubsystemStatus.healthy,
         severity: LokaraSeverity.low,
-        summary: 'Phase 9 exact 21-model catalog, RAM-tier agent auto-plan, resumable HTTPS/SHA-256 downloader & atomic library store wired.',
+        summary: '13 categories · 29 unique models, zero-copy phone-memory storage, shared download event bus & SHA-256 verification wired.',
         latencyMs: 1,
       ),
       const LokaraSubsystemHealth(
@@ -5121,11 +5121,19 @@ explanation: "$safeExpl"
   }
 
   Future<String?> pickAndSaveProfileAvatar() async {
-    final savedPath = await LokaraPlatformChannels.pickAndSaveAvatar();
-    if (savedPath != null && savedPath.isNotEmpty) {
-      await updateUserProfile(avatarPath: savedPath);
+    try {
+      final savedPath = await LokaraPlatformChannels.pickAndSaveAvatar();
+      if (savedPath != null && savedPath.isNotEmpty) {
+        _lastBridgeError = null;
+        await updateUserProfile(avatarPath: savedPath);
+      }
+      return savedPath;
+    } on PlatformException catch (e) {
+      _lastBridgeError =
+          e.message ?? 'Could not read the selected image. Try another photo.';
+      notifyListeners();
+      rethrow;
     }
-    return savedPath;
   }
 
   Future<void> removeProfileAvatar() async {

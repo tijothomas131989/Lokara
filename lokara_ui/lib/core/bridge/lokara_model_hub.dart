@@ -274,12 +274,10 @@ class LokaraModelManager extends ChangeNotifier {
   final Map<String, LokaraModelDownloadTask> _tasks = {};
   final Map<String, LokaraModelLocation> _modelLocations = {};
   String _modelsFolderLabel = 'Download/LOKARA/Models';
-  final Set<String> _installedIds = {
-    'qwen3_5_2b',
-    'depth_anything_v2_small',
-    'kokoro_82m',
-  };
-  final Set<String> _loadedIds = {'qwen3_5_2b'};
+  // Honest state: NEVER seed dummy installed/loaded models. Only real verified
+  // files on phone memory (or disk on desktop) appear as installed.
+  final Set<String> _installedIds = {};
+  final Set<String> _loadedIds = {};
   final Map<String, String> _lastUsedUtc = {};
   final Map<String, HttpClientRequest> _activeRequests = {};
   final Set<String> _pausedOrCancelled = {};
@@ -305,21 +303,40 @@ class LokaraModelManager extends ChangeNotifier {
     final label = (snap['defaultFolderLabel'] as String?)?.trim() ?? '';
     if (label.isNotEmpty) _modelsFolderLabel = label;
     final models = snap['models'];
+    final verifiedLocations = <String, LokaraModelLocation>{};
     if (models is Map) {
-      _modelLocations.clear();
-      models.forEach((k, v) {
+      for (final entry in models.entries) {
+        final v = entry.value;
         if (v is Map) {
           final loc = LokaraModelLocation.fromMap(
             v.map((rk, rv) => MapEntry(rk.toString(), rv)),
           );
-          if (loc.modelId.isNotEmpty) {
-            _modelLocations[loc.modelId] = loc;
-            _installedIds.add(loc.modelId);
+          if (loc.modelId.isEmpty) continue;
+          final check = await LokaraPlatformChannels.resolveModelLocation(
+            loc.modelId,
+          );
+          if (check?['exists'] == true) {
+            verifiedLocations[loc.modelId] = loc;
           }
         }
-      });
+      }
     }
+    _modelLocations
+      ..clear()
+      ..addAll(verifiedLocations);
+    _installedIds
+      ..clear()
+      ..addAll(verifiedLocations.keys);
+    _loadedIds.removeWhere((id) => !_installedIds.contains(id));
     notifyListeners();
+  }
+
+  Future<void> syncActiveBackgroundJobs() async {
+    if (!Platform.isAndroid) return;
+    final jobs = await LokaraPlatformChannels.listActiveBackgroundJobs();
+    for (final job in jobs) {
+      _onBackgroundEvent(job);
+    }
   }
 
   Future<({String uri, String label})?> chooseModelsFolder() async {
@@ -479,35 +496,37 @@ class LokaraModelManager extends ChangeNotifier {
     return totalMb / 1024.0;
   }
 
-  /// Syncs exact catalog and durable installed manifest from Rust FFI if live.
+  /// Syncs durable installed state strictly from real files verified on phone memory or disk.
   void syncFromRustBridge() {
     // Keep the new 13-category, zero-duplicate catalogue authoritative while
-    // syncing installed state and remembered phone-memory locations.
+    // verifying real phone-memory locations and active background jobs.
     unawaited(syncModelLocationsFromAndroid());
+    unawaited(syncActiveBackgroundJobs());
     final instRaw = LokaraNativeBridge.instance.tryListInstalledModels();
-    if (instRaw != null) {
+    if (instRaw != null && !Platform.isAndroid) {
       try {
         final decoded = jsonDecode(instRaw) as Map<String, dynamic>;
         final data = decoded['data'] as Map<String, dynamic>?;
         final list = data?['installed'] as List<dynamic>?;
-        if (decoded['ok'] == true && list != null && list.isNotEmpty) {
-          _installedIds
-            ..clear()
-            ..addAll(
-              list
-                  .map(
-                    (e) =>
-                        ((e as Map<String, dynamic>)['model_id'] as String?) ??
-                        '',
-                  )
-                  .where((id) => id.isNotEmpty),
-            );
+        if (decoded['ok'] == true && list != null) {
+          final verifiedIds = <String>{};
           for (final item in list) {
             final map = item as Map<String, dynamic>;
-            final id = map['model_id'] as String?;
+            final id = (map['model_id'] as String?) ?? '';
+            final rel = (map['local_relative_path'] as String?) ?? '';
             final lu = map['last_used_utc'] as String?;
-            if (id != null && lu != null) _lastUsedUtc[id] = lu;
+            if (id.isNotEmpty && rel.isNotEmpty) {
+              final f = File('${_resolvedModelsDir().path}/$rel');
+              if (f.existsSync() && f.lengthSync() > 0) {
+                verifiedIds.add(id);
+              }
+            }
+            if (id.isNotEmpty && lu != null) _lastUsedUtc[id] = lu;
           }
+          _installedIds
+            ..clear()
+            ..addAll(verifiedIds);
+          _loadedIds.removeWhere((id) => !_installedIds.contains(id));
         }
       } catch (_) {}
     }
@@ -793,8 +812,20 @@ class LokaraModelManager extends ChangeNotifier {
         url: url,
         sha256: sha256,
         sizeBytes: meta.downloadSizeMb * 1024 * 1024,
+        wifiOnly: wifiOnlyDownloads,
       );
-      if (started) return null;
+      if (started.ok) return null;
+      if (started.error != null) {
+        _tasks[modelId] = LokaraModelDownloadTask(
+          modelId: modelId,
+          state: LokaraDownloadState.interrupted,
+          totalBytes: meta.downloadSizeMb * 1024 * 1024,
+          message: 'Download service error: ${started.error}',
+        );
+        _statusMessage = 'Could not start download: ${started.error}';
+        notifyListeners();
+        return started.error;
+      }
     }
 
     unawaited(_executeStreamingDownload(meta, url, sha256));
@@ -1254,7 +1285,7 @@ class LokaraModelManager extends ChangeNotifier {
       compatibilityUncertainty:
           'Malayalam quality is untested for every language model here.',
       limitations: ['Best for concise prompts & fast mobile turnaround.'],
-      defaultInstalledHint: true,
+      defaultInstalledHint: false,
       downloadUrl: 'https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf',
       expectedSha256:
           'aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223',
@@ -1433,7 +1464,7 @@ class LokaraModelManager extends ChangeNotifier {
       taskCategory: 'Depth',
       categories: ['Depth', '3D'],
       agentRole: 'depth_estimator',
-      badge: 'Installed · Top',
+      badge: 'Top Pick',
       publisher: 'Depth Anything',
       version: 'v2-small',
       fileFormat: 'onnx',
@@ -1450,7 +1481,7 @@ class LokaraModelManager extends ChangeNotifier {
       compatibilityUncertainty:
           'Produces 2.5D parallax only — does not generate true 3D meshes.',
       limitations: ['Monocular relative depth.'],
-      defaultInstalledHint: true,
+      defaultInstalledHint: false,
       downloadUrl: 'https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model_q4.onnx',
       expectedSha256:
           '5d55b02762e1907589158af3e366bd61ddf648155852a07bbf5e3a074639fcf8',
@@ -1522,7 +1553,7 @@ class LokaraModelManager extends ChangeNotifier {
       taskCategory: 'Voice',
       categories: ['Voice'],
       agentRole: 'voice_tts',
-      badge: 'Installed · TTS',
+      badge: 'Narration · TTS',
       publisher: 'Hexgrad',
       version: '1.0',
       fileFormat: 'onnx',
@@ -1540,7 +1571,7 @@ class LokaraModelManager extends ChangeNotifier {
           'Version 1.0 does NOT include Malayalam; use IndicF5 or Android TTS.',
       limitations: ['Optional voice pack; not required for world creation.'],
       optionalAddon: true,
-      defaultInstalledHint: true,
+      defaultInstalledHint: false,
       downloadUrl: 'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/onnx/model_q4.onnx',
       expectedSha256:
           '04cf570cf9c4153694f76347ed4b9a48c1b59ff1de0999e6605d123966b197c7',

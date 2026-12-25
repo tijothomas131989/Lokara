@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 
 class LokaraAndroidRuntimeEnv {
@@ -664,7 +666,9 @@ class LokaraPlatformChannels {
     }
   }
 
-  static Future<bool> startBackgroundModelDownload({
+  static StreamController<Map<String, dynamic>>? _sharedBgController;
+
+  static Future<({bool ok, String? error})> startBackgroundModelDownload({
     required String modelId,
     required String displayName,
     required String fileFormat,
@@ -672,9 +676,11 @@ class LokaraPlatformChannels {
     required String sha256,
     required int sizeBytes,
     String category = 'shared',
+    bool wifiOnly = true,
   }) async {
     try {
-      return await _backgroundJobsChannel.invokeMethod<bool>(
+      final ok =
+          await _backgroundJobsChannel.invokeMethod<bool>(
             'startModelDownload',
             {
               'modelId': modelId,
@@ -684,11 +690,15 @@ class LokaraPlatformChannels {
               'url': url,
               'sha256': sha256,
               'sizeBytes': sizeBytes,
+              'wifiOnly': wifiOnly,
             },
           ) ??
           false;
+      return (ok: ok, error: ok ? null : 'Background service did not start.');
     } on MissingPluginException {
-      return false;
+      return (ok: false, error: null);
+    } on PlatformException catch (e) {
+      return (ok: false, error: e.message ?? e.code);
     }
   }
 
@@ -713,6 +723,23 @@ class LokaraPlatformChannels {
           false;
     } on MissingPluginException {
       return false;
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> listActiveBackgroundJobs() async {
+    try {
+      final raw = await _backgroundJobsChannel.invokeListMethod<dynamic>(
+        'listActiveJobs',
+      );
+      if (raw == null) return const [];
+      return raw
+          .whereType<Map<dynamic, dynamic>>()
+          .map((m) => m.map((k, v) => MapEntry(k.toString(), v)))
+          .toList();
+    } on MissingPluginException {
+      return const [];
+    } on PlatformException {
+      return const [];
     }
   }
 
@@ -752,15 +779,38 @@ class LokaraPlatformChannels {
     }
   }
 
+  /// Single shared broadcast stream over the native EventChannel.
+  /// CRITICAL: Calling `receiveBroadcastStream()` more than once in Flutter
+  /// replaces the native `EventSink` and silently disconnects earlier listeners
+  /// (which previously starved `modelManager` after `languageManager` subscribed).
+  static Stream<Map<String, dynamic>>? _sharedBgStream;
+
   static Stream<Map<String, dynamic>> backgroundJobEvents() {
-    try {
-      return _backgroundJobEvents
-          .receiveBroadcastStream()
-          .where((e) => e is Map)
-          .map((e) => (e as Map).map((k, v) => MapEntry(k.toString(), v)));
-    } on MissingPluginException {
-      return const Stream.empty();
+    final existing = _sharedBgStream;
+    if (existing != null &&
+        _sharedBgController != null &&
+        !_sharedBgController!.isClosed) {
+      return existing;
     }
+    final ctrl = StreamController<Map<String, dynamic>>.broadcast();
+    final stream = ctrl.stream;
+    _sharedBgController = ctrl;
+    _sharedBgStream = stream;
+    try {
+      _backgroundJobEvents.receiveBroadcastStream().listen(
+        (e) {
+          if (e is Map && !ctrl.isClosed) {
+            ctrl.add(e.map((k, v) => MapEntry(k.toString(), v)));
+          }
+        },
+        onError: (Object err, StackTrace st) {
+          if (!ctrl.isClosed) ctrl.addError(err, st);
+        },
+      );
+    } on MissingPluginException {
+      // Desktop/test host: leave shared stream empty.
+    }
+    return stream;
   }
 
   static Future<({bool ok, String path, int sizeBytes})?>

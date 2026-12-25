@@ -294,6 +294,8 @@ class MainActivity : FlutterActivity() {
         bgCh.setMethodCallHandler { call, result ->
             when (call.method) {
                 "startModelDownload" -> {
+                    val wifiOnlyArg = call.argument<Boolean>("wifiOnly") ?: LokaraBackgroundService.wifiOnlyEnabled
+                    LokaraBackgroundService.wifiOnlyEnabled = wifiOnlyArg
                     val intent = Intent(this, LokaraBackgroundService::class.java).apply {
                         action = LokaraBackgroundService.ACTION_START_MODEL_DOWNLOAD
                         putExtra(LokaraBackgroundService.EXTRA_MODEL_ID, call.argument<String>("modelId") ?: "")
@@ -305,11 +307,17 @@ class MainActivity : FlutterActivity() {
                         putExtra(LokaraBackgroundService.EXTRA_SIZE_BYTES, (call.argument<Number>("sizeBytes")?.toLong()) ?: 0L)
                         putExtra(LokaraBackgroundService.EXTRA_DEST_SUBDIR, "models")
                         putExtra(LokaraBackgroundService.EXTRA_JOB_KIND, "model_download")
+                        putExtra(LokaraBackgroundService.EXTRA_WIFI_ONLY, wifiOnlyArg)
                     }
-                    LokaraBackgroundService.startForegroundSafe(this, intent)
-                    result.success(true)
+                    try {
+                        LokaraBackgroundService.startForegroundSafe(this, intent)
+                        result.success(true)
+                    } catch (t: Throwable) {
+                        result.error("BG_START_FAILED", t.message ?: "Unable to start download service.", null)
+                    }
                 }
                 "startFileDownload" -> {
+                    val wifiOnlyArg = call.argument<Boolean>("wifiOnly") ?: LokaraBackgroundService.wifiOnlyEnabled
                     val intent = Intent(this, LokaraBackgroundService::class.java).apply {
                         action = LokaraBackgroundService.ACTION_START_MODEL_DOWNLOAD
                         putExtra(LokaraBackgroundService.EXTRA_MODEL_ID, call.argument<String>("jobId") ?: "")
@@ -320,10 +328,14 @@ class MainActivity : FlutterActivity() {
                         putExtra(LokaraBackgroundService.EXTRA_DEST_SUBDIR, call.argument<String>("destSubdir") ?: "languages")
                         putExtra(LokaraBackgroundService.EXTRA_FILE_NAME, call.argument<String>("fileName") ?: "")
                         putExtra(LokaraBackgroundService.EXTRA_JOB_KIND, call.argument<String>("jobKind") ?: "language_asset")
-                        putExtra(LokaraBackgroundService.EXTRA_WIFI_ONLY, call.argument<Boolean>("wifiOnly") ?: LokaraBackgroundService.wifiOnlyEnabled)
+                        putExtra(LokaraBackgroundService.EXTRA_WIFI_ONLY, wifiOnlyArg)
                     }
-                    LokaraBackgroundService.startForegroundSafe(this, intent)
-                    result.success(true)
+                    try {
+                        LokaraBackgroundService.startForegroundSafe(this, intent)
+                        result.success(true)
+                    } catch (t: Throwable) {
+                        result.error("BG_START_FAILED", t.message ?: "Unable to start file download service.", null)
+                    }
                 }
                 "setDownloadPolicy" -> {
                     val wifiOnly = call.argument<Boolean>("wifiOnly") ?: true
@@ -378,6 +390,11 @@ class MainActivity : FlutterActivity() {
             object : EventChannel.StreamHandler {
                 override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
                     LokaraBackgroundService.eventSink = events
+                    if (events != null) {
+                        for (snapshot in LokaraBackgroundService.snapshotActiveJobs()) {
+                            events.success(snapshot)
+                        }
+                    }
                 }
 
                 override fun onCancel(arguments: Any?) {

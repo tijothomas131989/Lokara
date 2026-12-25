@@ -130,10 +130,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             children: [
                               OutlinedButton.icon(
                                 onPressed: () async {
-                                  final saved = await studioController
-                                      .pickAndSaveProfileAvatar();
-                                  if (saved != null) {
-                                    _msg('Profile photo updated.');
+                                  try {
+                                    final saved = await studioController
+                                        .pickAndSaveProfileAvatar();
+                                    if (saved != null) {
+                                      _msg('Profile photo updated.');
+                                    }
+                                  } catch (_) {
+                                    _msg(
+                                      studioController.lastBridgeError ?? 'Could not read that photo. Please try a local JPG or PNG image.',
+                                    );
                                   }
                                 },
                                 icon: Icon(
