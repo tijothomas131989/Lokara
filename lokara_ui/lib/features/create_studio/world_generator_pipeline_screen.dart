@@ -13,6 +13,7 @@ import '../../core/design_system/theme/lokara_color_tokens.dart';
 import '../../core/design_system/widgets/lokara_concept_primitives.dart';
 import '../../core/pipelines/lokara_ai_runtime_client.dart';
 import '../../core/pipelines/lokara_pipeline_models.dart';
+import '../../core/pipelines/lokara_project_progress_report.dart';
 import '../../core/pipelines/lokara_world_bundle_store.dart';
 import '../../core/pipelines/lokara_world_gen_models.dart';
 import '../../core/pipelines/lokara_work_session_manager.dart';
@@ -1499,18 +1500,25 @@ class _WorldGeneratorPipelineScreenState
               padding: EdgeInsets.fromLTRB(0, 0, 0, isCompact ? 132 : 28),
               children: [
                 LokaraConceptSubpageHeader(
-                  title: 'Generate World',
+                  title:
+                      (_stage != _WorldGenStage.concept &&
+                          ((_plan?.worldName.trim().isNotEmpty ?? false) ||
+                              _nameCtrl.text.trim().isNotEmpty))
+                      ? ((_plan?.worldName.trim().isNotEmpty ?? false)
+                            ? _plan!.worldName.trim()
+                            : _nameCtrl.text.trim())
+                      : 'Generate World',
                   subtitle: switch (_stage) {
                     _WorldGenStage.concept =>
                       'Describe your world & pick a visual style',
                     _WorldGenStage.generatingStory =>
-                      'Real llama.cpp story & element schema',
+                      'Generate World · llama.cpp story & schema',
                     _WorldGenStage.reviewPlan =>
-                      'Read & approve story and model plan',
+                      'Generate World · read & approve plan',
                     _WorldGenStage.building =>
-                      'Building world layer by layer (1 model at a time)',
+                      'Generate World · building layer by layer',
                     _WorldGenStage.finalReview =>
-                      'Final review & PBR world handoff',
+                      'Generate World · final review & PBR handoff',
                   },
                   icon: Icons.public_rounded,
                   onBack: (_stage == _WorldGenStage.concept || _runningTask)
@@ -2187,6 +2195,34 @@ class _WorldGeneratorPipelineScreenState
                   ?.copyWith(color: c.textMuted, fontSize: 10),
             ),
           ],
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              style: TextButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                visualDensity: VisualDensity.compact,
+              ),
+              onPressed: () => unawaited(
+                LokaraProjectProgressReport.copyToClipboard(
+                  context,
+                  controller: widget.controller,
+                  projectId: widget.controller.activeProject.projectId,
+                  activePlan: plan,
+                  activeStageLabel: _stage.name,
+                  activePhaseText: _activePhaseText,
+                  activeElapsedMs: _buildElapsedMs,
+                  activeTokPerSec: _liveTokPerSec,
+                  activeRssMb: _liveRssMb,
+                  activeFreeRamMb: _liveAvailRamMb,
+                  activeGlbPath: _builtGlbPath,
+                  activeError: _runtimeError,
+                ),
+              ),
+              icon: const Icon(Icons.copy_all_rounded, size: 15),
+              label: const Text('Copy Detailed Report'),
+            ),
+          ),
         ],
       ),
     );
@@ -2693,6 +2729,27 @@ class _WorldGeneratorPipelineScreenState
           onPressed: _resetForNewWorld,
           icon: const Icon(Icons.add_rounded, size: 16),
           label: const Text('Generate Another World'),
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: () => unawaited(
+            LokaraProjectProgressReport.copyToClipboard(
+              context,
+              controller: widget.controller,
+              projectId: widget.controller.activeProject.projectId,
+              activePlan: plan,
+              activeStageLabel: _stage.name,
+              activePhaseText: _activePhaseText,
+              activeElapsedMs: _buildElapsedMs,
+              activeTokPerSec: _liveTokPerSec,
+              activeRssMb: _liveRssMb,
+              activeFreeRamMb: _liveAvailRamMb,
+              activeGlbPath: _builtGlbPath,
+              activeError: _runtimeError,
+            ),
+          ),
+          icon: const Icon(Icons.copy_all_rounded, size: 16),
+          label: const Text('Copy Detailed Progress Report'),
         ),
       ],
     );

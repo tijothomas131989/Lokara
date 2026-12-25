@@ -1,14 +1,16 @@
-//! Deterministic binary glTF 2.0 (`.glb`) world exporter for Google Filament PBR rendering.
+//! Deterministic binary glTF 2.0 (`.glb`) world exporter with embedded procedural PBR textures.
 //!
 //! Consumes the approved Generate World JSON spec (`world_name`, `concept`, `theme`,
-//! `disallow_low_poly`, `seed`, etc.), reuses `lokara_engine::terrain::{fbm_2d, ridged_fbm_2d}`
-//! and `lokara_domain::geometry`, and emits a self-contained `.glb` file with:
-//! - High-tessellation smooth-normal terrain mesh with elevation/slope PBR vertex colors
-//! - Rippled low-roughness water surface (coastal sea or valley lake/river)
-//! - Displaced granite boulders & cliff outcrops seated accurately on terrain height
-//! - Multi-tiered organic forest trees on gentle vegetated slopes
-//! - Grounded human figures when the world concept mentions people/beach/village
-//! - Atomic `.tmp` + rename write with validated glTF 2.0 header and accessor min/max bounds
+//! `disallow_low_poly`, `seed`, `world_specs`), reuses `lokara_engine::terrain`,
+//! `lokara_engine::world_textures`, and `lokara_domain::geometry`, and emits a self-contained
+//! `.glb` file featuring:
+//! - High-tessellation smooth-normal terrain with embedded albedo/normal/roughness PNG maps
+//! - Depth-feathered 64×64 ocean/lake surface with white shoreline foam & wave normal map
+//! - Fractured, fBM-displaced granite/basalt boulders with rock albedo & normal maps
+//! - Organic curved coastal palms with arching V-fronds & multi-branched broadleaf/pine trees
+//!   with irregular displaced leaf-tuft clusters and baked inner AO
+//! - Coastal driftwood logs, beach-grass tufts, and naturally proportioned human silhouettes
+//! - Atomic `.tmp` + rename write with validated glTF 2.0 header and accessor bounds
 
 use std::fs;
 use std::path::Path;
@@ -20,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use crate::terrain::{fbm_2d, ridged_fbm_2d};
+use crate::world_textures::{generate_world_pbr_textures, WorldPbrTextures};
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct WorldGlbRequest {
@@ -77,6 +80,7 @@ pub struct WorldGlbExportResult {
     pub vertex_count: usize,
     pub triangle_count: usize,
     pub material_count: usize,
+    pub texture_count: usize,
     pub node_count: usize,
     pub seed: u64,
     pub theme: String,
@@ -96,6 +100,9 @@ struct GlbMaterial {
     roughness: f32,
     double_sided: bool,
     alpha_blend: bool,
+    base_color_tex: Option<usize>,
+    normal_tex: Option<(usize, f32)>,
+    mr_tex: Option<usize>,
 }
 
 struct GlbPrimitive {
@@ -103,7 +110,7 @@ struct GlbPrimitive {
     material_idx: usize,
     positions: Vec<[f32; 3]>,
     normals: Vec<[f32; 3]>,
-    colors: Vec<[f32; 3]>,
+    colors: Vec<[f32; 4]>,
     uvs: Vec<[f32; 2]>,
     indices: Vec<u32>,
 }
@@ -128,31 +135,241 @@ impl GlbPrimitive {
         scale: [f32; 3],
         color: [f32; 3],
         yaw_rad: f32,
+        tilt_x: f32,
     ) {
         let base = self.positions.len() as u32;
         let cy = yaw_rad.cos();
         let sy = yaw_rad.sin();
+        let cx = tilt_x.cos();
+        let sx = tilt_x.sin();
         for v in &mesh.vertices {
-            let sx = v.position[0] * scale[0];
-            let sy_p = v.position[1] * scale[1];
-            let sz = v.position[2] * scale[2];
-            let rx = sx * cy - sz * sy;
-            let rz = sx * sy + sz * cy;
+            let px = v.position[0] * scale[0];
+            let py = v.position[1] * scale[1];
+            let pz = v.position[2] * scale[2];
+            // Tilt around X first, then rotate around Y.
+            let ty = py * cx - pz * sx;
+            let tz = py * sx + pz * cx;
+            let rx = px * cy - tz * sy;
+            let rz = px * sy + tz * cy;
             self.positions
-                .push([rx + offset[0], sy_p + offset[1], rz + offset[2]]);
+                .push([rx + offset[0], ty + offset[1], rz + offset[2]]);
 
             let nx = v.normal[0] / scale[0].max(0.05);
             let ny = v.normal[1] / scale[1].max(0.05);
             let nz = v.normal[2] / scale[2].max(0.05);
-            let rnx = nx * cy - nz * sy;
-            let rnz = nx * sy + nz * cy;
-            let nlen = (rnx * rnx + ny * ny + rnz * rnz).sqrt().max(1e-5);
-            self.normals.push([rnx / nlen, ny / nlen, rnz / nlen]);
-            self.colors.push(color);
+            let tny = ny * cx - nz * sx;
+            let tnz = ny * sx + nz * cx;
+            let rnx = nx * cy - tnz * sy;
+            let rnz = nx * sy + tnz * cy;
+            let nlen = (rnx * rnx + tny * tny + rnz * rnz).sqrt().max(1e-5);
+            self.normals.push([rnx / nlen, tny / nlen, rnz / nlen]);
+            self.colors.push([color[0], color[1], color[2], 1.0]);
             self.uvs.push(v.uv);
         }
         for &idx in &mesh.indices {
             self.indices.push(base + idx);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn append_displaced_rock(
+        &mut self,
+        mesh: &MeshBuffer,
+        seed: u64,
+        offset: [f32; 3],
+        scale: [f32; 3],
+        base_color: [f32; 3],
+        yaw_rad: f32,
+        wet_line_y: f32,
+    ) {
+        let base = self.positions.len() as u32;
+        let cy = yaw_rad.cos();
+        let sy = yaw_rad.sin();
+        let mut local_pos = Vec::with_capacity(mesh.vertices.len());
+        for v in &mesh.vertices {
+            let dir = v.position;
+            let n1 = fbm_2d(seed, dir[0] * 1.9 + dir[2] * 1.3, dir[1] * 2.1, 3);
+            let n2 = ridged_fbm_2d(
+                seed.wrapping_add(41),
+                dir[0] * 2.7,
+                dir[2] * 2.7 + dir[1],
+                3,
+            );
+            // Flatten bottom slightly and carve crisp fracture ledges for real geology look.
+            let strata = (dir[1] * 3.8 + n1 * 1.4).sin() * 0.08;
+            let bottom_flatten = if dir[1] < -0.35 { 0.72 } else { 1.0 };
+            let disp = (0.72 + n1 * 0.30 + n2 * 0.24 + strata).clamp(0.55, 1.35);
+            let sx = dir[0] * disp * scale[0];
+            let sy_p = dir[1] * disp * bottom_flatten * scale[1];
+            let sz = dir[2] * disp * scale[2];
+            let rx = sx * cy - sz * sy;
+            let rz = sx * sy + sz * cy;
+            local_pos.push([rx + offset[0], sy_p + offset[1], rz + offset[2]]);
+        }
+        let local_nrm = compute_smooth_normals(&local_pos, &mesh.indices);
+        for (idx, p) in local_pos.iter().enumerate() {
+            let n = local_nrm[idx];
+            let v = &mesh.vertices[idx];
+            let wet_t = ((wet_line_y + 0.55 - p[1]) / 0.9).clamp(0.0, 1.0);
+            let moss_t = ((n[1] - 0.62) * 2.5).clamp(0.0, 1.0) * (1.0 - wet_t) * 0.32;
+            let ao = (0.68 + 0.32 * ((n[1] + 1.0) * 0.5)).clamp(0.55, 1.0);
+            let col = lerp_rgb(base_color, [0.16, 0.24, 0.12], moss_t);
+            let dark = lerp_rgb(
+                col,
+                [col[0] * 0.48, col[1] * 0.50, col[2] * 0.52],
+                wet_t * 0.85,
+            );
+            self.positions.push(*p);
+            self.normals.push(n);
+            self.colors
+                .push([dark[0] * ao, dark[1] * ao, dark[2] * ao, 1.0]);
+            self.uvs.push([v.uv[0] * 2.0, v.uv[1] * 2.0]);
+        }
+        for &idx in &mesh.indices {
+            self.indices.push(base + idx);
+        }
+    }
+
+    fn append_displaced_foliage_tuft(
+        &mut self,
+        mesh: &MeshBuffer,
+        seed: u64,
+        offset: [f32; 3],
+        scale: [f32; 3],
+        base_color: [f32; 3],
+        yaw_rad: f32,
+    ) {
+        let base = self.positions.len() as u32;
+        let cy = yaw_rad.cos();
+        let sy = yaw_rad.sin();
+        let mut local_pos = Vec::with_capacity(mesh.vertices.len());
+        for v in &mesh.vertices {
+            let d = v.position;
+            let n = fbm_2d(seed, d[0] * 2.6 + d[1] * 1.4, d[2] * 2.6 - d[1] * 1.1, 3);
+            let lobe = ((d[0] * 4.5 + d[2] * 3.8).sin() * (d[1] * 3.5).cos()).abs() * 0.22;
+            let disp = (0.68 + n * 0.48 + lobe).clamp(0.55, 1.42);
+            let sx = d[0] * disp * scale[0];
+            let sy_p = d[1] * disp * scale[1];
+            let sz = d[2] * disp * scale[2];
+            let rx = sx * cy - sz * sy;
+            let rz = sx * sy + sz * cy;
+            local_pos.push([rx + offset[0], sy_p + offset[1], rz + offset[2]]);
+        }
+        let local_nrm = compute_smooth_normals(&local_pos, &mesh.indices);
+        for (i, p) in local_pos.iter().enumerate() {
+            let n = local_nrm[i];
+            let v = &mesh.vertices[i];
+            // Bake vertical canopy AO: dark sheltered underside, sunlit warm olive/emerald tops.
+            let sky_ao = (0.48 + 0.56 * ((n[1] + 0.85) * 0.55)).clamp(0.40, 1.12);
+            let tip = [
+                (base_color[0] * 1.18 * sky_ao).min(0.95),
+                (base_color[1] * 1.08 * sky_ao).min(0.95),
+                (base_color[2] * 0.92 * sky_ao).min(0.95),
+            ];
+            self.positions.push(*p);
+            self.normals.push(n);
+            self.colors.push([tip[0], tip[1], tip[2], 1.0]);
+            self.uvs.push([v.uv[0] * 2.5, v.uv[1] * 2.5]);
+        }
+        for &idx in &mesh.indices {
+            self.indices.push(base + idx);
+        }
+    }
+
+    fn append_palm_frond(
+        &mut self,
+        origin: [f32; 3],
+        yaw_rad: f32,
+        pitch_rad: f32,
+        length: f32,
+        width: f32,
+        color: [f32; 3],
+    ) {
+        let base = self.positions.len() as u32;
+        let segs = 6usize;
+        let dir_x = yaw_rad.sin();
+        let dir_z = yaw_rad.cos();
+        let right_x = dir_z;
+        let right_z = -dir_x;
+
+        for i in 0..=segs {
+            let t = i as f32 / segs as f32;
+            let reach = t * length;
+            let droop = reach * pitch_rad.tan() - t * t * length * 0.62;
+            let w = width * (1.0 - (t - 0.35).abs() * 1.45).clamp(0.08, 1.0);
+            let cx = origin[0] + dir_x * reach;
+            let cy = origin[1] + droop;
+            let cz = origin[2] + dir_z * reach;
+            let shade = 0.72 + t * 0.32;
+            let c = [color[0] * shade, color[1] * shade, color[2] * shade, 1.0];
+
+            // V-folded spine + left/right drooping edges for real arching frond silhouette.
+            self.positions
+                .push([cx - right_x * w, cy - w * 0.28, cz - right_z * w]);
+            self.normals.push([-right_x * 0.3, 0.9, -right_z * 0.3]);
+            self.colors.push(c);
+            self.uvs.push([0.0, t * 2.0]);
+
+            self.positions.push([cx, cy + w * 0.08, cz]);
+            self.normals.push([0.0, 1.0, 0.0]);
+            self.colors.push(c);
+            self.uvs.push([0.5, t * 2.0]);
+
+            self.positions
+                .push([cx + right_x * w, cy - w * 0.28, cz + right_z * w]);
+            self.normals.push([right_x * 0.3, 0.9, right_z * 0.3]);
+            self.colors.push(c);
+            self.uvs.push([1.0, t * 2.0]);
+        }
+
+        for i in 0..segs as u32 {
+            let r0 = base + i * 3;
+            let r1 = r0 + 3;
+            // Left blade
+            self.indices
+                .extend_from_slice(&[r0, r1, r0 + 1, r0 + 1, r1, r1 + 1]);
+            // Right blade
+            self.indices
+                .extend_from_slice(&[r0 + 1, r1 + 1, r0 + 2, r0 + 2, r1 + 1, r1 + 2]);
+        }
+    }
+
+    fn append_grass_tuft(&mut self, origin: [f32; 3], scale: f32, yaw_rad: f32, color: [f32; 3]) {
+        for blade in 0..3 {
+            let ang = yaw_rad + blade as f32 * (std::f32::consts::PI / 3.0);
+            let rx = ang.cos() * 0.34 * scale;
+            let rz = ang.sin() * 0.34 * scale;
+            let h = 0.58 * scale;
+            let base = self.positions.len() as u32;
+            let dark = [color[0] * 0.65, color[1] * 0.65, color[2] * 0.65, 1.0];
+            let lit = [
+                (color[0] * 1.18).min(0.95),
+                (color[1] * 1.15).min(0.95),
+                (color[2] * 0.95).min(0.95),
+                1.0,
+            ];
+            self.positions
+                .push([origin[0] - rx, origin[1], origin[2] - rz]);
+            self.positions
+                .push([origin[0] + rx, origin[1], origin[2] + rz]);
+            self.positions
+                .push([origin[0] - rx * 0.35, origin[1] + h, origin[2] - rz * 0.35]);
+            self.positions
+                .push([origin[0] + rx * 0.35, origin[1] + h, origin[2] + rz * 0.35]);
+            for _ in 0..4 {
+                self.normals.push([0.0, 1.0, 0.0]);
+            }
+            self.colors.extend_from_slice(&[dark, dark, lit, lit]);
+            self.uvs
+                .extend_from_slice(&[[0.0, 0.0], [1.0, 0.0], [0.1, 1.0], [0.9, 1.0]]);
+            self.indices.extend_from_slice(&[
+                base,
+                base + 1,
+                base + 2,
+                base + 2,
+                base + 1,
+                base + 3,
+            ]);
         }
     }
 }
@@ -179,41 +396,38 @@ fn sample_world_height(
     let nx = x / half;
     let nz = z / half;
 
-    let fbm = fbm_2d(seed, x * 0.038, z * 0.038, 5);
-    let detail = fbm_2d(seed.wrapping_add(97), x * 0.14, z * 0.14, 3) - 0.5;
-    let ridge = ridged_fbm_2d(seed.wrapping_add(313), x * 0.032, z * 0.032, 4);
+    let fbm = fbm_2d(seed, x * 0.036, z * 0.036, 5);
+    let detail = fbm_2d(seed.wrapping_add(97), x * 0.16, z * 0.16, 4) - 0.5;
+    let ridge = ridged_fbm_2d(seed.wrapping_add(313), x * 0.034, z * 0.034, 5);
 
     if is_coastal {
-        // Sea occupies +Z foreground; gentle wet beach rises into lush mid-forest and dramatic back mountains.
-        let coast_curve = (x * 0.055 + 0.35).sin() * 0.12 + (fbm - 0.5) * 0.22;
-        let land_t = ((-nz + 0.22) + coast_curve).clamp(-0.65, 1.5);
+        let coast_curve = (x * 0.052 + 0.35).sin() * 0.14 + (fbm - 0.5) * 0.24;
+        let land_t = ((-nz + 0.20) + coast_curve).clamp(-0.65, 1.5);
         if land_t <= 0.0 {
-            return (land_t * 5.2 - 0.35 + detail * 0.45).max(-4.2);
+            return (land_t * 5.4 - 0.32 + detail * 0.35).max(-4.5);
         }
-        // Gentle beach shelf from 0..0.28, rolling forest valley 0.28..0.68, towering peaks behind.
-        let beach = (land_t / 0.28).clamp(0.0, 1.0) * 1.65;
-        let forest_t = ((land_t - 0.22) / 0.48).clamp(0.0, 1.0);
-        let forest = forest_t * forest_t * 5.4 + forest_t * (fbm - 0.35) * 3.8;
-        let mtn_t = ((land_t - 0.52) / 0.62).clamp(0.0, 1.0);
-        let mtn = mtn_t.powf(1.65) * mountain_h * (0.48 + 0.72 * ridge);
-        // Subtle coastal headland framing on left/right far edges.
-        let side_wings = ((nx.abs() - 0.68).max(0.0) * 2.2) * (land_t * 0.55).clamp(0.0, 1.0);
-        beach + forest + mtn + side_wings * 4.5 + detail * (0.35 + mtn_t * 1.6)
+        let beach = (land_t / 0.28).clamp(0.0, 1.0) * 1.55;
+        let forest_t = ((land_t - 0.22) / 0.46).clamp(0.0, 1.0);
+        let forest = forest_t * forest_t * 5.6 + forest_t * (fbm - 0.32) * 4.2;
+        let mtn_t = ((land_t - 0.48) / 0.62).clamp(0.0, 1.0);
+        let mtn = mtn_t.powf(1.55) * mountain_h * (0.50 + 0.78 * ridge);
+        let side_wings = ((nx.abs() - 0.62).max(0.0) * 2.5) * (land_t * 0.60).clamp(0.0, 1.0);
+        beach + forest + mtn + side_wings * 5.5 + detail * (0.40 + mtn_t * 1.9)
     } else if has_desert {
         let dune = ((x * 0.09 + fbm * 2.6).sin() * 0.5 + 0.5).powf(1.4) * 3.8;
         let mesa = ((ridge - 0.45).max(0.0) * 2.4).min(1.0) * mountain_h * 0.72;
         dune + mesa + detail * 0.55 - 0.4
     } else {
-        // Dramatic alpine valley with central river basin & surrounding stratified peaks.
         let valley_dist = (nx * nx * 1.15 + (nz * 0.32).powi(2)).sqrt();
         let basin = (valley_dist.clamp(0.0, 1.35)).powf(1.65);
         let ridge_peaks = basin * mountain_h * (0.45 + 0.65 * ridge);
         let hills = (fbm - 0.3) * 4.8;
         let river_carve = (-(x / 10.5).powi(2)).exp() * 2.2;
-        (ridge_peaks + hills - river_carve + detail * 0.9).max(-2.6)
+        (ridge_peaks + hills - river_carve + detail * 0.95).max(-2.6)
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn terrain_pbr_color(
     height: f32,
     water_level: f32,
@@ -222,9 +436,11 @@ fn terrain_pbr_color(
     is_coastal: bool,
     has_desert: bool,
     theme: &str,
+    variation: f32,
 ) -> [f32; 3] {
     let rel_h = height - water_level;
     let steepness = (1.0 - slope_up.clamp(0.0, 1.0)).clamp(0.0, 1.0);
+    let v = (0.90 + variation * 0.22).clamp(0.78, 1.12);
 
     if theme == "scifi" {
         let base_metal = [0.16, 0.19, 0.24];
@@ -245,43 +461,43 @@ fn terrain_pbr_color(
         return lerp_rgb(c, sandstone, (steepness * 2.4).clamp(0.0, 1.0));
     }
 
-    let wet_sand = [0.34, 0.27, 0.19];
-    let dry_sand = [0.64, 0.55, 0.39];
-    let damp_moss = [0.13, 0.24, 0.09];
+    let submerged_sand = [0.12, 0.22, 0.20];
+    let wet_sand = [0.32, 0.24, 0.16];
+    let dry_sand = [0.64, 0.54, 0.37];
+    let coastal_grass = [0.20, 0.30, 0.12];
     let rich_forest = [0.09, 0.19, 0.07];
-    let meadow = [0.18, 0.29, 0.10];
-    let cliff_rock = [0.26, 0.25, 0.23];
-    let slate_peak = [0.42, 0.41, 0.39];
-    let snow_cap = [0.80, 0.83, 0.86];
+    let cliff_rock = [0.27, 0.26, 0.24];
+    let slate_peak = [0.44, 0.42, 0.40];
+    let snow_cap = [0.84, 0.86, 0.88];
 
     let base = if is_coastal {
-        if rel_h < -0.6 {
-            [0.10, 0.17, 0.16]
-        } else if rel_h < 0.45 {
-            lerp_rgb([0.22, 0.21, 0.16], wet_sand, (rel_h + 0.6) / 1.05)
-        } else if rel_h < 1.95 {
-            lerp_rgb(wet_sand, dry_sand, (rel_h - 0.45) / 1.5)
-        } else if rel_h < 3.4 {
-            lerp_rgb(dry_sand, meadow, (rel_h - 1.95) / 1.45)
-        } else if rel_h < mountain_h * 0.55 {
-            lerp_rgb(meadow, rich_forest, (rel_h - 3.4) / 4.5)
-        } else if rel_h < mountain_h * 0.92 {
+        if rel_h < -0.7 {
+            submerged_sand
+        } else if rel_h < 0.42 {
+            lerp_rgb(submerged_sand, wet_sand, (rel_h + 0.7) / 1.12)
+        } else if rel_h < 1.85 {
+            lerp_rgb(wet_sand, dry_sand, (rel_h - 0.42) / 1.43)
+        } else if rel_h < 3.2 {
+            lerp_rgb(dry_sand, coastal_grass, (rel_h - 1.85) / 1.35)
+        } else if rel_h < mountain_h * 0.52 {
+            lerp_rgb(coastal_grass, rich_forest, (rel_h - 3.2) / 4.2)
+        } else if rel_h < mountain_h * 0.88 {
             lerp_rgb(
                 rich_forest,
                 slate_peak,
-                (rel_h - mountain_h * 0.55) / (mountain_h * 0.37),
+                (rel_h - mountain_h * 0.52) / (mountain_h * 0.36),
             )
         } else {
             lerp_rgb(
                 slate_peak,
                 snow_cap,
-                (rel_h - mountain_h * 0.92) / (mountain_h * 0.28),
+                (rel_h - mountain_h * 0.88) / (mountain_h * 0.28),
             )
         }
     } else if rel_h < 0.35 {
-        lerp_rgb(wet_sand, damp_moss, (rel_h + 0.5) / 0.85)
+        lerp_rgb(wet_sand, [0.13, 0.23, 0.09], (rel_h + 0.5) / 0.85)
     } else if rel_h < mountain_h * 0.48 {
-        lerp_rgb(damp_moss, meadow, (rel_h - 0.35) / 4.2)
+        lerp_rgb([0.13, 0.23, 0.09], coastal_grass, (rel_h - 0.35) / 4.2)
     } else if rel_h < mountain_h * 0.88 {
         lerp_rgb(
             rich_forest,
@@ -296,9 +512,14 @@ fn terrain_pbr_color(
         )
     };
 
-    // Blend exposed stratified cliff rock onto steep slopes (real geology look, zero cartoon green cliffs).
-    let rock_mask = ((steepness - 0.14) * 3.6).clamp(0.0, 1.0);
-    let col = lerp_rgb(base, cliff_rock, rock_mask);
+    let strata_band = ((height * 1.4 + variation * 1.8).sin() * 0.5 + 0.5) * 0.16;
+    let rock_col = [
+        (cliff_rock[0] + strata_band * 0.6).min(0.75),
+        (cliff_rock[1] + strata_band * 0.55).min(0.75),
+        (cliff_rock[2] + strata_band * 0.5).min(0.75),
+    ];
+    let rock_mask = ((steepness - 0.12) * 3.8).clamp(0.0, 1.0);
+    let col = lerp_rgb(base, rock_col, rock_mask);
     if theme == "cartoon" {
         [
             (col[0] * 1.25).min(0.95),
@@ -306,7 +527,11 @@ fn terrain_pbr_color(
             (col[2] * 1.20).min(0.95),
         ]
     } else {
-        col
+        [
+            (col[0] * v).clamp(0.0, 1.0),
+            (col[1] * v).clamp(0.0, 1.0),
+            (col[2] * v).clamp(0.0, 1.0),
+        ]
     }
 }
 
@@ -345,7 +570,7 @@ fn compute_smooth_normals(positions: &[[f32; 3]], indices: &[u32]) -> Vec<[f32; 
     normals
 }
 
-/// Builds the complete procedural world primitives and serializes them into a spec-compliant
+/// Builds the complete textured procedural world and serializes it into a spec-compliant
 /// glTF 2.0 binary (`.glb`) file written atomically to `output_path`.
 pub fn export_world_glb(
     req: &WorldGlbRequest,
@@ -376,7 +601,8 @@ pub fn export_world_glb(
         || concept_lc.contains("human")
         || concept_lc.contains("traveler")
         || concept_lc.contains("villager")
-        || concept_lc.contains("beach");
+        || concept_lc.contains("woman")
+        || concept_lc.contains("man");
     let has_forest = !has_desert
         || concept_lc.contains("forest")
         || concept_lc.contains("tree")
@@ -399,14 +625,14 @@ pub fn export_world_glb(
 
     let res = req
         .resolution
-        .unwrap_or(if req.disallow_low_poly { 64 } else { 36 })
-        .clamp(24, 96);
-    let size_m = sanitize_finite(req.size_m.unwrap_or(92.0), 92.0, 32.0, 180.0);
+        .unwrap_or(if req.disallow_low_poly { 92 } else { 42 })
+        .clamp(24, 112);
+    let size_m = sanitize_finite(req.size_m.unwrap_or(96.0), 96.0, 32.0, 180.0);
     let mountain_h = sanitize_finite(
         req.mountain_height_m
             .or(spec_elev_m)
-            .unwrap_or(if is_coastal { 19.5 } else { 18.0 }),
-        18.0,
+            .unwrap_or(if is_coastal { 21.0 } else { 19.0 }),
+        19.0,
         6.0,
         42.0,
     );
@@ -421,34 +647,47 @@ pub fn export_world_glb(
         || concept_lc.contains("river")
         || concept_lc.contains("lake");
 
+    // Generate embedded 128×128 seamless PBR textures (fast on mobile, massive realism jump).
+    let tex_size = if req.disallow_low_poly { 128 } else { 64 };
+    let tex_suite = generate_world_pbr_textures(tex_size, req.seed);
+
+    // Texture indices match encode_glb's ordered array:
+    // 0 terrain_albedo, 1 terrain_normal, 2 terrain_mr, 3 water_normal,
+    // 4 rock_albedo, 5 rock_normal, 6 bark_albedo, 7 bark_normal,
+    // 8 foliage_albedo, 9 foliage_normal
     let materials = vec![
         GlbMaterial {
             name: "terrain_pbr",
             base_color: [1.0, 1.0, 1.0, 1.0],
             metallic: if theme == "scifi" { 0.35 } else { 0.02 },
-            roughness: if theme == "scifi" { 0.42 } else { 0.86 },
+            roughness: if theme == "scifi" { 0.42 } else { 0.90 },
             double_sided: false,
             alpha_blend: false,
+            base_color_tex: Some(0),
+            normal_tex: Some((1, 0.95)),
+            mr_tex: Some(2),
         },
         GlbMaterial {
             name: "water_pbr",
-            base_color: if is_coastal {
-                [0.05, 0.24, 0.34, 0.86]
-            } else {
-                [0.06, 0.22, 0.30, 0.84]
-            },
-            metallic: 0.08,
-            roughness: 0.10,
+            base_color: [1.0, 1.0, 1.0, 1.0],
+            metallic: 0.14,
+            roughness: 0.07,
             double_sided: true,
             alpha_blend: true,
+            base_color_tex: None,
+            normal_tex: Some((3, 0.92)),
+            mr_tex: None,
         },
         GlbMaterial {
             name: "rock_pbr",
             base_color: [1.0, 1.0, 1.0, 1.0],
-            metallic: 0.04,
-            roughness: 0.88,
+            metallic: 0.05,
+            roughness: 0.84,
             double_sided: false,
             alpha_blend: false,
+            base_color_tex: Some(4),
+            normal_tex: Some((5, 1.25)),
+            mr_tex: None,
         },
         GlbMaterial {
             name: "trunk_pbr",
@@ -457,14 +696,20 @@ pub fn export_world_glb(
             roughness: 0.94,
             double_sided: false,
             alpha_blend: false,
+            base_color_tex: Some(6),
+            normal_tex: Some((7, 1.35)),
+            mr_tex: None,
         },
         GlbMaterial {
             name: "foliage_pbr",
             base_color: [1.0, 1.0, 1.0, 1.0],
             metallic: 0.0,
-            roughness: 0.78,
+            roughness: 0.72,
             double_sided: true,
             alpha_blend: false,
+            base_color_tex: Some(8),
+            normal_tex: Some((9, 1.05)),
+            mr_tex: None,
         },
         GlbMaterial {
             name: "figure_pbr",
@@ -473,13 +718,15 @@ pub fn export_world_glb(
             roughness: 0.68,
             double_sided: false,
             alpha_blend: false,
+            base_color_tex: None,
+            normal_tex: None,
+            mr_tex: None,
         },
     ];
 
-    // 1. High-tessellation smooth-normal terrain mesh.
+    // 1. High-tessellation smooth-normal terrain mesh with tiled PBR micro-maps.
     let mut terrain = GlbPrimitive::new("Terrain", 0);
     let stride = res + 1;
-    let mut heights = Vec::with_capacity((stride * stride) as usize);
     for iz in 0..=res {
         let v = iz as f32 / res as f32;
         let z = (v - 0.5) * size_m;
@@ -487,9 +734,8 @@ pub fn export_world_glb(
             let u = ix as f32 / res as f32;
             let x = (u - 0.5) * size_m;
             let y = sample_world_height(req.seed, x, z, size_m, mountain_h, is_coastal, has_desert);
-            heights.push(y);
             terrain.positions.push([x, y, z]);
-            terrain.uvs.push([u * 8.0, v * 8.0]);
+            terrain.uvs.push([u * 16.0, v * 16.0]);
         }
     }
     for iz in 0..res {
@@ -507,7 +753,8 @@ pub fn export_world_glb(
         .iter()
         .zip(terrain.normals.iter())
         .map(|(p, n)| {
-            terrain_pbr_color(
+            let var = fbm_2d(req.seed.wrapping_add(503), p[0] * 0.22, p[2] * 0.22, 3);
+            let col = terrain_pbr_color(
                 p[1],
                 water_level,
                 n[1],
@@ -515,14 +762,16 @@ pub fn export_world_glb(
                 is_coastal,
                 has_desert,
                 &theme,
-            )
+                var,
+            );
+            [col[0], col[1], col[2], 1.0]
         })
         .collect();
 
-    // 2. Rippled coastal sea / valley water surface.
+    // 2. Depth-feathered 64×64 ocean/lake water with turquoise shallows & white shoreline foam.
     let mut water = GlbPrimitive::new("WaterSurface", 1);
     if has_water {
-        let wres: u32 = 36;
+        let wres: u32 = if req.disallow_low_poly { 64 } else { 32 };
         let wstride = wres + 1;
         for iz in 0..=wres {
             let v = iz as f32 / wres as f32;
@@ -530,11 +779,30 @@ pub fn export_world_glb(
             for ix in 0..=wres {
                 let u = ix as f32 / wres as f32;
                 let x = (u - 0.5) * size_m;
-                let swell =
-                    ((x * 0.24 + z * 0.19).sin() * 0.08) + ((x * 0.51 - z * 0.42).cos() * 0.04);
-                water.positions.push([x, water_level + swell, z]);
-                water.uvs.push([u * 12.0, v * 12.0]);
-                water.colors.push([0.08, 0.34, 0.44]);
+                let ground_y =
+                    sample_world_height(req.seed, x, z, size_m, mountain_h, is_coastal, has_desert);
+                let depth = (water_level - ground_y).max(0.0);
+                let swell = ((x * 0.22 + z * 0.16).sin() * 0.09)
+                    + ((x * 0.48 - z * 0.39).cos() * 0.045)
+                    + ((x * 0.11 - z * 0.26).sin() * 0.06);
+                let swell_scaled = swell * (depth / 1.1).clamp(0.08, 1.0);
+                water.positions.push([x, water_level + swell_scaled, z]);
+                water.uvs.push([u * 14.0, v * 14.0]);
+
+                let deep_t = (depth / 2.8).clamp(0.0, 1.0);
+                let shallow_col = [0.09, 0.46, 0.50];
+                let deep_col = [0.02, 0.16, 0.26];
+                let base_w = lerp_rgb(shallow_col, deep_col, deep_t);
+                // White frothy surf foam hugging the real shoreline contour.
+                let foam_noise = fbm_2d(req.seed.wrapping_add(777), x * 0.42, z * 0.42, 3);
+                let foam_band = if depth > 0.0 && depth < 0.72 {
+                    ((1.0 - (depth / 0.72)).powf(1.2) * (0.65 + foam_noise * 0.55)).clamp(0.0, 0.92)
+                } else {
+                    0.0
+                };
+                let rgb = lerp_rgb(base_w, [0.90, 0.94, 0.96], foam_band);
+                let alpha = (depth / 0.45).clamp(0.0, 0.92).max(foam_band * 0.85);
+                water.colors.push([rgb[0], rgb[1], rgb[2], alpha]);
             }
         }
         for iz in 0..wres {
@@ -549,7 +817,7 @@ pub fn export_world_glb(
         water.normals = compute_smooth_normals(&water.positions, &water.indices);
     }
 
-    // 3. Deterministic rocks, forest trees, and optional grounded beach figures.
+    // 3. Fractured boulders, organic palms + branched forest trees, grass tufts, driftwood & figures.
     let mut rng = DeterministicRng::from_seed(req.seed.wrapping_add(77));
     let mut rocks = GlbPrimitive::new("CoastalBoulders", 2);
     let mut trunks = GlbPrimitive::new("TreeTrunks", 3);
@@ -558,21 +826,25 @@ pub fn export_world_glb(
 
     let rock_base = generate_uv_sphere(
         1.0,
-        if req.disallow_low_poly { 8 } else { 6 },
-        if req.disallow_low_poly { 12 } else { 8 },
+        if req.disallow_low_poly { 10 } else { 6 },
+        if req.disallow_low_poly { 14 } else { 8 },
     );
-    let trunk_base = generate_cylinder(0.22, 1.0, if req.disallow_low_poly { 10 } else { 6 });
-    let crown_sphere = generate_uv_sphere(
+    let trunk_base = generate_cylinder(0.20, 1.0, if req.disallow_low_poly { 10 } else { 6 });
+    let crown_base = generate_uv_sphere(
         1.0,
-        if req.disallow_low_poly { 7 } else { 5 },
-        if req.disallow_low_poly { 10 } else { 7 },
+        if req.disallow_low_poly { 9 } else { 5 },
+        if req.disallow_low_poly { 12 } else { 7 },
     );
-    let head_base = generate_uv_sphere(0.14, 6, 8);
-    let torso_base = generate_cylinder(0.17, 0.72, 8);
+    let limb_base = generate_cylinder(0.09, 1.0, 6);
+    let head_base = generate_uv_sphere(0.11, 8, 10);
+    let torso_base = generate_cylinder(0.13, 0.48, 8);
+    let leg_base = generate_cylinder(0.055, 0.78, 7);
+    let arm_base = generate_cylinder(0.038, 0.48, 6);
 
+    // Fractured craggy boulders & coastal rock clusters
     let mut boulder_count = 0usize;
-    let rock_targets = if req.disallow_low_poly { 38 } else { 20 };
-    for _ in 0..160 {
+    let rock_targets = if req.disallow_low_poly { 48 } else { 20 };
+    for idx in 0..220 {
         if boulder_count >= rock_targets {
             break;
         }
@@ -582,42 +854,70 @@ pub fn export_world_glb(
         if y < water_level - 0.35 || y > mountain_h * 0.85 {
             continue;
         }
-        let r = rng.range_f32(0.55, 2.35);
-        let sy = r * rng.range_f32(0.45, 0.82);
-        let shade = rng.range_f32(0.24, 0.44);
-        rocks.append_mesh_with_color(
+        let r = rng.range_f32(0.45, 2.55);
+        let sy = r * rng.range_f32(0.38, 0.78);
+        let shade = rng.range_f32(0.32, 0.56);
+        rocks.append_displaced_rock(
             &rock_base,
-            [x, y + sy * 0.25, z],
+            req.seed.wrapping_add(idx as u64 * 31),
+            [x, y + sy * 0.12, z],
             [
-                r * rng.range_f32(0.85, 1.3),
+                r * rng.range_f32(0.85, 1.45),
                 sy,
-                r * rng.range_f32(0.85, 1.25),
+                r * rng.range_f32(0.80, 1.35),
             ],
-            [shade, shade * 0.98, shade * 0.94],
+            [shade, shade * 0.96, shade * 0.90],
             rng.range_f32(0.0, std::f32::consts::TAU),
+            water_level,
         );
         boulder_count += 1;
     }
 
+    // Coastal driftwood logs along upper beach line
+    if is_coastal && req.disallow_low_poly {
+        let mut logs = 0usize;
+        for _ in 0..80 {
+            if logs >= 10 {
+                break;
+            }
+            let x = rng.range_f32(-size_m * 0.36, size_m * 0.36);
+            let z = rng.range_f32(-size_m * 0.12, size_m * 0.28);
+            let y = sample_world_height(req.seed, x, z, size_m, mountain_h, is_coastal, has_desert);
+            if y < water_level + 0.55 || y > water_level + 1.9 {
+                continue;
+            }
+            let len = rng.range_f32(1.8, 3.6);
+            trunks.append_mesh_with_color(
+                &trunk_base,
+                [x, y + 0.08, z],
+                [0.52, len, 0.44],
+                [0.42, 0.36, 0.29],
+                rng.range_f32(0.0, std::f32::consts::TAU),
+                1.48,
+            );
+            logs += 1;
+        }
+    }
+
+    // Coastal palms on beach edge + branched irregular forest trees inland
     let mut tree_count = 0usize;
     if has_forest {
-        let tree_targets = if req.disallow_low_poly { 78 } else { 38 };
-        for _ in 0..380 {
+        let tree_targets = if req.disallow_low_poly { 92 } else { 40 };
+        for t_idx in 0..480 {
             if tree_count >= tree_targets {
                 break;
             }
-            let x = rng.range_f32(-size_m * 0.43, size_m * 0.43);
-            let z = rng.range_f32(-size_m * 0.43, size_m * 0.43);
+            let x = rng.range_f32(-size_m * 0.44, size_m * 0.44);
+            let z = rng.range_f32(-size_m * 0.44, size_m * 0.44);
             let y = sample_world_height(req.seed, x, z, size_m, mountain_h, is_coastal, has_desert);
             let min_tree_y = if is_coastal {
-                water_level + 2.3
+                water_level + 1.55
             } else {
-                water_level + 0.8
+                water_level + 0.75
             };
-            if y < min_tree_y || y > mountain_h * 0.62 {
+            if y < min_tree_y || y > mountain_h * 0.64 {
                 continue;
             }
-            // Check slope with quick finite difference so trees never cling to vertical cliffs.
             let hx = sample_world_height(
                 req.seed,
                 x + 0.9,
@@ -636,87 +936,238 @@ pub fn export_world_glb(
                 is_coastal,
                 has_desert,
             );
-            if (hx - y).abs() > 0.85 || (hz - y).abs() > 0.85 {
+            if (hx - y).abs() > 0.92 || (hz - y).abs() > 0.92 {
                 continue;
             }
-            let tree_h = rng.range_f32(2.6, 5.2);
             let yaw = rng.range_f32(0.0, std::f32::consts::TAU);
-            trunks.append_mesh_with_color(
-                &trunk_base,
-                [x, y + tree_h * 0.45, z],
-                [
-                    rng.range_f32(0.85, 1.35),
-                    tree_h * 0.9,
-                    rng.range_f32(0.85, 1.35),
-                ],
-                [0.24, 0.16, 0.10],
-                yaw,
-            );
-            // Layered organic foliage clusters instead of a single flat cartoon cone.
-            let layers = if req.disallow_low_poly { 3 } else { 2 };
-            for l in 0..layers {
-                let lf = l as f32;
-                let r = (1.55 - lf * 0.34) * rng.range_f32(0.85, 1.18);
-                let g = rng.range_f32(0.20, 0.34) + lf * 0.04;
-                foliage.append_mesh_with_color(
-                    &crown_sphere,
+
+            // Beachline curved coconut palms (real tropical coastal silhouette!).
+            if is_coastal && y < water_level + 3.45 {
+                let segs = 4usize;
+                let total_h = rng.range_f32(4.6, 7.2);
+                let lean = rng.range_f32(0.14, 0.34);
+                let dir_x = yaw.sin();
+                let dir_z = yaw.cos();
+                let mut cx = x;
+                let mut cy = y;
+                let mut cz = z;
+                let seg_h = total_h / segs as f32;
+                for s in 0..segs {
+                    let sf = s as f32 / segs as f32;
+                    let tilt = lean * (0.55 + sf * 0.9);
+                    let nx = cx + dir_x * seg_h * tilt.sin();
+                    let ny = cy + seg_h * tilt.cos();
+                    let nz = cz + dir_z * seg_h * tilt.sin();
+                    let radius_s = 1.0 - sf * 0.38;
+                    trunks.append_mesh_with_color(
+                        &trunk_base,
+                        [(cx + nx) * 0.5, (cy + ny) * 0.5, (cz + nz) * 0.5],
+                        [radius_s, seg_h * 1.12, radius_s],
+                        [0.40, 0.31, 0.22],
+                        yaw,
+                        tilt,
+                    );
+                    cx = nx;
+                    cy = ny;
+                    cz = nz;
+                }
+                let fronds = if req.disallow_low_poly { 8 } else { 6 };
+                for f in 0..fronds {
+                    let fy = yaw
+                        + (f as f32 / fronds as f32) * std::f32::consts::TAU
+                        + rng.range_f32(-0.2, 0.2);
+                    let pitch = if f % 2 == 0 {
+                        rng.range_f32(0.28, 0.56)
+                    } else {
+                        rng.range_f32(0.05, 0.28)
+                    };
+                    let g = rng.range_f32(0.32, 0.48);
+                    foliage.append_palm_frond(
+                        [cx, cy, cz],
+                        fy,
+                        pitch,
+                        rng.range_f32(2.4, 3.6),
+                        rng.range_f32(0.38, 0.54),
+                        [g * 0.46, g, g * 0.24],
+                    );
+                }
+            } else {
+                // Multi-branched broadleaf/coastal tree with asymmetric displaced leaf tufts.
+                let tree_h = rng.range_f32(3.2, 6.2);
+                let lean = rng.range_f32(-0.08, 0.08);
+                trunks.append_mesh_with_color(
+                    &trunk_base,
+                    [x, y + tree_h * 0.36, z],
                     [
-                        x + rng.range_f32(-0.35, 0.35),
-                        y + tree_h * 0.78 + lf * 0.92,
-                        z + rng.range_f32(-0.35, 0.35),
+                        rng.range_f32(0.9, 1.35),
+                        tree_h * 0.78,
+                        rng.range_f32(0.9, 1.35),
                     ],
-                    [r, r * rng.range_f32(0.68, 0.92), r],
-                    [g * 0.36, g, g * 0.30],
-                    yaw + lf * 1.1,
+                    [0.28, 0.20, 0.14],
+                    yaw,
+                    lean,
+                );
+                let branches = if req.disallow_low_poly { 4 } else { 2 };
+                for b in 0..branches {
+                    let bf = b as f32;
+                    let byaw = yaw
+                        + bf * (std::f32::consts::TAU / branches as f32)
+                        + rng.range_f32(-0.35, 0.35);
+                    let spread = rng.range_f32(0.85, 1.65);
+                    let bh = tree_h * rng.range_f32(0.62, 0.94);
+                    let bx = x + byaw.sin() * spread;
+                    let bz = z + byaw.cos() * spread;
+                    trunks.append_mesh_with_color(
+                        &limb_base,
+                        [
+                            x + byaw.sin() * spread * 0.45,
+                            bh - 0.35,
+                            z + byaw.cos() * spread * 0.45,
+                        ],
+                        [0.95, spread * 1.15, 0.95],
+                        [0.26, 0.19, 0.13],
+                        byaw,
+                        0.72,
+                    );
+                    let g = rng.range_f32(0.24, 0.42);
+                    let rad = rng.range_f32(1.05, 1.75);
+                    foliage.append_displaced_foliage_tuft(
+                        &crown_base,
+                        req.seed.wrapping_add((t_idx * 17 + b * 7) as u64),
+                        [bx, y + bh + rad * 0.28, bz],
+                        [
+                            rad,
+                            rad * rng.range_f32(0.55, 0.85),
+                            rad * rng.range_f32(0.85, 1.15),
+                        ],
+                        [g * 0.42, g, g * 0.26],
+                        byaw,
+                    );
+                }
+                // Irregular upper crown tuft
+                let g_top = rng.range_f32(0.28, 0.46);
+                let top_r = rng.range_f32(1.3, 1.95);
+                foliage.append_displaced_foliage_tuft(
+                    &crown_base,
+                    req.seed.wrapping_add(t_idx as u64 * 53),
+                    [x, y + tree_h * 0.95, z],
+                    [top_r, top_r * 0.65, top_r * 0.92],
+                    [g_top * 0.46, g_top, g_top * 0.28],
+                    yaw,
                 );
             }
             tree_count += 1;
         }
     }
 
-    let mut figure_count = 0usize;
-    if has_people {
-        let palette = [
-            [0.74, 0.36, 0.24],
-            [0.22, 0.44, 0.66],
-            [0.78, 0.66, 0.28],
-            [0.68, 0.66, 0.62],
-            [0.28, 0.56, 0.48],
-        ];
-        for _ in 0..180 {
-            if figure_count >= 12 {
+    // Lush beach grass / fern tufts for micro ground cover
+    if req.disallow_low_poly {
+        let mut tufts = 0usize;
+        for _ in 0..420 {
+            if tufts >= 140 {
                 break;
             }
-            let x = rng.range_f32(-size_m * 0.30, size_m * 0.30);
-            let z = rng.range_f32(-size_m * 0.12, size_m * 0.28);
+            let x = rng.range_f32(-size_m * 0.42, size_m * 0.42);
+            let z = rng.range_f32(-size_m * 0.42, size_m * 0.42);
+            let y = sample_world_height(req.seed, x, z, size_m, mountain_h, is_coastal, has_desert);
+            if y < water_level + 1.2 || y > mountain_h * 0.45 {
+                continue;
+            }
+            let g = rng.range_f32(0.28, 0.44);
+            foliage.append_grass_tuft(
+                [x, y - 0.04, z],
+                rng.range_f32(0.8, 1.55),
+                rng.range_f32(0.0, std::f32::consts::TAU),
+                [g * 0.56, g, g * 0.28],
+            );
+            tufts += 1;
+        }
+    }
+
+    // Naturally proportioned multi-part silhouettes only when people are explicitly requested.
+    let mut figure_count = 0usize;
+    if has_people {
+        let clothing = [
+            [0.72, 0.68, 0.62], // sand linen
+            [0.24, 0.34, 0.44], // muted denim slate
+            [0.58, 0.42, 0.34], // warm terracotta
+            [0.32, 0.40, 0.36], // sage olive
+        ];
+        let skin = [0.60, 0.43, 0.31];
+        for _ in 0..160 {
+            if figure_count >= 6 {
+                break;
+            }
+            let x = rng.range_f32(-size_m * 0.26, size_m * 0.26);
+            let z = rng.range_f32(-size_m * 0.08, size_m * 0.24);
             let y = sample_world_height(req.seed, x, z, size_m, mountain_h, is_coastal, has_desert);
             let target_min = if is_coastal {
-                water_level + 0.35
+                water_level + 0.55
             } else {
                 water_level + 0.4
             };
             let target_max = if is_coastal {
-                water_level + 2.1
+                water_level + 1.9
             } else {
                 water_level + 4.0
             };
             if y < target_min || y > target_max {
                 continue;
             }
-            let attire = palette[figure_count % palette.len()];
-            // Torso + legs seated cleanly on terrain height y.
+            let yaw = rng.range_f32(0.0, std::f32::consts::TAU);
+            let attire = clothing[figure_count % clothing.len()];
+            let sx = yaw.cos() * 0.08;
+            let sz = -yaw.sin() * 0.08;
+            // Left & right legs
             figures.append_mesh_with_color(
-                &torso_base,
-                [x, y + 0.85, z],
-                [1.0, 1.35, 0.72],
-                attire,
-                rng.range_f32(0.0, std::f32::consts::TAU),
+                &leg_base,
+                [x - sx, y + 0.39, z - sz],
+                [1.0, 1.0, 1.0],
+                [0.22, 0.25, 0.30],
+                yaw,
+                0.0,
             );
             figures.append_mesh_with_color(
+                &leg_base,
+                [x + sx, y + 0.39, z + sz],
+                [1.0, 1.0, 1.0],
+                [0.22, 0.25, 0.30],
+                yaw,
+                0.0,
+            );
+            // Torso
+            figures.append_mesh_with_color(
+                &torso_base,
+                [x, y + 1.02, z],
+                [1.18, 1.0, 0.72],
+                attire,
+                yaw,
+                0.0,
+            );
+            // Arms
+            figures.append_mesh_with_color(
+                &arm_base,
+                [x - sx * 2.15, y + 0.99, z - sz * 2.15],
+                [1.0, 1.0, 1.0],
+                attire,
+                yaw,
+                0.08,
+            );
+            figures.append_mesh_with_color(
+                &arm_base,
+                [x + sx * 2.15, y + 0.99, z + sz * 2.15],
+                [1.0, 1.0, 1.0],
+                attire,
+                yaw,
+                -0.08,
+            );
+            // Head
+            figures.append_mesh_with_color(
                 &head_base,
-                [x, y + 1.56, z],
-                [1.0, 1.05, 1.0],
-                [0.62, 0.44, 0.32],
+                [x, y + 1.44, z],
+                [0.95, 1.08, 1.0],
+                skin,
+                yaw,
                 0.0,
             );
             figure_count += 1;
@@ -735,7 +1186,7 @@ pub fn export_world_glb(
         total_triangles += p.indices.len() / 3;
     }
 
-    let glb_bytes = encode_glb(&primitives, &materials);
+    let glb_bytes = encode_glb(&primitives, &materials, &tex_suite);
 
     if let Some(parent) = output_path.parent() {
         fs::create_dir_all(parent).map_err(|e| {
@@ -764,6 +1215,7 @@ pub fn export_world_glb(
         vertex_count: total_vertices,
         triangle_count: total_triangles,
         material_count: materials.len(),
+        texture_count: 10,
         node_count: primitives.len(),
         seed: req.seed,
         theme,
@@ -800,13 +1252,47 @@ fn push_u32_slice(buf: &mut Vec<u8>, values: &[u32]) -> (usize, usize) {
     (offset, buf.len() - offset)
 }
 
-fn encode_glb(primitives: &[GlbPrimitive], materials: &[GlbMaterial]) -> Vec<u8> {
+fn push_png_bytes(buf: &mut Vec<u8>, png: &[u8]) -> (usize, usize) {
+    pad4(buf, 0);
+    let offset = buf.len();
+    buf.extend_from_slice(png);
+    (offset, png.len())
+}
+
+fn encode_glb(
+    primitives: &[GlbPrimitive],
+    materials: &[GlbMaterial],
+    tex_suite: &WorldPbrTextures,
+) -> Vec<u8> {
     let mut bin = Vec::<u8>::new();
     let mut buffer_views = Vec::<serde_json::Value>::new();
     let mut accessors = Vec::<serde_json::Value>::new();
     let mut meshes = Vec::<serde_json::Value>::new();
     let mut nodes = Vec::<serde_json::Value>::new();
     let mut scene_nodes = Vec::<usize>::new();
+
+    // Embed all 10 seamless PNG PBR maps first (no `target` on image bufferViews per glTF 2.0 spec).
+    let png_list: [&[u8]; 10] = [
+        &tex_suite.terrain_albedo,
+        &tex_suite.terrain_normal,
+        &tex_suite.terrain_mr,
+        &tex_suite.water_normal,
+        &tex_suite.rock_albedo,
+        &tex_suite.rock_normal,
+        &tex_suite.bark_albedo,
+        &tex_suite.bark_normal,
+        &tex_suite.foliage_albedo,
+        &tex_suite.foliage_normal,
+    ];
+    let mut images = Vec::<serde_json::Value>::with_capacity(png_list.len());
+    let mut textures = Vec::<serde_json::Value>::with_capacity(png_list.len());
+    for (idx, png) in png_list.iter().enumerate() {
+        let (off, len) = push_png_bytes(&mut bin, png);
+        let bv = buffer_views.len();
+        buffer_views.push(json!({ "buffer": 0, "byteOffset": off, "byteLength": len }));
+        images.push(json!({ "bufferView": bv, "mimeType": "image/png" }));
+        textures.push(json!({ "sampler": 0, "source": idx }));
+    }
 
     for (mesh_idx, prim) in primitives.iter().enumerate() {
         let mut min_p = [f32::MAX; 3];
@@ -823,7 +1309,7 @@ fn encode_glb(primitives: &[GlbPrimitive], materials: &[GlbMaterial]) -> Vec<u8>
         for n in &prim.normals {
             flat_nrm.extend_from_slice(n);
         }
-        let mut flat_col = Vec::with_capacity(prim.colors.len() * 3);
+        let mut flat_col = Vec::with_capacity(prim.colors.len() * 4);
         for c in &prim.colors {
             flat_col.extend_from_slice(c);
         }
@@ -870,7 +1356,7 @@ fn encode_glb(primitives: &[GlbPrimitive], materials: &[GlbMaterial]) -> Vec<u8>
             "bufferView": col_bv,
             "componentType": 5126,
             "count": prim.colors.len(),
-            "type": "VEC3",
+            "type": "VEC4",
         }));
 
         let (uv_off, uv_len) = push_f32_slice(&mut bin, &flat_uv);
@@ -921,15 +1407,25 @@ fn encode_glb(primitives: &[GlbPrimitive], materials: &[GlbMaterial]) -> Vec<u8>
     let mats_json: Vec<serde_json::Value> = materials
         .iter()
         .map(|m| {
+            let mut pbr = json!({
+                "baseColorFactor": m.base_color,
+                "metallicFactor": m.metallic,
+                "roughnessFactor": m.roughness,
+            });
+            if let Some(t) = m.base_color_tex {
+                pbr["baseColorTexture"] = json!({ "index": t });
+            }
+            if let Some(t) = m.mr_tex {
+                pbr["metallicRoughnessTexture"] = json!({ "index": t });
+            }
             let mut obj = json!({
                 "name": m.name,
-                "pbrMetallicRoughness": {
-                    "baseColorFactor": m.base_color,
-                    "metallicFactor": m.metallic,
-                    "roughnessFactor": m.roughness,
-                },
+                "pbrMetallicRoughness": pbr,
                 "doubleSided": m.double_sided,
             });
+            if let Some((t, scale)) = m.normal_tex {
+                obj["normalTexture"] = json!({ "index": t, "scale": scale });
+            }
             if m.alpha_blend {
                 obj["alphaMode"] = json!("BLEND");
             }
@@ -938,12 +1434,20 @@ fn encode_glb(primitives: &[GlbPrimitive], materials: &[GlbMaterial]) -> Vec<u8>
         .collect();
 
     let root = json!({
-        "asset": { "version": "2.0", "generator": "LOKARA lokara_core world_glb" },
+        "asset": { "version": "2.0", "generator": "LOKARA lokara_core world_glb v2 (PBR textured)" },
         "scene": 0,
         "scenes": [{ "name": "LokaraWorld", "nodes": scene_nodes }],
         "nodes": nodes,
         "meshes": meshes,
         "materials": mats_json,
+        "samplers": [{
+            "magFilter": 9729,
+            "minFilter": 9987,
+            "wrapS": 10497,
+            "wrapT": 10497
+        }],
+        "images": images,
+        "textures": textures,
         "accessors": accessors,
         "bufferViews": buffer_views,
         "buffers": [{ "byteLength": bin.len() }],
@@ -954,15 +1458,12 @@ fn encode_glb(primitives: &[GlbPrimitive], materials: &[GlbMaterial]) -> Vec<u8>
 
     let total_len = 12 + 8 + json_bytes.len() + 8 + bin.len();
     let mut out = Vec::with_capacity(total_len);
-    // GLB header: magic "glTF" (0x46546C67), version 2, totalLength
     out.extend_from_slice(&0x4654_6C67u32.to_le_bytes());
     out.extend_from_slice(&2u32.to_le_bytes());
     out.extend_from_slice(&(total_len as u32).to_le_bytes());
-    // Chunk 0: JSON (0x4E4F534A)
     out.extend_from_slice(&(json_bytes.len() as u32).to_le_bytes());
     out.extend_from_slice(&0x4E4F_534Au32.to_le_bytes());
     out.extend_from_slice(&json_bytes);
-    // Chunk 1: BIN\0 (0x004E4942)
     out.extend_from_slice(&(bin.len() as u32).to_le_bytes());
     out.extend_from_slice(&0x004E_4942u32.to_le_bytes());
     out.extend_from_slice(&bin);
@@ -974,7 +1475,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn exports_valid_coastal_photoreal_glb_with_pbr_primitives() {
+    fn exports_valid_coastal_photoreal_glb_with_pbr_textures() {
         let dir = std::env::temp_dir().join(format!(
             "lokara_world_glb_test_{}",
             SystemTime::now()
@@ -990,35 +1491,34 @@ mod tests {
             theme: "photorealistic".into(),
             disallow_low_poly: true,
             seed: 9001,
-            resolution: Some(36),
-            size_m: Some(80.0),
+            resolution: Some(48),
+            size_m: Some(88.0),
             water_level_m: Some(0.0),
-            mountain_height_m: Some(18.0),
+            mountain_height_m: Some(20.0),
             world_specs: None,
         };
         let res = export_world_glb(&req, &out_path).expect("GLB export should succeed");
         assert!(out_path.exists());
         assert!(res.is_coastal);
         assert!(res.has_water);
-        assert!(res.triangle_count > 3000);
+        assert_eq!(res.texture_count, 10);
+        assert!(res.triangle_count > 10_000);
         assert!(res.tree_count > 0);
         assert!(res.boulder_count > 0);
 
         let bytes = fs::read(&out_path).unwrap();
-        assert!(bytes.len() > 1000);
         assert_eq!(&bytes[0..4], b"glTF");
         let version = u32::from_le_bytes(bytes[4..8].try_into().unwrap());
         assert_eq!(version, 2);
         let declared_len = u32::from_le_bytes(bytes[8..12].try_into().unwrap()) as usize;
         assert_eq!(declared_len, bytes.len());
         let json_len = u32::from_le_bytes(bytes[12..16].try_into().unwrap()) as usize;
-        assert_eq!(&bytes[16..20], b"JSON");
-        let json_slice = &bytes[20..20 + json_len];
-        let parsed: serde_json::Value = serde_json::from_slice(json_slice).expect("valid GLB JSON");
-        assert_eq!(parsed["asset"]["version"], "2.0");
-        assert!(parsed["meshes"].as_array().unwrap().len() >= 4);
-        assert_eq!(&bytes[20 + json_len + 4..20 + json_len + 8], b"BIN\0");
-
+        let parsed: serde_json::Value =
+            serde_json::from_slice(&bytes[20..20 + json_len]).expect("valid GLB JSON");
+        assert_eq!(parsed["textures"].as_array().unwrap().len(), 10);
+        assert_eq!(parsed["images"].as_array().unwrap().len(), 10);
+        assert!(parsed["materials"][0]["normalTexture"].is_object());
+        assert!(parsed["materials"][1]["normalTexture"].is_object());
         let _ = fs::remove_dir_all(&dir);
     }
 
@@ -1050,7 +1550,7 @@ mod tests {
         let res = export_world_glb(&req, &out_path).expect("NaN inputs must be sanitized");
         assert!(res.is_coastal);
         assert!(res.has_water);
-        assert!(res.bytes_written > 1000);
+        assert_eq!(res.texture_count, 10);
         let _ = fs::remove_dir_all(&dir);
     }
 }

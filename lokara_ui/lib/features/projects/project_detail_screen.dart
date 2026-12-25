@@ -7,6 +7,7 @@ import '../../core/design_system/theme/lokara_color_tokens.dart';
 import '../../core/design_system/theme/lokara_gradients.dart';
 import '../../core/design_system/widgets/lokara_concept_primitives.dart';
 import '../../core/pipelines/lokara_pipeline_models.dart';
+import '../../core/pipelines/lokara_project_progress_report.dart';
 
 /// Page 7 (`ProjectDetail.dc.html`) — 20-theme concept Project Detail screen
 /// wired directly to [LokaraStudioController] project storage, integrity,
@@ -464,6 +465,12 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
                     case 'editor':
                       controller.openProject(project.projectId);
                       widget.onOpenEditor();
+                    case 'copy_report':
+                      LokaraProjectProgressReport.copyToClipboard(
+                        context,
+                        controller: controller,
+                        projectId: project.projectId,
+                      );
                   }
                 },
               ),
@@ -1110,6 +1117,10 @@ class _ProjectDetailHeroHeader extends StatelessWidget {
                     const PopupMenuItem(
                       value: 'editor',
                       child: Text('Open World Editor'),
+                    ),
+                    const PopupMenuItem(
+                      value: 'copy_report',
+                      child: Text('Copy Progress Report'),
                     ),
                   ],
                   child: const _GlassCircleAction(

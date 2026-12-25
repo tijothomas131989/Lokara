@@ -15,6 +15,7 @@ pub mod vegetation;
 pub mod water;
 pub mod world_glb;
 pub mod world_persistence;
+pub mod world_textures;
 
 use animation::ArticulatedCharacter;
 use lokara_domain::geometry::{

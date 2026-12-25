@@ -11,6 +11,7 @@ import '../../core/design_system/widgets/lokara_concept_primitives.dart';
 import '../../core/design_system/widgets/lokara_feedback.dart';
 import '../../core/l10n/lokara_strings.dart';
 import '../../core/pipelines/lokara_ongoing_work_banner.dart';
+import '../../core/pipelines/lokara_project_progress_report.dart';
 import '../../core/pipelines/lokara_work_session_manager.dart';
 
 enum _ProjectMenuAction {
@@ -265,6 +266,25 @@ class _ProjectsHomeScreenState extends State<ProjectsHomeScreen> {
                         onResumeSession: widget.onResumeWorkSession!,
                         heading: 'Ongoing & Saved Work',
                       ),
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: TextButton.icon(
+                        style: TextButton.styleFrom(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
+                          visualDensity: VisualDensity.compact,
+                        ),
+                        onPressed: () =>
+                            LokaraProjectProgressReport.copyToClipboard(
+                              context,
+                              controller: controller,
+                            ),
+                        icon: const Icon(Icons.copy_all_rounded, size: 15),
+                        label: const Text('Copy Progress Report'),
+                      ),
+                    ),
                     if (controller.lastBridgeError != null) ...[
                       LokaraErrorView(
                         title: s.runtimeErrorTitle,

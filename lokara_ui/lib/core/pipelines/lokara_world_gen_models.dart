@@ -849,10 +849,25 @@ class LokaraWorldGenPlan {
   );
 
   /// True for older saved plans generated before the 7-layer Rust `.glb` +
-  /// Google Filament PBR pipeline (e.g. a single `pbr_world_assembler` step).
-  bool get isLegacyOneStepPlan =>
-      executionSteps.isEmpty ||
-      !executionSteps.any((s) => s.assignedModelId == 'rust_world_builder');
+  /// Google Filament PBR pipeline (e.g. a single `pbr_world_assembler` step),
+  /// OR plans where a small 1B LLM scheduled `filament_vista_capture` before
+  /// `rust_world_builder` / appended a slow LLM step after `pbr_world_assembler`.
+  bool get isLegacyOneStepPlan {
+    if (executionSteps.isEmpty) return true;
+    final rustIdx = executionSteps.indexWhere(
+      (s) => s.assignedModelId == 'rust_world_builder',
+    );
+    if (rustIdx < 0) return true;
+    final vistaIdx = executionSteps.indexWhere(
+      (s) => s.assignedModelId == 'filament_vista_capture',
+    );
+    if (vistaIdx >= 0 && vistaIdx < rustIdx) return true;
+    final pbrIdx = executionSteps.indexWhere(
+      (s) => s.assignedModelId == 'pbr_world_assembler',
+    );
+    if (pbrIdx >= 0 && pbrIdx < executionSteps.length - 1) return true;
+    return false;
+  }
 
   /// Upgrades a legacy 1-step plan to the full 7-layer Rust `.glb` + Filament PBR
   /// pipeline while preserving the user's existing story, world specs, and minute elements.
@@ -1351,96 +1366,43 @@ class LokaraWorldGenPlan {
       );
     }
 
-    final hasSubstantiveSteps = parsedSteps.any(
-      (s) => s.assignedModelId != 'pbr_world_assembler',
+    // Always enforce the authoritative LOKARA execution DAG order so a compact 1B LLM
+    // can never schedule `filament_vista_capture` before `rust_world_builder` (which
+    // caused "Add sea and forest" to skip with "no active Android GPU surface") or
+    // append a slow 2B LLM step after `pbr_world_assembler`.
+    final canonicalSteps = buildDefaultExecutionSteps(
+      request,
+      storyModelId: storyModelId,
     );
-    final List<LokaraWorldExecutionStep> steps;
-    if (!hasSubstantiveSteps) {
-      // 1B LLM omitted or mis-nested execution_steps — use the full deterministic 7-layer plan
-      // wired to the user's exact sorted READY category models.
-      steps = buildDefaultExecutionSteps(request, storyModelId: storyModelId);
-    } else {
-      steps = List<LokaraWorldExecutionStep>.from(parsedSteps);
-      // Ensure Rust .glb world mesh builder & vista capture run before final Filament PBR assembly
-      // when the LLM only emitted text/AI steps.
-      final insertPos = steps.indexWhere(
-        (s) => s.assignedModelId == 'pbr_world_assembler',
-      );
-      final endIdx = insertPos >= 0 ? insertPos : steps.length;
-      if (!steps.any((s) => s.assignedModelId == 'rust_world_builder')) {
-        steps.insert(
-          endIdx,
-          LokaraWorldExecutionStep(
-            stepIndex: endIdx + 1,
-            layerId: 'rust_terrain_pbr',
-            title: 'Generate Rust 3D World Mesh (.glb)',
-            assignedModelId: 'rust_world_builder',
-            fallbackModelIds: const [],
-            promptPayload: 'Build high-tessellation smooth-normal binary glTF 2.0 world geometry using lokara_core.',
-            dependsOn: steps.take(endIdx).map((s) => s.layerId).toList(),
-            outputTarget: 'worlds/${request.worldId}/scene/world.glb',
-          ),
+    // Preserve an explicitly chosen READY World/Story model and its capped fallback list
+    // from the LLM's first non-built-in step, while keeping truthful engine step titles
+    // and strict dependency order.
+    final firstLlmStep = parsedSteps
+        .where((s) => !kLokaraBuiltInWorldEngineIds.contains(s.assignedModelId))
+        .cast<LokaraWorldExecutionStep?>()
+        .firstWhere((_) => true, orElse: () => null);
+    final preferredSpecModel =
+        (firstLlmStep != null &&
+            rosterById[firstLlmStep.assignedModelId]?.status == 'READY')
+        ? firstLlmStep.assignedModelId
+        : '';
+    final List<LokaraWorldExecutionStep> steps = canonicalSteps.map((st) {
+      if (st.layerId == 'world_spec' && firstLlmStep != null) {
+        return LokaraWorldExecutionStep(
+          stepIndex: st.stepIndex,
+          layerId: st.layerId,
+          title: st.title,
+          assignedModelId: preferredSpecModel.isNotEmpty
+              ? preferredSpecModel
+              : st.assignedModelId,
+          fallbackModelIds: firstLlmStep.fallbackModelIds,
+          promptPayload: st.promptPayload,
+          dependsOn: st.dependsOn,
+          outputTarget: st.outputTarget,
         );
       }
-      if (!steps.any((s) => s.assignedModelId == 'filament_vista_capture')) {
-        final vistaPos = steps.indexWhere(
-          (s) => s.assignedModelId == 'pbr_world_assembler',
-        );
-        final vIdx = vistaPos >= 0 ? vistaPos : steps.length;
-        steps.insert(
-          vIdx,
-          LokaraWorldExecutionStep(
-            stepIndex: vIdx + 1,
-            layerId: 'vista_plate',
-            title: 'Capture Filament Key-Vista Plate',
-            assignedModelId: 'filament_vista_capture',
-            fallbackModelIds: const [],
-            promptPayload: 'Render establishing camera vista into plates/key_vista.png for ONNX finishing & depth.',
-            dependsOn: const ['rust_terrain_pbr'],
-            outputTarget: 'worlds/${request.worldId}/plates/key_vista.png',
-          ),
-        );
-      }
-      if (!steps.any((s) => s.assignedModelId == 'pbr_world_assembler')) {
-        steps.add(
-          LokaraWorldExecutionStep(
-            stepIndex: steps.length + 1,
-            layerId: 'pbr_world_assembly',
-            title: 'Assemble Google Filament PBR 3D World',
-            assignedModelId: 'pbr_world_assembler',
-            fallbackModelIds: const [],
-            promptPayload:
-                'Load scene/world.glb into Google Filament 1.82.0 using ${request.theme.renderingProfile} ACES filmic lighting, PCF shadows, sky IBL, and height fog.',
-            dependsOn: steps.map((s) => s.layerId).toList(),
-            outputTarget:
-                'worlds/${request.worldId}/scene/world_pbr_bundle.json',
-          ),
-        );
-      }
-      // Renumber steps sequentially 1..N.
-      for (var i = 0; i < steps.length; i++) {
-        final st = steps[i];
-        if (st.stepIndex != i + 1) {
-          steps[i] = LokaraWorldExecutionStep(
-            stepIndex: i + 1,
-            layerId: st.layerId,
-            title: st.title,
-            assignedModelId: st.assignedModelId,
-            fallbackModelIds: st.fallbackModelIds,
-            promptPayload: st.promptPayload,
-            dependsOn: st.dependsOn,
-            outputTarget: st.outputTarget,
-            status: st.status,
-            outputSummary: st.outputSummary,
-            outputPath: st.outputPath,
-            elapsedMs: st.elapsedMs,
-            peakRssMb: st.peakRssMb,
-            usedModelId: st.usedModelId,
-            error: st.error,
-          );
-        }
-      }
-    }
+      return st;
+    }).toList();
 
     final rawNarrative =
         (storyObj['full_narrative'] as String?) ??

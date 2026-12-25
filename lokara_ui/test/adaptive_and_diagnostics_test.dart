@@ -18,6 +18,7 @@ import 'package:lokara_ui/core/pipelines/lokara_ai_runtime_client.dart';
 import 'package:lokara_ui/core/pipelines/lokara_pipeline_models.dart';
 import 'package:lokara_ui/core/pipelines/lokara_pipeline_router.dart';
 import 'package:lokara_ui/core/pipelines/lokara_ongoing_work_banner.dart';
+import 'package:lokara_ui/core/pipelines/lokara_project_progress_report.dart';
 import 'package:lokara_ui/core/pipelines/lokara_world_bundle_store.dart';
 import 'package:lokara_ui/core/pipelines/lokara_world_gen_models.dart';
 import 'package:lokara_ui/core/pipelines/lokara_work_session_manager.dart';
@@ -6439,6 +6440,145 @@ void main() {
       ctrl.workSessionManager.markCompleted('world_legacy_1');
       expect(ctrl.workSessionManager.activeSessions, isEmpty);
       await tester.pump();
+    },
+  );
+
+  test('Mis-ordered 1B LLM steps always normalize to strict DAG order (rust_world_builder before vista, pbr_world_assembler last)', () {
+    const req = LokaraWorldGenRequest(
+      worldId: 'beach_order_test',
+      worldName: 'beach',
+      concept: 'sea, beach, forest, mountains',
+      theme: LokaraWorldTheme.photorealistic,
+      languageCode: 'en',
+      totalRamMb: 7435,
+      availRamMb: 3400,
+      qualityTier: 'Balanced',
+      createdAtUtc: '2026-12-25T23:00:00Z',
+      roster: [
+        LokaraRosterModelEntry(
+          modelId: 'granite_4_0_h_1b',
+          name: 'Granite 4.0 H 1B',
+          primaryCategory: 'Story',
+          categories: ['Story', 'World'],
+          capabilities: ['story', 'world_layout'],
+          ramMb: 1200,
+          runtimeId: 'llama.cpp',
+          status: 'READY',
+          note: 'ready',
+        ),
+        LokaraRosterModelEntry(
+          modelId: 'qwen3_5_2b',
+          name: 'Qwen3.5 2B',
+          primaryCategory: 'Story',
+          categories: ['Story', 'World'],
+          capabilities: ['story'],
+          ramMb: 2150,
+          runtimeId: 'llama.cpp',
+          status: 'READY',
+          note: 'ready',
+        ),
+      ],
+    );
+    final raw = jsonEncode({
+      'world_name': 'beach',
+      'story': {'title': 'Golden Cove', 'full_narrative': 'Waves and pines.'},
+      'world_specs': {'terrain': 'coastal'},
+      'minute_elements': ['wet sand'],
+      'execution_steps': [
+        {
+          'step_index': 1,
+          'layer_id': 's1',
+          'title': 'Set up the beach terrain',
+          'assigned_model_id': 'granite_4_0_h_1b',
+        },
+        {
+          'step_index': 2,
+          'layer_id': 's2',
+          'title': 'Add sea and forest',
+          'assigned_model_id': 'filament_vista_capture',
+        },
+        {
+          'step_index': 3,
+          'layer_id': 's3',
+          'title': 'Add mountains',
+          'assigned_model_id': 'pbr_world_assembler',
+        },
+        {
+          'step_index': 4,
+          'layer_id': 's4',
+          'title': 'Add the woman',
+          'assigned_model_id': 'qwen3_5_2b',
+        },
+      ],
+    });
+    final plan = LokaraWorldGenPlan.parseFromLlmOutput(
+      rawText: raw,
+      request: req,
+      storyModelId: 'granite_4_0_h_1b',
+    );
+    expect(plan.isLegacyOneStepPlan, isFalse);
+    final rustIdx = plan.executionSteps.indexWhere(
+      (s) => s.assignedModelId == 'rust_world_builder',
+    );
+    final vistaIdx = plan.executionSteps.indexWhere(
+      (s) => s.assignedModelId == 'filament_vista_capture',
+    );
+    final pbrIdx = plan.executionSteps.indexWhere(
+      (s) => s.assignedModelId == 'pbr_world_assembler',
+    );
+    expect(rustIdx, greaterThanOrEqualTo(0));
+    expect(vistaIdx, greaterThan(rustIdx));
+    expect(pbrIdx, equals(plan.executionSteps.length - 1));
+    expect(
+      plan.executionSteps.any((s) => s.title == 'Add sea and forest'),
+      isFalse,
+    );
+  });
+
+  test(
+    'LokaraProjectProgressReport builds comprehensive investigation summary',
+    () async {
+      final ctrl = LokaraStudioController();
+      final report = await LokaraProjectProgressReport.build(
+        controller: ctrl,
+        activePlan: const LokaraWorldGenPlan(
+          worldId: 'beach_report_1',
+          worldName: 'beach',
+          theme: LokaraWorldTheme.photorealistic,
+          storyTitle: 'Golden Cove',
+          logline: 'Waves rolling in.',
+          fullNarrative: 'Lush beach.',
+          atmosphereNotes: 'Golden light.',
+          worldSpecs: {},
+          minuteElements: [],
+          executionSteps: [
+            LokaraWorldExecutionStep(
+              stepIndex: 1,
+              layerId: 'rust_terrain_pbr',
+              title: 'Generate Rust 3D World Mesh (.glb)',
+              assignedModelId: 'rust_world_builder',
+              fallbackModelIds: [],
+              promptPayload: '',
+              dependsOn: [],
+              outputTarget: 'scene/world.glb',
+              status: LokaraWorldStepStatus.checkpointed,
+              outputSummary: 'Exported world.glb (1698 KB)',
+            ),
+          ],
+          storyModelId: 'granite_4_0_h_1b',
+          rawJson: '{}',
+          approved: true,
+          createdAtUtc: '2026-12-25T23:00:00Z',
+        ),
+        activeStageLabel: 'building',
+        activePhaseText: 'Rendering sky cubemap',
+        activeElapsedMs: 42000,
+      );
+      expect(report, contains('LOKARA PROJECT & PIPELINE PROGRESS REPORT'));
+      expect(report, contains('Scope: ALL PROJECTS'));
+      expect(report, contains('World Name: beach'));
+      expect(report, contains('[CHECKPOINTED] Generate Rust 3D World Mesh'));
+      expect(report, contains('PROJECTS ('));
     },
   );
 }

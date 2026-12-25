@@ -1615,11 +1615,11 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                       ),
                     ),
 
-                  // Top Status Pill
+                  // Top Status Pill (leave room for top-right fullscreen circle button)
                   Positioned(
                     top: 10,
                     left: 10,
-                    right: 10,
+                    right: 54,
                     child: Center(
                       child: LokaraCard(
                         type: LokaraCardType.hudGlass,
@@ -3039,7 +3039,9 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         WorldEditorTransformBar(
-          selectedName: selectedNode.label,
+          selectedName: (_glbMode && _activeGeneratedWorldName != null)
+              ? '${_activeGeneratedWorldName!} (GLB)'
+              : selectedNode.label,
           gizmoMode: _gizmoMode,
           onSelectGizmo: (mode) {
             setState(() => _gizmoMode = mode);

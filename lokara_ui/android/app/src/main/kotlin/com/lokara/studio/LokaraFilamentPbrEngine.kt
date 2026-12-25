@@ -71,6 +71,7 @@ class LokaraFilamentPbrEngine {
     private var sunEntity: Int = 0
     private var swapChain: SwapChain? = null
     private var skybox: Skybox? = null
+    private var skyboxTexture: Texture? = null
     private var indirectLight: IndirectLight? = null
     private var colorGrading: ColorGrading? = null
     private var materialProvider: UbershaderProvider? = null
@@ -83,6 +84,106 @@ class LokaraFilamentPbrEngine {
 
     val isReady: Boolean get() = engine != null && renderer != null && scene != null && view != null
     val hasGlbAsset: Boolean get() = activeAsset != null
+
+    /**
+     * Generates a 6-face procedural atmospheric sky cubemap (Rayleigh zenith-to-horizon
+     * gradient, glowing solar disc, and soft horizon haze) so the scene never sits inside
+     * a flat solid-color box. Uses universal `RGBA8` (`SAMPLER_CUBEMAP`) for Mali-G68 safety.
+     */
+    private fun buildAtmosphericSkyboxCubemap(
+        eng: Engine,
+        zenith: FloatArray,
+        horizon: FloatArray,
+        ground: FloatArray,
+        sunDir: FloatArray,
+        sunColor: FloatArray
+    ): Texture? {
+        return try {
+            val size = 64
+            val tex = Texture.Builder()
+                .width(size)
+                .height(size)
+                .levels(1)
+                .sampler(Texture.Sampler.SAMPLER_CUBEMAP)
+                .format(Texture.InternalFormat.RGBA8)
+                .build(eng)
+            val faceBytes = size * size * 4
+            val totalBuf = ByteBuffer.allocateDirect(faceBytes * 6).order(ByteOrder.nativeOrder())
+            val sLen = kotlin.math.sqrt(
+                (sunDir[0] * sunDir[0] + sunDir[1] * sunDir[1] + sunDir[2] * sunDir[2]).toDouble()
+            ).toFloat().coerceAtLeast(1e-5f)
+            val sx = -sunDir[0] / sLen
+            val sy = -sunDir[1] / sLen
+            val sz = -sunDir[2] / sLen
+
+            for (face in 0 until 6) {
+                for (y in 0 until size) {
+                    val v = 1.0f - (y + 0.5f) / size * 2.0f
+                    for (x in 0 until size) {
+                        val u = (x + 0.5f) / size * 2.0f - 1.0f
+                        val dx: Float
+                        val dy: Float
+                        val dz: Float
+                        when (face) {
+                            0 -> { dx = 1f; dy = v; dz = -u }   // +X
+                            1 -> { dx = -1f; dy = v; dz = u }   // -X
+                            2 -> { dx = u; dy = 1f; dz = -v }   // +Y
+                            3 -> { dx = u; dy = -1f; dz = v }   // -Y
+                            4 -> { dx = u; dy = v; dz = 1f }    // +Z
+                            else -> { dx = -u; dy = v; dz = -1f } // -Z
+                        }
+                        val invLen = 1.0f / kotlin.math.sqrt((dx * dx + dy * dy + dz * dz).toDouble()).toFloat()
+                        val nx = dx * invLen
+                        val ny = dy * invLen
+                        val nz = dz * invLen
+
+                        val tSky = ny.coerceIn(0f, 1f).let { Math.pow(it.toDouble(), 0.58).toFloat() }
+                        val tGnd = (-ny).coerceIn(0f, 1f).let { Math.pow(it.toDouble(), 0.55).toFloat() }
+                        var r: Float
+                        var g: Float
+                        var b: Float
+                        if (ny >= 0f) {
+                            r = horizon[0] + (zenith[0] - horizon[0]) * tSky
+                            g = horizon[1] + (zenith[1] - horizon[1]) * tSky
+                            b = horizon[2] + (zenith[2] - horizon[2]) * tSky
+                            // Soft sunlit cloud wisp band near upper sky
+                            val cloud = ((kotlin.math.sin((nx * 5.2 + nz * 3.1).toDouble()) * kotlin.math.cos((nz * 4.4 - nx * 2.7).toDouble())).toFloat() * 0.5f + 0.5f) *
+                                (1f - tSky) * ny.coerceIn(0f, 0.45f) * 0.48f
+                            r += (1.0f - r) * cloud * 0.42f
+                            g += (0.97f - g) * cloud * 0.40f
+                            b += (0.94f - b) * cloud * 0.36f
+                        } else {
+                            r = horizon[0] + (ground[0] - horizon[0]) * tGnd
+                            g = horizon[1] + (ground[1] - horizon[1]) * tGnd
+                            b = horizon[2] + (ground[2] - horizon[2]) * tGnd
+                        }
+                        // Crisp solar disc + warm Mie halo
+                        val sunDot = (nx * sx + ny * sy + nz * sz).coerceIn(0f, 1f)
+                        val halo = Math.pow(sunDot.toDouble(), 14.0).toFloat() * 0.42f
+                        val disc = Math.pow(sunDot.toDouble(), 240.0).toFloat() * 1.15f
+                        r = (r + sunColor[0] * (halo + disc)).coerceIn(0f, 1f)
+                        g = (g + sunColor[1] * (halo + disc)).coerceIn(0f, 1f)
+                        b = (b + sunColor[2] * (halo + disc)).coerceIn(0f, 1f)
+
+                        totalBuf.put((r * 255f).toInt().toByte())
+                        totalBuf.put((g * 255f).toInt().toByte())
+                        totalBuf.put((b * 255f).toInt().toByte())
+                        totalBuf.put(255.toByte())
+                    }
+                }
+            }
+            totalBuf.flip()
+            val pbd = Texture.PixelBufferDescriptor(
+                totalBuf,
+                Texture.Format.RGBA,
+                Texture.Type.UBYTE
+            )
+            tex.setImage(eng, 0, 0, 0, 0, size, size, 6, pbd)
+            tex
+        } catch (_: Throwable) {
+            null
+        }
+    }
 
     fun attachSurface(surface: Surface, width: Int, height: Int): Boolean {
         if (!ensureNativeInit()) return false
@@ -97,9 +198,9 @@ class LokaraFilamentPbrEngine {
                 val sun = EntityManager.get().create()
 
                 LightManager.Builder(LightManager.Type.SUN)
-                    .color(1.0f, 0.91f, 0.78f)
-                    .intensity(110_000.0f)
-                    .direction(0.45f, -0.68f, -0.55f)
+                    .color(1.0f, 0.91f, 0.76f)
+                    .intensity(125_000.0f)
+                    .direction(0.45f, -0.62f, -0.58f)
                     .castShadows(true)
                     .build(eng, sun)
                 scn.addEntity(sun)
@@ -107,6 +208,9 @@ class LokaraFilamentPbrEngine {
                 val grading = ColorGrading.Builder()
                     .quality(ColorGrading.QualityLevel.MEDIUM)
                     .toneMapper(ToneMapper.ACES())
+                    .contrast(1.08f)
+                    .saturation(1.08f)
+                    .exposure(0.10f)
                     .build(eng)
                 vw.setColorGrading(grading)
                 vw.setAntiAliasing(View.AntiAliasing.FXAA)
@@ -115,10 +219,10 @@ class LokaraFilamentPbrEngine {
                 vw.camera = cam
 
                 val sh = floatArrayOf(
-                    0.48f, 0.55f, 0.66f,
-                    0.26f, 0.30f, 0.38f,
-                    0.06f, 0.06f, 0.07f,
-                    0.05f, 0.05f, 0.06f,
+                    0.50f, 0.58f, 0.70f,
+                    0.28f, 0.32f, 0.40f,
+                    0.07f, 0.07f, 0.08f,
+                    0.06f, 0.05f, 0.04f,
                     0.0f, 0.0f, 0.0f,
                     0.0f, 0.0f, 0.0f,
                     0.0f, 0.0f, 0.0f,
@@ -127,13 +231,23 @@ class LokaraFilamentPbrEngine {
                 )
                 val ibl = IndirectLight.Builder()
                     .irradiance(3, sh)
-                    .intensity(42_000.0f)
+                    .intensity(46_000.0f)
                     .build(eng)
                 scn.indirectLight = ibl
 
-                val sky = Skybox.Builder()
-                    .color(0.28f, 0.44f, 0.66f, 1.0f)
-                    .build(eng)
+                val skyTex = buildAtmosphericSkyboxCubemap(
+                    eng,
+                    zenith = floatArrayOf(0.18f, 0.44f, 0.78f),
+                    horizon = floatArrayOf(0.76f, 0.80f, 0.82f),
+                    ground = floatArrayOf(0.16f, 0.24f, 0.30f),
+                    sunDir = floatArrayOf(0.45f, -0.62f, -0.58f),
+                    sunColor = floatArrayOf(1.0f, 0.90f, 0.72f)
+                )
+                val sky = if (skyTex != null) {
+                    Skybox.Builder().environment(skyTex).build(eng)
+                } else {
+                    Skybox.Builder().color(0.32f, 0.50f, 0.72f, 1.0f).build(eng)
+                }
                 scn.skybox = sky
 
                 val matProv = UbershaderProvider(eng)
@@ -149,6 +263,7 @@ class LokaraFilamentPbrEngine {
                 sunEntity = sun
                 colorGrading = grading
                 indirectLight = ibl
+                skyboxTexture = skyTex
                 skybox = sky
                 materialProvider = matProv
                 assetLoader = loader
@@ -207,38 +322,76 @@ class LokaraFilamentPbrEngine {
         val dy = -sin(elRad).toFloat()
         val dz = -(cos(elRad) * cos(azRad)).toFloat()
 
+        val sunColor = when (environmentMood) {
+            "noon_clear" -> floatArrayOf(1.0f, 0.98f, 0.92f)
+            "dusk", "blue_hour" -> floatArrayOf(0.95f, 0.62f, 0.56f)
+            "cyber_night" -> floatArrayOf(0.48f, 0.78f, 1.0f)
+            "alpine_mist", "morning_mist" -> floatArrayOf(0.88f, 0.93f, 0.98f)
+            else -> floatArrayOf(1.0f, 0.87f, 0.66f)
+        }
         val lm = eng.lightManager
         val li = lm.getInstance(sunEntity)
         if (li != 0) {
             lm.setDirection(li, dx, dy, dz)
             lm.setShadowCaster(li, shadowsEnabled)
-            when (environmentMood) {
-                "noon_clear" -> lm.setColor(li, 1.0f, 0.98f, 0.92f)
-                "dusk", "blue_hour" -> lm.setColor(li, 0.85f, 0.62f, 0.82f)
-                "cyber_night" -> lm.setColor(li, 0.48f, 0.78f, 1.0f)
-                "alpine_mist", "morning_mist" -> lm.setColor(li, 0.88f, 0.93f, 0.98f)
-                else -> lm.setColor(li, 1.0f, 0.86f, 0.66f)
-            }
+            lm.setColor(li, sunColor[0], sunColor[1], sunColor[2])
         }
 
-        val skyColor = when (environmentMood) {
-            "noon_clear" -> floatArrayOf(0.32f, 0.56f, 0.86f, 1.0f)
-            "dusk", "blue_hour" -> floatArrayOf(0.14f, 0.14f, 0.30f, 1.0f)
-            "cyber_night" -> floatArrayOf(0.04f, 0.07f, 0.15f, 1.0f)
-            "alpine_mist", "morning_mist" -> floatArrayOf(0.36f, 0.44f, 0.52f, 1.0f)
-            else -> floatArrayOf(0.28f, 0.40f, 0.56f, 1.0f)
+        val zenith: FloatArray
+        val horizon: FloatArray
+        val ground: FloatArray
+        when (environmentMood) {
+            "noon_clear" -> {
+                zenith = floatArrayOf(0.16f, 0.44f, 0.86f)
+                horizon = floatArrayOf(0.68f, 0.82f, 0.94f)
+                ground = floatArrayOf(0.14f, 0.24f, 0.30f)
+            }
+            "dusk", "blue_hour" -> {
+                zenith = floatArrayOf(0.10f, 0.14f, 0.34f)
+                horizon = floatArrayOf(0.64f, 0.42f, 0.46f)
+                ground = floatArrayOf(0.08f, 0.10f, 0.16f)
+            }
+            "cyber_night" -> {
+                zenith = floatArrayOf(0.03f, 0.06f, 0.16f)
+                horizon = floatArrayOf(0.08f, 0.16f, 0.28f)
+                ground = floatArrayOf(0.02f, 0.04f, 0.08f)
+            }
+            "alpine_mist", "morning_mist" -> {
+                zenith = floatArrayOf(0.32f, 0.48f, 0.64f)
+                horizon = floatArrayOf(0.74f, 0.80f, 0.84f)
+                ground = floatArrayOf(0.22f, 0.28f, 0.32f)
+            }
+            else -> {
+                zenith = floatArrayOf(0.18f, 0.42f, 0.76f)
+                horizon = floatArrayOf(0.84f, 0.76f, 0.66f)
+                ground = floatArrayOf(0.16f, 0.22f, 0.26f)
+            }
         }
         skybox?.let { eng.destroySkybox(it) }
-        skybox = Skybox.Builder().color(skyColor).build(eng)
+        skyboxTexture?.let { eng.destroyTexture(it) }
+        val nextSkyTex = buildAtmosphericSkyboxCubemap(
+            eng,
+            zenith = zenith,
+            horizon = horizon,
+            ground = ground,
+            sunDir = floatArrayOf(dx, dy, dz),
+            sunColor = sunColor
+        )
+        skyboxTexture = nextSkyTex
+        skybox = if (nextSkyTex != null) {
+            Skybox.Builder().environment(nextSkyTex).build(eng)
+        } else {
+            Skybox.Builder().color(horizon[0], horizon[1], horizon[2], 1.0f).build(eng)
+        }
         scn.skybox = skybox
 
         val fog = View.FogOptions().apply {
             enabled = fogEnabled
-            density = (fogDensity * 0.022f).coerceIn(0.001f, 0.04f)
-            distance = 18.0f
-            maximumOpacity = 0.72f
-            heightFalloff = 0.16f
-            color = floatArrayOf(skyColor[0], skyColor[1], skyColor[2])
+            density = (fogDensity * 0.018f).coerceIn(0.001f, 0.035f)
+            distance = 24.0f
+            maximumOpacity = 0.65f
+            heightFalloff = 0.14f
+            color = floatArrayOf(horizon[0], horizon[1], horizon[2])
         }
         vw.fogOptions = fog
 
@@ -251,6 +404,9 @@ class LokaraFilamentPbrEngine {
         colorGrading = ColorGrading.Builder()
             .quality(ColorGrading.QualityLevel.MEDIUM)
             .toneMapper(tm)
+            .contrast(1.08f)
+            .saturation(1.08f)
+            .exposure(0.10f)
             .build(eng)
         vw.colorGrading = colorGrading
     }
@@ -478,6 +634,8 @@ class LokaraFilamentPbrEngine {
             colorGrading?.let { eng.destroyColorGrading(it) }
             indirectLight?.let { eng.destroyIndirectLight(it) }
             skybox?.let { eng.destroySkybox(it) }
+            skyboxTexture?.let { eng.destroyTexture(it) }
+            skyboxTexture = null
             swapChain?.let { eng.destroySwapChain(it) }
             view?.let { eng.destroyView(it) }
             scene?.let { eng.destroyScene(it) }
