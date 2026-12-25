@@ -10,7 +10,15 @@ import '../core/design_system/theme/lokara_theme_engine.dart';
 import '../core/design_system/theme/lokara_theme_family.dart';
 import '../core/design_system/widgets/lokara_concept_primitives.dart';
 import '../core/l10n/lokara_strings.dart';
+import '../core/pipelines/lokara_pipeline_models.dart';
+import '../features/create_studio/character_pipeline_screen.dart';
 import '../features/create_studio/create_studio_screen.dart';
+import '../features/create_studio/environment_pipeline_screen.dart';
+import '../features/create_studio/import_project_pipeline_screen.dart';
+import '../features/create_studio/new_project_pipeline_screen.dart';
+import '../features/create_studio/scene_pipeline_screen.dart';
+import '../features/create_studio/story_pipeline_screen.dart';
+import '../features/create_studio/world_generator_pipeline_screen.dart';
 import '../features/diagnostics/diagnostics_screen.dart';
 import '../features/home/home_screen.dart';
 import '../features/library/library_screen.dart';
@@ -50,6 +58,8 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
   int _selectedIndex = 0;
   bool _viewingProjectDetail = false;
   bool _viewingAgentsLogic = false;
+  String? _createSubpage;
+  LokaraStoryBeat? _promotedBeat;
   String? _studioSubpage;
   String? _settingsSubpage;
   final List<int> _tabHistory = <int>[];
@@ -124,6 +134,10 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
       themeFamily: _themeController.family.name,
       themeDarkMode: _themeController.mode == LokaraThemeMode.dark,
     );
+    if (state == AppLifecycleState.resumed) {
+      _studioController.modelManager.syncModelLocationsFromAndroid();
+      _studioController.modelManager.syncActiveBackgroundJobs();
+    }
   }
 
   @override
@@ -143,6 +157,8 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
       _selectedIndex = safeIndex;
       _viewingProjectDetail = false;
       _viewingAgentsLogic = false;
+      _createSubpage = null;
+      _promotedBeat = null;
       _studioSubpage = null;
       _settingsSubpage = null;
       _viewportFullscreen = false;
@@ -166,6 +182,13 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
     }
     if (_selectedIndex == 1 && _viewingProjectDetail) {
       setState(() => _viewingProjectDetail = false);
+      return;
+    }
+    if (_selectedIndex == 2 && _createSubpage != null) {
+      setState(() {
+        _createSubpage = null;
+        _promotedBeat = null;
+      });
       return;
     }
     if (_selectedIndex == 6 && _viewingAgentsLogic) {
@@ -410,14 +433,121 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
                             onOpenSettings: () => _selectTab(7),
                             onOpenDiagnostics: _openDiagnostics,
                           ),
-                  2 => CreateStudioScreen(
-                    controller: _studioController,
-                    onCreated: () => _selectTab(5),
-                    onOpenProjects: () => _selectTab(1),
-                    onOpenStoryLogic: () => _selectTab(6),
-                    onOpenStudio: () => _selectTab(3),
-                    onCancel: () => _selectTab(0),
-                  ),
+                  2 => switch (_createSubpage) {
+                    'new_project' => NewProjectPipelineScreen(
+                      controller: _studioController,
+                      onBack: () => setState(() => _createSubpage = null),
+                      onOpenModelHub: () => setState(() {
+                        _selectedIndex = 7;
+                        _settingsSubpage = 'model_hub';
+                      }),
+                      onFinished: () => setState(() {
+                        _createSubpage = null;
+                        _selectedIndex = 1;
+                        _viewingProjectDetail = true;
+                      }),
+                    ),
+                    'new_story' => StoryPipelineScreen(
+                      controller: _studioController,
+                      onBack: () => setState(() => _createSubpage = null),
+                      onOpenModelHub: () => setState(() {
+                        _selectedIndex = 7;
+                        _settingsSubpage = 'model_hub';
+                      }),
+                      onPromoteToScene: (beat) => setState(() {
+                        _promotedBeat = beat;
+                        _createSubpage = 'new_scene';
+                      }),
+                    ),
+                    'new_scene' => ScenePipelineScreen(
+                      controller: _studioController,
+                      initialBeat: _promotedBeat,
+                      onBack: () => setState(() {
+                        _promotedBeat = null;
+                        _createSubpage = null;
+                      }),
+                      onOpenModelHub: () => setState(() {
+                        _selectedIndex = 7;
+                        _settingsSubpage = 'model_hub';
+                      }),
+                      onOpenWorldEditor: () => _selectTab(5),
+                      onOpenCameraStudio: () => setState(() {
+                        _selectedIndex = 3;
+                        _studioSubpage = 'camera';
+                      }),
+                    ),
+                    'generate_world' => WorldGeneratorPipelineScreen(
+                      controller: _studioController,
+                      onBack: () => setState(() => _createSubpage = null),
+                      onOpenModelHub: () => setState(() {
+                        _selectedIndex = 7;
+                        _settingsSubpage = 'model_hub';
+                      }),
+                      onOpenWorldEditor: () => _selectTab(5),
+                    ),
+                    'create_character' => CharacterPipelineScreen(
+                      controller: _studioController,
+                      onBack: () => setState(() => _createSubpage = null),
+                      onOpenModelHub: () => setState(() {
+                        _selectedIndex = 7;
+                        _settingsSubpage = 'model_hub';
+                      }),
+                      onOpenCharacterStudio: () => setState(() {
+                        _selectedIndex = 3;
+                        _studioSubpage = 'character';
+                      }),
+                    ),
+                    'create_environment' => EnvironmentPipelineScreen(
+                      controller: _studioController,
+                      onBack: () => setState(() => _createSubpage = null),
+                      onOpenModelHub: () => setState(() {
+                        _selectedIndex = 7;
+                        _settingsSubpage = 'model_hub';
+                      }),
+                      onOpenLightingStudio: () => setState(() {
+                        _selectedIndex = 3;
+                        _studioSubpage = 'lighting';
+                      }),
+                      onOpenWorldEditor: () => _selectTab(5),
+                    ),
+                    'import_project' => ImportProjectPipelineScreen(
+                      controller: _studioController,
+                      onBack: () => setState(() => _createSubpage = null),
+                      onOpenModelHub: () => setState(() {
+                        _selectedIndex = 7;
+                        _settingsSubpage = 'model_hub';
+                      }),
+                      onOpenProjectDetail: () => setState(() {
+                        _createSubpage = null;
+                        _selectedIndex = 1;
+                        _viewingProjectDetail = true;
+                      }),
+                    ),
+                    _ => CreateStudioScreen(
+                      controller: _studioController,
+                      onCreated: () => _selectTab(5),
+                      onOpenProjects: () => _selectTab(1),
+                      onOpenStoryLogic: () => _selectTab(6),
+                      onOpenStudio: () => _selectTab(3),
+                      onCancel: () => _selectTab(0),
+                      onOpenNewProject: () =>
+                          setState(() => _createSubpage = 'new_project'),
+                      onOpenNewStory: () =>
+                          setState(() => _createSubpage = 'new_story'),
+                      onOpenNewScene: () => setState(() {
+                        _promotedBeat = null;
+                        _createSubpage = 'new_scene';
+                      }),
+                      onOpenGenerateWorld: () =>
+                          setState(() => _createSubpage = 'generate_world'),
+                      onOpenCreateCharacter: () =>
+                          setState(() => _createSubpage = 'create_character'),
+                      onOpenCreateEnvironment: () =>
+                          setState(() => _createSubpage = 'create_environment'),
+                      onOpenImportProject: () =>
+                          setState(() => _createSubpage = 'import_project'),
+                    ),
+                  },
                   3 => switch (_studioSubpage) {
                     'ai_director' => AIDirectorScreen(
                       controller: _studioController,

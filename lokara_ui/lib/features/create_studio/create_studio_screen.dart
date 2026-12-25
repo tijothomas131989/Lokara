@@ -20,6 +20,13 @@ class CreateStudioScreen extends StatefulWidget {
     this.onOpenStoryLogic,
     this.onOpenStudio,
     this.onCancel,
+    this.onOpenNewProject,
+    this.onOpenNewStory,
+    this.onOpenNewScene,
+    this.onOpenGenerateWorld,
+    this.onOpenCreateCharacter,
+    this.onOpenCreateEnvironment,
+    this.onOpenImportProject,
   });
 
   final LokaraStudioController controller;
@@ -28,6 +35,13 @@ class CreateStudioScreen extends StatefulWidget {
   final VoidCallback? onOpenStoryLogic;
   final VoidCallback? onOpenStudio;
   final VoidCallback? onCancel;
+  final VoidCallback? onOpenNewProject;
+  final VoidCallback? onOpenNewStory;
+  final VoidCallback? onOpenNewScene;
+  final VoidCallback? onOpenGenerateWorld;
+  final VoidCallback? onOpenCreateCharacter;
+  final VoidCallback? onOpenCreateEnvironment;
+  final VoidCallback? onOpenImportProject;
 
   @override
   State<CreateStudioScreen> createState() => _CreateStudioScreenState();
@@ -254,46 +268,54 @@ class _CreateStudioScreenState extends State<CreateStudioScreen> {
         desc: 'Start a creative project',
         img: 'assets/concept/create/new_project.jpg',
         align: Alignment.center,
-        onTap: () => _openComposerSheet(context),
+        onTap: widget.onOpenNewProject ?? () => _openComposerSheet(context),
       ),
       (
         title: 'New Story',
         desc: 'Write a story with AI',
         img: 'assets/concept/create/new_story.jpg',
         align: Alignment.center,
-        onTap: widget.onOpenStoryLogic ?? () => _openComposerSheet(context),
+        onTap:
+            widget.onOpenNewStory ??
+            widget.onOpenStoryLogic ??
+            () => _openComposerSheet(context),
       ),
       (
         title: 'New Scene',
         desc: 'Create a cinematic scene',
         img: 'assets/concept/create/new_scene.jpg',
         align: Alignment.center,
-        onTap: widget.onOpenStudio ?? widget.onCreated,
+        onTap: widget.onOpenNewScene ?? widget.onOpenStudio ?? widget.onCreated,
       ),
       (
         title: 'Generate World',
         desc: 'Build a 3D world with AI',
         img: 'assets/concept/create/generate_world.jpg',
         align: Alignment.center,
-        onTap: () => _openComposerSheet(
-          context,
-          presetTitle: 'New Procedural World',
-          presetOutput: 'Explore 3D',
-        ),
+        onTap:
+            widget.onOpenGenerateWorld ??
+            () => _openComposerSheet(
+              context,
+              presetTitle: 'New Procedural World',
+              presetOutput: 'Explore 3D',
+            ),
       ),
       (
         title: 'Create Character',
         desc: 'Design your own character',
         img: 'assets/concept/create/create_character.jpg',
         align: const Alignment(0, -0.2),
-        onTap: widget.onOpenStudio ?? widget.onCreated,
+        onTap:
+            widget.onOpenCreateCharacter ??
+            widget.onOpenStudio ??
+            widget.onCreated,
       ),
       (
         title: 'Create Environment',
         desc: 'Build stunning environments',
         img: 'assets/concept/create/create_environment.jpg',
         align: Alignment.center,
-        onTap: widget.onCreated,
+        onTap: widget.onOpenCreateEnvironment ?? widget.onCreated,
       ),
     ];
 
@@ -443,7 +465,10 @@ class _CreateStudioScreenState extends State<CreateStudioScreen> {
                         goldTrim: true,
                         borderRadius: 20,
                         padding: const EdgeInsets.fromLTRB(8, 6, 10, 6),
-                        onTap: widget.onOpenProjects ?? widget.onCreated,
+                        onTap:
+                            widget.onOpenImportProject ??
+                            widget.onOpenProjects ??
+                            widget.onCreated,
                         semanticLabel:
                             'Import Project: Open an existing project',
                         child: Row(

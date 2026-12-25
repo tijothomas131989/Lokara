@@ -35,6 +35,7 @@ class MainActivity : FlutterActivity() {
     private var viewportPlugin: LokaraFilamentViewportPlugin? = null
     private var videoExporter: LokaraMediaCodecExporter? = null
     private var modelStorageBridge: LokaraModelStorageBridge? = null
+    private var projectImportBridge: LokaraProjectImportBridge? = null
     private var profileBridge: LokaraProfileBridge? = null
     private var appLockHelper: LokaraAppLockHelper? = null
     private var ttsHelper: LokaraTtsHelper? = null
@@ -62,6 +63,7 @@ class MainActivity : FlutterActivity() {
             it.register(flutterEngine)
         }
         modelStorageBridge = LokaraModelStorageBridge(this)
+        projectImportBridge = LokaraProjectImportBridge(this)
         profileBridge = LokaraProfileBridge(this)
         appLockHelper = LokaraAppLockHelper(this)
         ttsHelper = LokaraTtsHelper(this)
@@ -451,6 +453,14 @@ class MainActivity : FlutterActivity() {
                     val modelId = call.argument<String>("modelId") ?: ""
                     result.success(LokaraModelStorageBridge.removeModelLocation(this, modelId))
                 }
+                "importProjectBundle" -> {
+                    val bridge = projectImportBridge
+                    if (bridge == null) {
+                        result.error("UNAVAILABLE", "Project import bridge unavailable.", null)
+                        return@setMethodCallHandler
+                    }
+                    bridge.startImportPicker(result)
+                }
                 else -> result.notImplemented()
             }
         }
@@ -495,6 +505,9 @@ class MainActivity : FlutterActivity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         if (modelStorageBridge?.handleActivityResult(requestCode, resultCode, data) == true) {
+            return
+        }
+        if (projectImportBridge?.handleActivityResult(requestCode, resultCode, data) == true) {
             return
         }
         if (profileBridge?.handleActivityResult(requestCode, resultCode, data) == true) {
@@ -668,6 +681,7 @@ class MainActivity : FlutterActivity() {
         viewportPlugin?.onHostDestroy()
         videoExporter?.shutdown()
         modelStorageBridge?.shutdown()
+        projectImportBridge?.shutdown()
         profileBridge?.shutdown()
         ttsHelper?.shutdown()
         super.onDestroy()

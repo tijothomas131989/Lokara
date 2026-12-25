@@ -22,6 +22,9 @@ enum LokaraDownloadState {
   cancelled,
 }
 
+/// Live availability state of a remembered phone-memory AI model file.
+enum LokaraModelLocationStatus { ready, missing, permissionLost }
+
 /// Remembered external phone-memory location for an AI model (loaded into RAM on demand).
 class LokaraModelLocation {
   const LokaraModelLocation({
@@ -35,6 +38,9 @@ class LokaraModelLocation {
     required this.sha256,
     required this.storageKind,
     required this.registeredAtUtc,
+    this.persistableGranted = true,
+    this.status = LokaraModelLocationStatus.ready,
+    this.lastVerifiedUtc = '',
   });
 
   final String modelId;
@@ -47,6 +53,41 @@ class LokaraModelLocation {
   final String sha256;
   final String storageKind; // media_store | saf_uri | external_dir
   final String registeredAtUtc;
+  final bool persistableGranted;
+  final LokaraModelLocationStatus status;
+  final String lastVerifiedUtc;
+
+  bool get isReady => status == LokaraModelLocationStatus.ready;
+  bool get needsRelink =>
+      status == LokaraModelLocationStatus.missing ||
+      status == LokaraModelLocationStatus.permissionLost;
+
+  LokaraModelLocation copyWith({
+    LokaraModelLocationStatus? status,
+    bool? persistableGranted,
+    String? lastVerifiedUtc,
+  }) => LokaraModelLocation(
+    modelId: modelId,
+    category: category,
+    fileName: fileName,
+    fileFormat: fileFormat,
+    uri: uri,
+    displayPath: displayPath,
+    sizeBytes: sizeBytes,
+    sha256: sha256,
+    storageKind: storageKind,
+    registeredAtUtc: registeredAtUtc,
+    persistableGranted: persistableGranted ?? this.persistableGranted,
+    status: status ?? this.status,
+    lastVerifiedUtc: lastVerifiedUtc ?? this.lastVerifiedUtc,
+  );
+
+  static LokaraModelLocationStatus parseStatus(String? raw) =>
+      switch ((raw ?? 'READY').toUpperCase()) {
+        'PERMISSION_LOST' => LokaraModelLocationStatus.permissionLost,
+        'MISSING' => LokaraModelLocationStatus.missing,
+        _ => LokaraModelLocationStatus.ready,
+      };
 
   factory LokaraModelLocation.fromMap(Map<String, dynamic> m) =>
       LokaraModelLocation(
@@ -60,11 +101,14 @@ class LokaraModelLocation {
         sha256: (m['sha256'] as String?) ?? '',
         storageKind: (m['storageKind'] as String?) ?? 'media_store',
         registeredAtUtc: (m['registeredAtUtc'] as String?) ?? '',
+        persistableGranted: (m['persistableGranted'] as bool?) ?? true,
+        status: parseStatus(m['status'] as String?),
+        lastVerifiedUtc: (m['lastVerifiedUtc'] as String?) ?? '',
       );
 }
 
 /// Phase 9.1 specialist AI model metadata schema (supports multi-category reuse,
-/// zero duplicate downloads, laptop packs, and licence-check flags).
+/// zero duplicate downloads, laptop packs, source-only entries, and licence flags).
 class LokaraModelMetadata {
   const LokaraModelMetadata({
     required this.modelId,
@@ -91,6 +135,8 @@ class LokaraModelMetadata {
     this.optionalAddon = false,
     this.defaultInstalledHint = false,
     this.isLaptopPack = false,
+    this.isSourceOnly = false,
+    this.upstreamUrl,
     this.licenceFlag,
     this.downloadUrl,
     this.expectedSha256,
@@ -121,6 +167,8 @@ class LokaraModelMetadata {
   final bool optionalAddon;
   final bool defaultInstalledHint;
   final bool isLaptopPack;
+  final bool isSourceOnly;
+  final String? upstreamUrl;
   final String? licenceFlag;
   final String? downloadUrl;
   final String? expectedSha256;
@@ -303,32 +351,114 @@ class LokaraModelManager extends ChangeNotifier {
     final label = (snap['defaultFolderLabel'] as String?)?.trim() ?? '';
     if (label.isNotEmpty) _modelsFolderLabel = label;
     final models = snap['models'];
-    final verifiedLocations = <String, LokaraModelLocation>{};
+    final allLocations = <String, LokaraModelLocation>{};
+    final readyIds = <String>{};
     if (models is Map) {
       for (final entry in models.entries) {
         final v = entry.value;
         if (v is Map) {
-          final loc = LokaraModelLocation.fromMap(
+          final rawLoc = LokaraModelLocation.fromMap(
             v.map((rk, rv) => MapEntry(rk.toString(), rv)),
           );
-          if (loc.modelId.isEmpty) continue;
+          if (rawLoc.modelId.isEmpty) continue;
+          // Resolve canonical catalog ID even if an older build saved a filename key
+          final canonicalId =
+              findById(rawLoc.modelId)?.modelId ??
+              inferCatalogModelId(rawLoc.fileName) ??
+              rawLoc.modelId;
           final check = await LokaraPlatformChannels.resolveModelLocation(
-            loc.modelId,
+            rawLoc.modelId,
           );
-          if (check?['exists'] == true) {
-            verifiedLocations[loc.modelId] = loc;
+          final exists = check?['exists'] == true;
+          final status = exists
+              ? LokaraModelLocationStatus.ready
+              : LokaraModelLocation.parseStatus(
+                  (check?['status'] as String?) ?? 'MISSING',
+                );
+          final persistOk =
+              (check?['persistableGranted'] as bool?) ??
+              rawLoc.persistableGranted;
+          final verified = LokaraModelLocation(
+            modelId: canonicalId,
+            category: rawLoc.category,
+            fileName: rawLoc.fileName,
+            fileFormat: rawLoc.fileFormat,
+            uri: rawLoc.uri,
+            displayPath: rawLoc.displayPath,
+            sizeBytes: rawLoc.sizeBytes,
+            sha256: rawLoc.sha256,
+            storageKind: rawLoc.storageKind,
+            registeredAtUtc: rawLoc.registeredAtUtc,
+            persistableGranted: persistOk,
+            status: status,
+            lastVerifiedUtc: DateTime.now().toUtc().toIso8601String(),
+          );
+          // Always preserve the remembered entry so UI shows Relink instead of resetting to Get!
+          allLocations[canonicalId] = verified;
+          if (exists) {
+            readyIds.add(canonicalId);
+            _tasks.remove(canonicalId);
+          } else if (_tasks[canonicalId]?.state ==
+              LokaraDownloadState.installed) {
+            _tasks.remove(canonicalId);
           }
         }
       }
     }
     _modelLocations
       ..clear()
-      ..addAll(verifiedLocations);
+      ..addAll(allLocations);
     _installedIds
       ..clear()
-      ..addAll(verifiedLocations.keys);
+      ..addAll(readyIds);
     _loadedIds.removeWhere((id) => !_installedIds.contains(id));
     notifyListeners();
+  }
+
+  /// Smart filename-to-catalog-ID matcher so imported files never mismatch catalog keys.
+  static String? inferCatalogModelId(String fileName) {
+    final norm = fileName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '');
+    const rules = <(String, String)>[
+      ('qwen352b', 'qwen3_5_2b'),
+      ('qwen35', 'qwen3_5_2b'),
+      ('gemma4e2b', 'gemma_4_e2b'),
+      ('gemma4', 'gemma_4_e2b'),
+      ('granite413b', 'granite_4_1_3b'),
+      ('granite41', 'granite_4_1_3b'),
+      ('phi4mini', 'phi_4_mini_3_8b'),
+      ('ministral33b', 'ministral_3_3b'),
+      ('ministral3', 'ministral_3_3b'),
+      ('smollm3', 'smollm3_3b'),
+      ('smolvlm2500m', 'smolvlm2_500m'),
+      ('smolvlm2', 'smolvlm2_500m'),
+      ('depthanythingv2', 'depth_anything_v2_small'),
+      ('depthanything3', 'depth_anything_3_small'),
+      ('da3small', 'depth_anything_3_small'),
+      ('midasv21', 'midas_v2_1_small'),
+      ('midas', 'midas_v2_1_small'),
+      ('kokoro82m', 'kokoro_82m'),
+      ('kokoro', 'kokoro_82m'),
+      ('stableaudio', 'stable_audio_open_small'),
+      ('whispersmallml', 'whisper_small_ml'),
+      ('whispermalayalam', 'whisper_small_ml'),
+      ('whisperbase', 'whisper_base'),
+      ('realisticvision', 'realistic_vision_v6_lcm'),
+      ('cyberrealistic', 'cyberrealistic_sd15'),
+      ('sanasprint', 'sana_sprint_0_6b'),
+      ('realesrganx4', 'realesrgan_x4plus'),
+      ('x4v3', 'realesrgan_general_x4v3'),
+      ('triposr', 'triposr'),
+      ('anny', 'anny'),
+      ('edgetam', 'edgetam'),
+      ('mobilesam', 'mobilesam'),
+      ('u2netp', 'u2netp'),
+      ('indictrans2', 'indictrans2_distilled_200m'),
+      ('indicf5', 'indic_f5'),
+    ];
+    for (final (needle, id) in rules) {
+      if (norm.contains(needle)) return id;
+    }
+    return null;
   }
 
   Future<void> syncActiveBackgroundJobs() async {
@@ -1192,11 +1322,9 @@ class LokaraModelManager extends ChangeNotifier {
     return (exported: exported, message: msg);
   }
 
-  /// Imports a model file from shared phone memory via Android SAF picker into [category].
-  Future<({bool ok, String message})> importModelForCategory(
-    String category, {
-    String modelId = '',
-  }) async {
+  /// Imports/links a model file from shared phone memory via Android SAF picker (zero copy).
+  Future<({bool ok, String message, bool persistableGranted})>
+  importModelForCategory(String category, {String modelId = ''}) async {
     final imported = await LokaraPlatformChannels.importModelFromPhoneMemory(
       category: category,
       modelId: modelId,
@@ -1204,8 +1332,9 @@ class LokaraModelManager extends ChangeNotifier {
     if (imported == null) {
       return (
         ok: false,
+        persistableGranted: true,
         message: Platform.isAndroid
-            ? 'Model import cancelled.'
+            ? 'Model link cancelled.'
             : 'Model file picker is only available on Android.',
       );
     }
@@ -1214,9 +1343,12 @@ class LokaraModelManager extends ChangeNotifier {
     final sizeBytes = ((imported['sizeBytes'] as num?) ?? 0).toInt();
     final sha = (imported['sha256'] as String?) ?? '';
     final fileName = (imported['fileName'] as String?) ?? resolvedId;
+    final persistOk = (imported['persistableGranted'] as bool?) ?? true;
 
     final matched =
+        (modelId.isNotEmpty ? findById(modelId) : null) ??
         findById(resolvedId) ??
+        findById(inferCatalogModelId(fileName) ?? '') ??
         _catalog.firstWhere(
           (m) => m.servesCategory(category),
           orElse: () => _catalog.first,
@@ -1234,23 +1366,21 @@ class LokaraModelManager extends ChangeNotifier {
       sha256: sha,
       storageKind: storageKind,
       registeredAtUtc: DateTime.now().toUtc().toIso8601String(),
+      persistableGranted: persistOk,
+      status: LokaraModelLocationStatus.ready,
+      lastVerifiedUtc: DateTime.now().toUtc().toIso8601String(),
     );
     _installedIds.add(matched.modelId);
-    _tasks[matched.modelId] = LokaraModelDownloadTask(
-      modelId: matched.modelId,
-      state: LokaraDownloadState.installed,
-      bytesDownloaded: sizeBytes,
-      totalBytes: sizeBytes,
-      message: 'Linked from phone memory (no copy)',
-    );
+    // Clear any stale download progress bar so Ready state renders cleanly without an orphan bar
+    _tasks.remove(matched.modelId);
     _persistInstalledRecord(matched, path, sizeBytes, sha);
-    _statusMessage = 'Linked $fileName from phone memory (zero copy).';
+    final mb = (sizeBytes / (1024 * 1024)).toStringAsFixed(1);
+    final msg = persistOk
+        ? 'Ready: linked $fileName ($mb MB) from phone memory — loads into RAM on demand.'
+        : 'Linked $fileName ($mb MB), but this file manager did not grant permanent access. After restart Android may ask you to relink — pick from Files or Download/LOKARA/Models/.';
+    _statusMessage = msg;
     notifyListeners();
-    return (
-      ok: true,
-      message:
-          'Linked $fileName (${(sizeBytes / (1024 * 1024)).toStringAsFixed(1)} MB) on phone memory — loads into RAM on demand.',
-    );
+    return (ok: true, message: msg, persistableGranted: persistOk);
   }
 
   /// LOKARA 13-Category Zero-Duplicate Catalogue (22 Dec 2026):
@@ -1828,23 +1958,27 @@ class LokaraModelManager extends ChangeNotifier {
       taskCategory: '3D',
       categories: ['3D'],
       agentRole: 'human_body_gen',
-      badge: 'Humans · Apache',
+      badge: 'Source Only',
       publisher: 'Naver Labs',
-      version: '1.0',
+      version: '0.6.2',
       fileFormat: 'zip',
       quantization: 'FP32',
       downloadSizeMb: 150,
-      downloadSizeLabel: 'TBD',
+      downloadSizeLabel: 'PyTorch',
       estimatedRamMb: 512,
       estimatedRamLabel: '~0.5 GB RAM',
       licenseSpdx: 'Apache-2.0',
       licenseLabel: 'Apache 2.0',
       runtimeId: 'lokara_rig',
       contextCapacity: 512,
+      isSourceOnly: true,
+      upstreamUrl: 'https://github.com/naver/anny',
       recommendationReason: 'Parametric human bodies from infants to elders (avoids restricted SMPL family).',
-      compatibilityUncertainty:
-          'Import packaged release from phone memory once pinned.',
-      limitations: ['Model & code Apache-2.0; size not yet stated upstream.'],
+      compatibilityUncertainty: 'Anny ships as a PyTorch Python package (v0.6.2), not a phone-runnable ONNX/GGUF file yet. Mobile rig adapter is pending; use our built-in procedural rig today.',
+      limitations: [
+        'Apache 2.0 code + CC0 MakeHuman/FaceUnits assets (optional smplx topology excluded).',
+        'Link a converted local rig pack once exported from desktop.',
+      ],
       optionalAddon: true,
     ),
 

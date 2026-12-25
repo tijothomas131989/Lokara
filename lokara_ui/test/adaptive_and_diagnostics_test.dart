@@ -11,7 +11,16 @@ import 'package:lokara_ui/core/bridge/lokara_studio_controller.dart';
 import 'package:lokara_ui/core/design_system/theme/lokara_theme_engine.dart';
 import 'package:lokara_ui/core/design_system/theme/lokara_theme_family.dart';
 import 'package:lokara_ui/core/design_system/widgets/lokara_feedback.dart';
+import 'package:lokara_ui/core/pipelines/lokara_pipeline_models.dart';
+import 'package:lokara_ui/core/pipelines/lokara_pipeline_router.dart';
+import 'package:lokara_ui/features/create_studio/character_pipeline_screen.dart';
 import 'package:lokara_ui/features/create_studio/create_studio_screen.dart';
+import 'package:lokara_ui/features/create_studio/environment_pipeline_screen.dart';
+import 'package:lokara_ui/features/create_studio/import_project_pipeline_screen.dart';
+import 'package:lokara_ui/features/create_studio/new_project_pipeline_screen.dart';
+import 'package:lokara_ui/features/create_studio/scene_pipeline_screen.dart';
+import 'package:lokara_ui/features/create_studio/story_pipeline_screen.dart';
+import 'package:lokara_ui/features/create_studio/world_generator_pipeline_screen.dart';
 import 'package:lokara_ui/features/diagnostics/diagnostics_screen.dart';
 import 'package:lokara_ui/features/home/home_screen.dart';
 import 'package:lokara_ui/features/library/library_screen.dart';
@@ -4410,51 +4419,36 @@ void main() {
       expect(backCalls, 1);
 
       for (final label in const [
-        'AI models for every creative task',
-        'Device Fit',
-        'Auto-Setup Agents',
-        'Recommended',
-        'Ministral 3 3B',
-        'Phone Memory Storage',
-        'Starter Pack (6.4 GB)',
-        'Models by Task',
-        'Story and Narrative',
+        'Phone-memory AI models · load on demand',
+        'Download/LOKARA/Models',
+        'Folder',
+        'Link File',
+        'Auto-Setup',
+        'Plan',
+        'All Models (29)',
         'Qwen3.5 2B',
         'Gemma 4 E2B',
         'Granite 4.1 3B',
-        'World and Environment',
-        'Character and Animation',
-        'Camera and Cinematic',
-        'Image Understanding',
-        'Depth Estimation',
-        'Voice, Dialogue and Sound',
-        'Stable Audio Open Small',
-        'Picture Generation',
-        'Upscale and Finish',
-        '3D Objects and Humans',
-        'Cut-outs and Tracking',
-        'Indian Languages (Malayalam first)',
-        'Studio Packs (Laptop-Made)',
-        'Installed Models',
-        'Check Updates',
+        'Refresh Ready',
         'Manage Storage',
       ]) {
         expect(find.text(label), findsWidgets);
       }
 
-      // Open Agent Plan -> shows RAM-tier specialist binding
-      await tester.tap(find.textContaining('Agent Plan ('));
+      // Open Plan -> shows RAM-tier specialist binding
+      await tester.tap(find.text('Plan'));
       await tester.pump();
       expect(find.textContaining('Story Planner →'), findsOneWidget);
 
-      // Filter by Depth -> hides Story and Narrative
-      final depthChip = find.text('Depth').first;
+      // Filter by Depth -> shows Depth header and hides unrelated Story-only model
+      final depthChip = find.widgetWithText(ChoiceChip, 'Depth');
       await tester.ensureVisible(depthChip);
       await tester.pumpAndSettle();
       await tester.tap(depthChip);
-      await tester.pump();
-      expect(find.text('Depth Estimation'), findsOneWidget);
-      expect(find.text('Story and Narrative'), findsNothing);
+      await tester.pumpAndSettle();
+      expect(find.text('Depth (3)'), findsOneWidget);
+      expect(find.text('Depth Anything V2 Small'), findsOneWidget);
+      expect(find.text('Qwen3.5 2B'), findsNothing);
     },
   );
 
@@ -5257,15 +5251,15 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(cameraChip);
       await tester.pumpAndSettle();
-      expect(find.text('Reused · shared core'), findsWidgets);
+      expect(find.text('Shared'), findsWidgets);
 
-      final visionChip = find.widgetWithText(ChoiceChip, 'Vision');
-      await tester.ensureVisible(visionChip);
+      final threeDChip = find.widgetWithText(ChoiceChip, '3D');
+      await tester.ensureVisible(threeDChip);
       await tester.pumpAndSettle();
-      await tester.tap(visionChip);
+      await tester.tap(threeDChip);
       await tester.pumpAndSettle();
-      expect(find.text('Reused · shared core'), findsWidgets);
-      expect(find.text('SmolVLM2 500M'), findsWidgets);
+      expect(find.text('Anny'), findsOneWidget);
+      expect(find.text('Source Only'), findsOneWidget);
 
       final packsChip = find.widgetWithText(ChoiceChip, 'Studio Packs');
       await tester.ensureVisible(packsChip);
@@ -5277,7 +5271,7 @@ void main() {
     },
   );
 
-  test('Fresh ModelManager has zero dummy installed models and backgroundJobEvents shares one broadcast stream', () {
+  test('Fresh ModelManager has zero dummy installed models, canonical filename matching, PERMISSION_LOST status, and shared broadcast EventChannel', () {
     final mgr = LokaraModelManager();
     expect(mgr.installedIds, isEmpty);
     expect(mgr.loadedIds, isEmpty);
@@ -5285,10 +5279,113 @@ void main() {
     expect(mgr.isInstalled('depth_anything_v2_small'), isFalse);
     expect(mgr.isInstalled('kokoro_82m'), isFalse);
 
+    expect(
+      LokaraModelManager.inferCatalogModelId('Qwen3.5-2B-Q4_K_M.gguf'),
+      'qwen3_5_2b',
+    );
+    expect(
+      LokaraModelManager.inferCatalogModelId('gemma-4-E2B-it-Q4.gguf'),
+      'gemma_4_e2b',
+    );
+    expect(
+      LokaraModelManager.inferCatalogModelId('granite-4.1-3b-Q4_K_M.gguf'),
+      'granite_4_1_3b',
+    );
+    expect(mgr.findById('anny')?.isSourceOnly, isTrue);
+
+    final lost = LokaraModelLocation.fromMap({
+      'modelId': 'qwen3_5_2b',
+      'category': 'story',
+      'fileName': 'Qwen3.5-2B-Q4_K_M.gguf',
+      'fileFormat': 'gguf',
+      'uri': 'content://provider/doc/123',
+      'displayPath': 'Download/Qwen3.5-2B-Q4_K_M.gguf',
+      'sizeBytes': 1400000000,
+      'sha256': 'a' * 64,
+      'storageKind': 'saf_uri',
+      'persistableGranted': false,
+      'status': 'PERMISSION_LOST',
+      'registeredAtUtc': '2026-12-25T08:00:00Z',
+    });
+    expect(lost.isReady, isFalse);
+    expect(lost.needsRelink, isTrue);
+    expect(lost.persistableGranted, isFalse);
+
+    // Honest router fallback when no model is ready on phone memory
+    final slot = LokaraPipelineRouter.resolveSlot(mgr, 'story_outline');
+    expect(slot.hasReadyModel, isFalse);
+    expect(slot.statusLabel, contains('Rule-Based Planner'));
+
+    final voiceSlot = LokaraPipelineRouter.resolveSlot(mgr, 'voice_tts');
+    expect(voiceSlot.hasReadyModel, isFalse);
+    expect(voiceSlot.statusLabel, contains('TTS'));
+
     // Multiple listeners (modelManager + languageManager) must share one broadcast stream
     final s1 = LokaraPlatformChannels.backgroundJobEvents();
     final s2 = LokaraPlatformChannels.backgroundJobEvents();
     expect(identical(s1, s2), isTrue);
     expect(s1.isBroadcast, isTrue);
+  });
+
+  testWidgets('All 7 independent creation pipeline screens render cleanly', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(390, 844);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final ctrl = LokaraStudioController();
+    addTearDown(ctrl.dispose);
+    final theme = LokaraThemeFactory.buildThemeData(
+      family: LokaraThemeFamily.values.first,
+      mode: LokaraThemeMode.dark,
+    );
+
+    final screens = <(String, Widget)>[
+      ('New Project', NewProjectPipelineScreen(controller: ctrl)),
+      ('New Story', StoryPipelineScreen(controller: ctrl)),
+      ('New Scene', ScenePipelineScreen(controller: ctrl)),
+      ('Generate World', WorldGeneratorPipelineScreen(controller: ctrl)),
+      ('Create Character', CharacterPipelineScreen(controller: ctrl)),
+      ('Create Environment', EnvironmentPipelineScreen(controller: ctrl)),
+      ('Import Project', ImportProjectPipelineScreen(controller: ctrl)),
+    ];
+
+    for (final (title, screen) in screens) {
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: Scaffold(body: screen),
+        ),
+      );
+      await tester.pump();
+      expect(find.text(title), findsWidgets, reason: title);
+    }
+
+    // Verify story artifact markdown export helper
+    const story = LokaraStoryArtifact(
+      storyId: 's1',
+      projectId: 'p1',
+      title: 'Dawn River',
+      premise: 'A crossing at sunrise.',
+      genre: 'Adventure',
+      mood: 'Warm',
+      languageCode: 'en',
+      targetLength: '3 min',
+      logline: 'A crossing at sunrise.',
+      beats: [
+        LokaraStoryBeat(
+          index: 1,
+          actTitle: 'Act I',
+          sceneTitle: 'Foggy Trail',
+          location: 'Forest',
+          summary: 'The traveller steps onto the wet trail.',
+        ),
+      ],
+      engineUsed: 'Rule-Based Planner (Rust)',
+      updatedAtUtc: '2026-12-25T10:00:00Z',
+    );
+    expect(story.toScriptMarkdown(), contains('# Dawn River'));
+    expect(story.toScriptMarkdown(), contains('Foggy Trail'));
   });
 }

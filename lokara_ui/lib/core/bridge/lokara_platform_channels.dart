@@ -1105,4 +1105,14 @@ class LokaraPlatformChannels {
       return false;
     }
   }
+
+  static Future<Map<String, dynamic>?> importProjectArchiveOrManifest() async {
+    try {
+      return await _modelStorageChannel.invokeMapMethod<String, dynamic>(
+        'importProjectBundle',
+      );
+    } on MissingPluginException {
+      return null;
+    }
+  }
 }

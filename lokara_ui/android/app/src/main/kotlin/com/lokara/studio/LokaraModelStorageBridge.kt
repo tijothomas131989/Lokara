@@ -77,7 +77,9 @@ class LokaraModelStorageBridge(private val activity: Activity) {
             displayPath: String,
             sizeBytes: Long,
             sha256: String,
-            storageKind: String
+            storageKind: String,
+            persistableGranted: Boolean = true,
+            status: String = "READY"
         ) {
             synchronized(registryLock) {
                 val root = loadRegistryLocked(context)
@@ -94,9 +96,24 @@ class LokaraModelStorageBridge(private val activity: Activity) {
                         put("sizeBytes", sizeBytes)
                         put("sha256", sha256)
                         put("storageKind", storageKind)
+                        put("persistableGranted", persistableGranted)
+                        put("status", status)
+                        put("lastVerifiedUtc", nowUtcIso())
                         put("registeredAtUtc", nowUtcIso())
                     }
                 )
+                saveRegistryLocked(context, root)
+            }
+        }
+
+        private fun updateStatusLocked(context: Context, modelId: String, status: String, persistableGranted: Boolean) {
+            synchronized(registryLock) {
+                val root = loadRegistryLocked(context)
+                val models = root.optJSONObject("models") ?: return
+                val m = models.optJSONObject(modelId) ?: return
+                m.put("status", status)
+                m.put("persistableGranted", persistableGranted)
+                m.put("lastVerifiedUtc", nowUtcIso())
                 saveRegistryLocked(context, root)
             }
         }
@@ -120,6 +137,9 @@ class LokaraModelStorageBridge(private val activity: Activity) {
                         "sizeBytes" to m.optLong("sizeBytes", 0L),
                         "sha256" to m.optString("sha256"),
                         "storageKind" to m.optString("storageKind"),
+                        "persistableGranted" to m.optBoolean("persistableGranted", true),
+                        "status" to m.optString("status", "READY"),
+                        "lastVerifiedUtc" to m.optString("lastVerifiedUtc", m.optString("registeredAtUtc")),
                         "registeredAtUtc" to m.optString("registeredAtUtc")
                     )
                 }
@@ -146,33 +166,61 @@ class LokaraModelStorageBridge(private val activity: Activity) {
             val snap = getRegistrySnapshot(context)
             @Suppress("UNCHECKED_CAST")
             val models = snap["models"] as? Map<String, Map<String, Any?>> ?: emptyMap()
-            val entry = models[modelId] ?: return mapOf("exists" to false, "reason" to "Location not registered.")
+            val entry = models[modelId] ?: return mapOf("exists" to false, "status" to "MISSING", "reason" to "Location not registered.")
             val uriStr = entry["uri"] as? String ?: ""
             val storageKind = entry["storageKind"] as? String ?: ""
             val displayPath = entry["displayPath"] as? String ?: ""
+            var persistableOk = (entry["persistableGranted"] as? Boolean) ?: true
+            var status = "MISSING"
+            var readable = false
 
-            val readable = try {
+            try {
                 when {
                     uriStr.startsWith("content://") -> {
                         val u = Uri.parse(uriStr)
-                        context.contentResolver.openFileDescriptor(u, "r")?.use { true } ?: false
+                        if (storageKind == "saf_uri") {
+                            persistableOk = context.contentResolver.persistedUriPermissions.any {
+                                it.uri == u && it.isReadPermission
+                            }
+                        }
+                        readable = context.contentResolver.openFileDescriptor(u, "r")?.use { true } ?: false
+                        status = if (readable) "READY" else if (!persistableOk) "PERMISSION_LOST" else "MISSING"
                     }
-                    uriStr.startsWith("file://") -> File(Uri.parse(uriStr).path ?: "").let { it.exists() && it.canRead() }
-                    displayPath.startsWith("/") -> File(displayPath).let { it.exists() && it.canRead() }
-                    else -> false
+                    uriStr.startsWith("file://") -> {
+                        readable = File(Uri.parse(uriStr).path ?: "").let { it.exists() && it.canRead() }
+                        status = if (readable) "READY" else "MISSING"
+                    }
+                    displayPath.startsWith("/") -> {
+                        readable = File(displayPath).let { it.exists() && it.canRead() }
+                        status = if (readable) "READY" else "MISSING"
+                    }
                 }
+            } catch (_: SecurityException) {
+                readable = false
+                persistableOk = false
+                status = "PERMISSION_LOST"
             } catch (_: Throwable) {
-                false
+                readable = false
+                status = if (!persistableOk) "PERMISSION_LOST" else "MISSING"
+            }
+
+            updateStatusLocked(context, modelId, status, persistableOk)
+            val reason = when (status) {
+                "READY" -> "Ready on phone memory (loads into RAM on demand)."
+                "PERMISSION_LOST" -> "Android revoked access to this file. Tap Relink to grant access again."
+                else -> "File moved or deleted from phone memory. Tap Relink to locate it."
             }
             return mapOf(
                 "exists" to readable,
+                "status" to status,
+                "persistableGranted" to persistableOk,
                 "modelId" to modelId,
                 "uri" to uriStr,
                 "displayPath" to displayPath,
                 "storageKind" to storageKind,
                 "sizeBytes" to (entry["sizeBytes"] ?: 0L),
                 "sha256" to (entry["sha256"] ?: ""),
-                "reason" to if (readable) "Ready on phone memory (loads into RAM on demand)." else "File missing or moved from phone memory."
+                "reason" to reason
             )
         }
 
@@ -460,12 +508,17 @@ class LokaraModelStorageBridge(private val activity: Activity) {
         }
 
         // Persist permission so LOKARA can load this file from phone memory on demand after restarts
+        var persistableGranted = false
         try {
             activity.contentResolver.takePersistableUriPermission(
                 uri,
                 Intent.FLAG_GRANT_READ_URI_PERMISSION
             )
+            persistableGranted = activity.contentResolver.persistedUriPermissions.any {
+                it.uri == uri && it.isReadPermission
+            }
         } catch (_: Throwable) {
+            persistableGranted = false
         }
 
         executor.execute {
@@ -488,7 +541,8 @@ class LokaraModelStorageBridge(private val activity: Activity) {
                 }
                 val ext = displayName.substringAfterLast('.', "gguf").lowercase(Locale.US)
                 val modelId = requestedModelId.ifBlank {
-                    displayName.substringBeforeLast('.').lowercase(Locale.US).replace(Regex("[^a-z0-9_]+"), "_")
+                    inferCatalogModelId(displayName)
+                        ?: displayName.substringBeforeLast('.').lowercase(Locale.US).replace(Regex("[^a-z0-9_]+"), "_")
                 }
 
                 // Zero-copy SHA-256 verification directly from phone memory (O(1) RAM, 0 MB copied into app!)
@@ -518,7 +572,9 @@ class LokaraModelStorageBridge(private val activity: Activity) {
                     displayPath = displayPath,
                     sizeBytes = total,
                     sha256 = sha,
-                    storageKind = "saf_uri"
+                    storageKind = "saf_uri",
+                    persistableGranted = persistableGranted,
+                    status = "READY"
                 )
 
                 activity.runOnUiThread {
@@ -532,7 +588,9 @@ class LokaraModelStorageBridge(private val activity: Activity) {
                             "path" to displayPath,
                             "sizeBytes" to total,
                             "sha256" to sha,
-                            "storageKind" to "saf_uri"
+                            "storageKind" to "saf_uri",
+                            "persistableGranted" to persistableGranted,
+                            "status" to "READY"
                         )
                     )
                 }
@@ -543,6 +601,48 @@ class LokaraModelStorageBridge(private val activity: Activity) {
             }
         }
         return true
+    }
+
+    private fun inferCatalogModelId(fileName: String): String? {
+        val norm = fileName.lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "")
+        val rules = listOf(
+            "qwen352b" to "qwen3_5_2b",
+            "qwen35" to "qwen3_5_2b",
+            "gemma4e2b" to "gemma_4_e2b",
+            "gemma4" to "gemma_4_e2b",
+            "granite413b" to "granite_4_1_3b",
+            "granite41" to "granite_4_1_3b",
+            "phi4mini" to "phi_4_mini_3_8b",
+            "ministral33b" to "ministral_3_3b",
+            "ministral3" to "ministral_3_3b",
+            "smollm3" to "smollm3_3b",
+            "smolvlm2500m" to "smolvlm2_500m",
+            "smolvlm2" to "smolvlm2_500m",
+            "depthanythingv2" to "depth_anything_v2_small",
+            "depthanything3" to "depth_anything_3_small",
+            "da3small" to "depth_anything_3_small",
+            "midasv21" to "midas_v2_1_small",
+            "midas" to "midas_v2_1_small",
+            "kokoro82m" to "kokoro_82m",
+            "kokoro" to "kokoro_82m",
+            "stableaudio" to "stable_audio_open_small",
+            "whispersmallml" to "whisper_small_ml",
+            "whispermalayalam" to "whisper_small_ml",
+            "whisperbase" to "whisper_base",
+            "realisticvision" to "realistic_vision_v6_lcm",
+            "cyberrealistic" to "cyberrealistic_sd15",
+            "sanasprint" to "sana_sprint_0_6b",
+            "realesrganx4" to "realesrgan_x4plus",
+            "x4v3" to "realesrgan_general_x4v3",
+            "triposr" to "triposr",
+            "anny" to "anny",
+            "edgetam" to "edgetam",
+            "mobilesam" to "mobilesam",
+            "u2netp" to "u2netp",
+            "indictrans2" to "indictrans2_distilled_200m",
+            "indicf5" to "indic_f5"
+        )
+        return rules.firstOrNull { norm.contains(it.first) }?.second
     }
 
     fun shutdown() {
