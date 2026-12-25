@@ -422,6 +422,57 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
                             }),
                             onOpenWorldLogic: () => _selectTab(6),
                             onOpenLibrary: () => _selectTab(4),
+                            onOpenNewStory: () => setState(() {
+                              _selectedIndex = 2;
+                              _viewingProjectDetail = false;
+                              _createSubpage = 'new_story';
+                            }),
+                            onOpenNewScene: () => setState(() {
+                              _promotedBeat = null;
+                              _selectedIndex = 2;
+                              _viewingProjectDetail = false;
+                              _createSubpage = 'new_scene';
+                            }),
+                            onOpenGenerateWorld: () => setState(() {
+                              _selectedIndex = 2;
+                              _viewingProjectDetail = false;
+                              _createSubpage = 'generate_world';
+                            }),
+                            onOpenCreateCharacter: () => setState(() {
+                              _selectedIndex = 2;
+                              _viewingProjectDetail = false;
+                              _createSubpage = 'create_character';
+                            }),
+                            onOpenCreateEnvironment: () => setState(() {
+                              _selectedIndex = 2;
+                              _viewingProjectDetail = false;
+                              _createSubpage = 'create_environment';
+                            }),
+                            onOpenCharacterStudio: () => setState(() {
+                              _selectedIndex = 3;
+                              _viewingProjectDetail = false;
+                              _studioSubpage = 'character';
+                            }),
+                            onOpenCameraStudio: () => setState(() {
+                              _selectedIndex = 3;
+                              _viewingProjectDetail = false;
+                              _studioSubpage = 'camera';
+                            }),
+                            onOpenLightingStudio: () => setState(() {
+                              _selectedIndex = 3;
+                              _viewingProjectDetail = false;
+                              _studioSubpage = 'lighting';
+                            }),
+                            onOpenTimelineEditor: () => setState(() {
+                              _selectedIndex = 3;
+                              _viewingProjectDetail = false;
+                              _studioSubpage = 'timeline';
+                            }),
+                            onOpenExportCenter: () => setState(() {
+                              _selectedIndex = 3;
+                              _viewingProjectDetail = false;
+                              _studioSubpage = 'export';
+                            }),
                           )
                         : ProjectsHomeScreen(
                             controller: _studioController,

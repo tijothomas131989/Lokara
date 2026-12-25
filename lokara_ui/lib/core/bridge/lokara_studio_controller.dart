@@ -4021,12 +4021,17 @@ explanation: "$safeExpl"
         summary: 'Phase 8 deterministic fixed-step rigid-body, capsule grounding, wind/weather & buoyancy solver wired via FFI (optional Rapier3D deferred).',
         latencyMs: 1,
       ),
-      const LokaraSubsystemHealth(
+      LokaraSubsystemHealth(
         id: 'model_hub',
         name: 'Model Hub & Local Model Storage',
-        status: LokaraSubsystemStatus.healthy,
+        status: modelManager.modelLocations.values.any((l) => l.needsRelink)
+            ? LokaraSubsystemStatus.warning
+            : LokaraSubsystemStatus.healthy,
         severity: LokaraSeverity.low,
-        summary: '13 categories · 29 unique models, zero-copy phone-memory storage, shared download event bus & SHA-256 verification wired.',
+        summary:
+            '13 categories · 29 unique models (${modelManager.installedIds.length} ready, '
+            '${modelManager.modelLocations.values.where((l) => l.needsRelink).length} need relink, '
+            '1 source-only: Anny); zero-copy phone-memory storage & SHA-256 verification wired.',
         latencyMs: 1,
       ),
       const LokaraSubsystemHealth(

@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
+import '../../core/bridge/lokara_native_bridge.dart';
 import '../../core/bridge/lokara_studio_controller.dart';
 import '../../core/design_system/layout/window_size_class.dart';
 import '../../core/design_system/theme/lokara_color_tokens.dart';
@@ -108,6 +111,21 @@ class _ScenePipelineScreenState extends State<ScenePipelineScreen> {
         widget.controller.modelManager,
         'shot_list',
       );
+      var cineEngine = engine;
+      var validated = true;
+      final cineRaw = LokaraNativeBridge.instance.tryRunCinematographyDemo(
+        title.hashCode.abs() % 99999 + 1,
+      );
+      if (cineRaw != null) {
+        try {
+          final decoded = jsonDecode(cineRaw) as Map<String, dynamic>;
+          if (decoded['ok'] == true) {
+            cineEngine = 'Rust FFI + $engine';
+          } else {
+            validated = false;
+          }
+        } catch (_) {}
+      }
       final artifact = LokaraSceneArtifact(
         sceneId: LokaraPipelineWorkspaceStore.safeId(title),
         projectId: pid,
@@ -126,8 +144,8 @@ class _ScenePipelineScreenState extends State<ScenePipelineScreen> {
           'Ambience: $_weather @ ${_locationCtrl.text.trim()}',
           'Dialogue/VO track ready for Timeline',
         ],
-        physicsValidated: true,
-        engineUsed: engine,
+        physicsValidated: validated,
+        engineUsed: cineEngine,
         updatedAtUtc: DateTime.now().toUtc().toIso8601String(),
       );
       await LokaraPipelineWorkspaceStore.saveScene(

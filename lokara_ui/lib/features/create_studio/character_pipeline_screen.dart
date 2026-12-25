@@ -1,5 +1,8 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
+import '../../core/bridge/lokara_native_bridge.dart';
 import '../../core/bridge/lokara_platform_channels.dart';
 import '../../core/bridge/lokara_studio_controller.dart';
 import '../../core/design_system/layout/window_size_class.dart';
@@ -77,6 +80,21 @@ class _CharacterPipelineScreenState extends State<CharacterPipelineScreen> {
         widget.controller.modelManager,
         'character_design',
       );
+      var rigEngine = engine;
+      var rigPreset = 'Procedural Rust Humanoid ($_ageGroup · $_buildType)';
+      final pathRaw = LokaraNativeBridge.instance.tryRunCharacterPathDemo(
+        name.hashCode.abs() % 99999 + 1,
+      );
+      if (pathRaw != null) {
+        try {
+          final decoded = jsonDecode(pathRaw) as Map<String, dynamic>;
+          if (decoded['ok'] == true) {
+            rigEngine = 'Rust FFI + $engine';
+            rigPreset =
+                'Rust IK/Path Humanoid ($_ageGroup · $_buildType · validated)';
+          }
+        } catch (_) {}
+      }
       final artifact = LokaraCharacterArtifact(
         characterId: LokaraPipelineWorkspaceStore.safeId(name),
         projectId: pid,
@@ -87,12 +105,12 @@ class _CharacterPipelineScreenState extends State<CharacterPipelineScreen> {
         buildType: _buildType,
         traits: _traitsCtrl.text.trim(),
         outfit: _outfitCtrl.text.trim(),
-        rigPreset: 'Procedural Rust Humanoid ($_ageGroup · $_buildType)',
+        rigPreset: rigPreset,
         voiceEngine: voiceSlot.statusLabel,
         languageCode: lang,
         sampleLine: _lineCtrl.text.trim(),
         animations: _animations.toList(),
-        engineUsed: engine,
+        engineUsed: rigEngine,
         updatedAtUtc: DateTime.now().toUtc().toIso8601String(),
       );
       await LokaraPipelineWorkspaceStore.saveCharacter(

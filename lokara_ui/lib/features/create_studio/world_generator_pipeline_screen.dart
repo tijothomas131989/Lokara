@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import '../../core/bridge/lokara_native_bridge.dart';
 import '../../core/bridge/lokara_studio_controller.dart';
 import '../../core/design_system/layout/window_size_class.dart';
 import '../../core/design_system/theme/lokara_color_tokens.dart';
@@ -69,6 +71,32 @@ class _WorldGeneratorPipelineScreenState
       final rulesCount = widget.controller.rules.isNotEmpty
           ? widget.controller.rules.length
           : 11;
+      var validatedRules = rulesCount;
+      var rustEngineNote = engine;
+      final previewRaw = LokaraNativeBridge.instance
+          .tryGenerateIntegratedWorldPreview(
+            _seed,
+            _hydrology == 'Dry Highlands' ? -1.5 : 0.0,
+            _biome == 'Alpine Tundra' ? 8.5 : 3.2,
+            _arch == 'Watchtower' ? 3 : 1,
+          );
+      if (previewRaw != null) {
+        try {
+          final decoded = jsonDecode(previewRaw) as Map<String, dynamic>;
+          if (decoded['ok'] == true) {
+            rustEngineNote = 'Rust FFI + $engine';
+          }
+        } catch (_) {}
+      }
+      final logicRaw = LokaraNativeBridge.instance.tryRunLogicScenarioSuite();
+      if (logicRaw != null) {
+        try {
+          final decoded = jsonDecode(logicRaw) as Map<String, dynamic>;
+          final data = decoded['data'] as Map<String, dynamic>?;
+          final passed = (data?['passed'] as num?)?.toInt();
+          if (passed != null && passed > 0) validatedRules = passed;
+        } catch (_) {}
+      }
       final artifact = LokaraWorldArtifact(
         worldId: 'world_$_seed',
         projectId: pid,
@@ -81,9 +109,9 @@ class _WorldGeneratorPipelineScreenState
         biome: _biome,
         architectureStyle: _arch,
         qualityTier: widget.controller.appSettings.defaultQuality,
-        rulesPassed: rulesCount,
+        rulesPassed: validatedRules,
         pbrSurfaceCount: 8,
-        engineUsed: engine,
+        engineUsed: rustEngineNote,
         updatedAtUtc: DateTime.now().toUtc().toIso8601String(),
       );
       await LokaraPipelineWorkspaceStore.saveWorld(

@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -5388,4 +5390,215 @@ void main() {
     expect(story.toScriptMarkdown(), contains('# Dawn River'));
     expect(story.toScriptMarkdown(), contains('Foggy Trail'));
   });
+
+  test('LokaraPipelineWorkspaceStore round-trips story, scene, world, character, environment', () async {
+    final tmp = Directory.systemTemp.createTempSync('lokara_pipeline_test_');
+    addTearDown(() {
+      if (tmp.existsSync()) tmp.deleteSync(recursive: true);
+    });
+    final root = tmp.path;
+    const pid = 'river_valley';
+
+    await LokaraPipelineWorkspaceStore.seedProjectWorkspace(
+      root,
+      pid,
+      title: 'River Valley',
+      format: 'Short Film',
+      languageCode: 'en',
+      qualityTier: 'balanced',
+      template: 'Mountain Valley',
+    );
+    await LokaraPipelineWorkspaceStore.saveStory(
+      root,
+      const LokaraStoryArtifact(
+        storyId: 's1',
+        projectId: pid,
+        title: 'Dawn Crossing',
+        premise: 'A traveller crosses the misty river.',
+        genre: 'Adventure',
+        mood: 'Calm',
+        languageCode: 'en',
+        targetLength: '3 min',
+        logline: 'A traveller crosses the misty river.',
+        beats: [
+          LokaraStoryBeat(
+            index: 1,
+            actTitle: 'Act I',
+            sceneTitle: 'River Bank',
+            location: 'Valley',
+            summary: 'Footsteps in wet grass.',
+          ),
+        ],
+        engineUsed: 'Rule-Based Planner (Rust)',
+        updatedAtUtc: '2026-12-25T11:00:00Z',
+      ),
+    );
+    await LokaraPipelineWorkspaceStore.saveScene(
+      root,
+      const LokaraSceneArtifact(
+        sceneId: 'sc1',
+        projectId: pid,
+        title: 'River Bank',
+        locationLabel: 'Valley',
+        lightingMood: 'Dawn',
+        weather: 'Mist',
+        castNames: ['Aarav'],
+        shots: [
+          LokaraShotSpec(
+            index: 1,
+            shotType: 'Wide',
+            focalLengthMm: 24,
+            durationSec: 5.0,
+            cameraMove: 'Dolly',
+            description: 'Establish river bank.',
+          ),
+        ],
+        audioCues: ['Water ambience'],
+        physicsValidated: true,
+        engineUsed: 'Rust FFI + Built-in Shot Planner',
+        updatedAtUtc: '2026-12-25T11:01:00Z',
+      ),
+    );
+    await LokaraPipelineWorkspaceStore.saveWorld(
+      root,
+      const LokaraWorldArtifact(
+        worldId: 'w1',
+        projectId: pid,
+        title: 'River World',
+        prompt: 'Misty valley',
+        seed: 42,
+        layoutMode: 'Valley',
+        terrainProfile: 'Hills',
+        hydrologyMode: 'River',
+        biome: 'Temperate',
+        architectureStyle: 'Stone',
+        qualityTier: 'balanced',
+        rulesPassed: 11,
+        pbrSurfaceCount: 8,
+        engineUsed: 'Rust FFI',
+        updatedAtUtc: '2026-12-25T11:02:00Z',
+      ),
+    );
+    await LokaraPipelineWorkspaceStore.saveCharacter(
+      root,
+      const LokaraCharacterArtifact(
+        characterId: 'aarav',
+        projectId: pid,
+        name: 'Aarav',
+        role: 'Traveller',
+        ageGroup: 'Adult',
+        heightCm: 172,
+        buildType: 'Athletic',
+        traits: 'Calm',
+        outfit: 'Cloak',
+        rigPreset: 'Rust IK/Path Humanoid',
+        voiceEngine: 'System TTS',
+        languageCode: 'en',
+        sampleLine: 'Hello valley.',
+        animations: ['Idle', 'Walk'],
+        engineUsed: 'Rust FFI',
+        updatedAtUtc: '2026-12-25T11:03:00Z',
+      ),
+    );
+    await LokaraPipelineWorkspaceStore.saveEnvironment(
+      root,
+      const LokaraEnvironmentArtifact(
+        environmentId: 'misty_bank',
+        projectId: pid,
+        name: 'Misty Bank',
+        setting: 'Exterior',
+        prompt: 'Dawn fog',
+        backdropMode: '2.5D',
+        depthParallax: true,
+        timeOfDay: 'Dawn',
+        weather: 'Mist',
+        lightingMood: 'Soft',
+        dressingKit: ['Reeds'],
+        ambienceCue: 'River',
+        engineUsed: 'Rust FFI',
+        updatedAtUtc: '2026-12-25T11:04:00Z',
+      ),
+    );
+
+    final loaded = await LokaraPipelineWorkspaceStore.loadStory(root, pid);
+    expect(loaded, isNotNull);
+    expect(loaded!.title, 'Dawn Crossing');
+    expect(loaded.beats.single.sceneTitle, 'River Bank');
+
+    final scenes = await LokaraPipelineWorkspaceStore.listArtifactJson(
+      root,
+      pid,
+      'scenes',
+    );
+    expect(scenes.length, 1);
+    expect(scenes.single['title'], 'River Bank');
+
+    final counts = await LokaraPipelineWorkspaceStore.countWorkspaceArtifacts(
+      root,
+      pid,
+    );
+    expect(counts.stories, 1);
+    expect(counts.scenes, 1);
+    expect(counts.worlds, 1);
+    expect(counts.characters, 1);
+    expect(counts.environments, 1);
+  });
+
+  testWidgets(
+    'ProjectDetailScreen routes Story, Characters, Cameras, Exports to dedicated callbacks',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      final theme = LokaraThemeFactory.buildThemeData(
+        family: LokaraThemeFamily.values.first,
+        mode: LokaraThemeMode.dark,
+      );
+
+      var logicHits = 0;
+      var storyHits = 0;
+      var sceneHits = 0;
+      var charHits = 0;
+      var camHits = 0;
+      var exportHits = 0;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: Scaffold(
+            body: ProjectDetailScreen(
+              controller: ctrl,
+              onBack: () {},
+              onOpenEditor: () {},
+              onOpenWorldLogic: () => logicHits++,
+              onOpenNewStory: () => storyHits++,
+              onOpenNewScene: () => sceneHits++,
+              onOpenCharacterStudio: () => charHits++,
+              onOpenCameraStudio: () => camHits++,
+              onOpenExportCenter: () => exportHits++,
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      for (final (finder, check) in <(Finder, VoidCallback)>[
+        (find.text('Story and Script').first, () => expect(storyHits, 1)),
+        (find.text('Characters').last, () => expect(charHits, 1)),
+        (find.text('Cameras').first, () => expect(camHits, 1)),
+        (find.text('Exports').first, () => expect(exportHits, 1)),
+        (find.text('+ New Scene').first, () => expect(sceneHits, 1)),
+      ]) {
+        await tester.ensureVisible(finder);
+        await tester.pumpAndSettle();
+        await tester.tap(finder);
+        await tester.pump();
+        check();
+      }
+      expect(logicHits, 0);
+    },
+  );
 }

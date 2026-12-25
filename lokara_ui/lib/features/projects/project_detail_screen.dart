@@ -6,6 +6,7 @@ import '../../core/design_system/layout/window_size_class.dart';
 import '../../core/design_system/theme/lokara_color_tokens.dart';
 import '../../core/design_system/theme/lokara_gradients.dart';
 import '../../core/design_system/widgets/lokara_concept_primitives.dart';
+import '../../core/pipelines/lokara_pipeline_models.dart';
 
 /// Page 7 (`ProjectDetail.dc.html`) — 20-theme concept Project Detail screen
 /// wired directly to [LokaraStudioController] project storage, integrity,
@@ -20,6 +21,16 @@ class ProjectDetailScreen extends StatefulWidget {
     this.onOpenAiDirector,
     this.onOpenWorldLogic,
     this.onOpenLibrary,
+    this.onOpenNewStory,
+    this.onOpenNewScene,
+    this.onOpenGenerateWorld,
+    this.onOpenCreateCharacter,
+    this.onOpenCreateEnvironment,
+    this.onOpenCameraStudio,
+    this.onOpenCharacterStudio,
+    this.onOpenLightingStudio,
+    this.onOpenTimelineEditor,
+    this.onOpenExportCenter,
     this.coverAsset = 'assets/concept/project_detail/cover_great_flood.jpg',
     this.kindLabel = '3D World',
   });
@@ -31,6 +42,16 @@ class ProjectDetailScreen extends StatefulWidget {
   final VoidCallback? onOpenAiDirector;
   final VoidCallback? onOpenWorldLogic;
   final VoidCallback? onOpenLibrary;
+  final VoidCallback? onOpenNewStory;
+  final VoidCallback? onOpenNewScene;
+  final VoidCallback? onOpenGenerateWorld;
+  final VoidCallback? onOpenCreateCharacter;
+  final VoidCallback? onOpenCreateEnvironment;
+  final VoidCallback? onOpenCameraStudio;
+  final VoidCallback? onOpenCharacterStudio;
+  final VoidCallback? onOpenLightingStudio;
+  final VoidCallback? onOpenTimelineEditor;
+  final VoidCallback? onOpenExportCenter;
   final String coverAsset;
   final String kindLabel;
 
@@ -41,8 +62,52 @@ class ProjectDetailScreen extends StatefulWidget {
 class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
   bool _isFavourite = false;
   bool _autoSaveSession = true;
+  ({int stories, int scenes, int worlds, int characters, int environments})
+  _artifactCounts = (
+    stories: 0,
+    scenes: 0,
+    worlds: 0,
+    characters: 0,
+    environments: 0,
+  );
+  List<Map<String, dynamic>> _savedScenes = const [];
+  String _loadedProjectId = '';
 
   LokaraStudioController get controller => widget.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshWorkspaceArtifacts();
+  }
+
+  @override
+  void didUpdateWidget(covariant ProjectDetailScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (_loadedProjectId != widget.controller.activeProject.projectId) {
+      _refreshWorkspaceArtifacts();
+    }
+  }
+
+  Future<void> _refreshWorkspaceArtifacts() async {
+    final pid = widget.controller.activeProject.projectId;
+    final dataRoot = widget.controller.runtimeDataDir;
+    _loadedProjectId = pid;
+    final counts = await LokaraPipelineWorkspaceStore.countWorkspaceArtifacts(
+      dataRoot,
+      pid,
+    );
+    final scenes = await LokaraPipelineWorkspaceStore.listArtifactJson(
+      dataRoot,
+      pid,
+      'scenes',
+    );
+    if (!mounted || pid != widget.controller.activeProject.projectId) return;
+    setState(() {
+      _artifactCounts = counts;
+      _savedScenes = scenes;
+    });
+  }
 
   int _computeProgressPercent(LokaraProjectSummary project) {
     final base =
@@ -317,17 +382,48 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
     final project = controller.activeProject;
     final gold = LokaraConceptPalette.goldMid(context);
     final progressPct = _computeProgressPercent(project);
-    final sceneCount = (project.nodeCount > 0 ? project.nodeCount : 18).clamp(
-      3,
-      99,
+    final sceneCount = _artifactCounts.scenes;
+    final storyCount = _artifactCounts.stories;
+    final castCount = _artifactCounts.characters;
+    final worldCount = _artifactCounts.worlds;
+    final envCount = _artifactCounts.environments;
+    final shotCount = _savedScenes.fold<int>(
+      0,
+      (sum, s) => sum + ((s['shots'] as List<dynamic>?)?.length ?? 0),
     );
-    const durationLabel = '12m 40s';
-    const castCount = 6;
-    final assetCount = project.nodeCount > 0 ? project.nodeCount : 142;
+    final audioCueCount = _savedScenes.fold<int>(
+      0,
+      (sum, s) => sum + ((s['audioCues'] as List<dynamic>?)?.length ?? 0),
+    );
+    final totalDurationSec = _savedScenes.fold<double>(
+      0.0,
+      (sum, s) => sum + ((s['totalDurationSec'] as num?)?.toDouble() ?? 0.0),
+    );
+    final durationLabel = totalDurationSec <= 0
+        ? '—'
+        : '${(totalDurationSec ~/ 60)}m ${(totalDurationSec % 60).round().toString().padLeft(2, '0')}s';
+    final assetCount =
+        project.nodeCount + storyCount + sceneCount + castCount + envCount;
 
     final openStudio = widget.onOpenStudio ?? widget.onOpenEditor;
     final openAiDirector = widget.onOpenAiDirector ?? openStudio;
     final openLogic = widget.onOpenWorldLogic ?? widget.onOpenEditor;
+    final openStory = widget.onOpenNewStory ?? openLogic;
+    final openScene = widget.onOpenNewScene ?? openStudio;
+    final openWorld =
+        (project.nodeCount == 0 && widget.onOpenGenerateWorld != null)
+        ? widget.onOpenGenerateWorld!
+        : () {
+            controller.openProject(project.projectId);
+            widget.onOpenEditor();
+          };
+    final openCharacters =
+        widget.onOpenCharacterStudio ??
+        widget.onOpenCreateCharacter ??
+        openStudio;
+    final openCameras = widget.onOpenCameraStudio ?? openStudio;
+    final openTimeline = widget.onOpenTimelineEditor ?? openStudio;
+    final openExports = widget.onOpenExportCenter ?? openStudio;
     final openLibrary =
         widget.onOpenLibrary ?? () => _openStorageSheet(context, project);
 
@@ -527,8 +623,8 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
                           Icons.menu_book_rounded,
                           c.warning,
                           'Story and Script',
-                          '3 chapters',
-                          openLogic,
+                          storyCount == 1 ? '1 story' : '$storyCount stories',
+                          openStory,
                         ),
                         (
                           Icons.auto_awesome_rounded,
@@ -541,11 +637,10 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
                           Icons.public_rounded,
                           c.info,
                           'World',
-                          '${project.nodeCount} nodes',
-                          () {
-                            controller.openProject(project.projectId);
-                            widget.onOpenEditor();
-                          },
+                          worldCount > 0
+                              ? '${project.nodeCount} nodes · $worldCount gen'
+                              : '${project.nodeCount} nodes',
+                          openWorld,
                         ),
                       ],
                       [
@@ -554,21 +649,21 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
                           c.error,
                           'Characters',
                           '$castCount cast',
-                          openStudio,
+                          openCharacters,
                         ),
                         (
                           Icons.videocam_outlined,
                           c.info,
                           'Cameras',
-                          '24 shots',
-                          openStudio,
+                          '$shotCount shots',
+                          openCameras,
                         ),
                         (
                           Icons.view_timeline_outlined,
                           c.accent,
                           'Timeline',
                           '$sceneCount scenes',
-                          openStudio,
+                          openTimeline,
                         ),
                       ],
                       [
@@ -576,8 +671,8 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
                           Icons.graphic_eq_rounded,
                           c.success,
                           'Audio',
-                          '12 tracks',
-                          openStudio,
+                          '$audioCueCount cues',
+                          openTimeline,
                         ),
                         (
                           Icons.inventory_2_outlined,
@@ -590,8 +685,8 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
                           Icons.ios_share_rounded,
                           c.warning,
                           'Exports',
-                          '7 exports',
-                          openStudio,
+                          'Export Center',
+                          openExports,
                         ),
                       ],
                     ]) ...[
@@ -618,51 +713,98 @@ class _ProjectDetailScreenState extends State<ProjectDetailScreen> {
                     // SCENES
                     LokaraSectionTitleBar(
                       title: 'Scenes',
-                      actionLabel: 'See all $sceneCount ›',
-                      onAction: openStudio,
+                      actionLabel: widget.onOpenNewScene != null
+                          ? '+ New Scene'
+                          : 'See all $sceneCount ›',
+                      onAction: openScene,
                     ),
                     const SizedBox(height: 8),
                     LokaraBevelCard(
                       borderRadius: 22,
                       padding: EdgeInsets.zero,
                       child: Column(
-                        children: [
-                          _SceneRow(
-                            number: '7',
-                            title: 'The Ark Rises',
-                            meta: '0:42 · 6 shots',
-                            status: 'Ready',
-                            tone: c.success,
-                            onTap: () {
-                              controller.openProject(project.projectId);
-                              widget.onOpenEditor();
-                            },
-                          ),
-                          _rowDivider(c),
-                          _SceneRow(
-                            number: '8',
-                            title: 'Storm Gathers',
-                            meta: '0:38 · 5 shots',
-                            status: 'Rendering',
-                            tone: c.warning,
-                            onTap: () {
-                              controller.openProject(project.projectId);
-                              widget.onOpenEditor();
-                            },
-                          ),
-                          _rowDivider(c),
-                          _SceneRow(
-                            number: '9',
-                            title: 'Rising Water',
-                            meta: '0:51 · 7 shots',
-                            status: 'Draft',
-                            tone: c.textSecondary,
-                            onTap: () {
-                              controller.openProject(project.projectId);
-                              widget.onOpenEditor();
-                            },
-                          ),
-                        ],
+                        children: _savedScenes.isNotEmpty
+                            ? [
+                                for (
+                                  var i = 0;
+                                  i < _savedScenes.length && i < 6;
+                                  i++
+                                ) ...[
+                                  if (i > 0) _rowDivider(c),
+                                  Builder(
+                                    builder: (_) {
+                                      final s = _savedScenes[i];
+                                      final sTitle =
+                                          (s['title'] as String?) ??
+                                          'Untitled Scene';
+                                      final sShots =
+                                          (s['shots'] as List<dynamic>?)
+                                              ?.length ??
+                                          0;
+                                      final sDur =
+                                          ((s['totalDurationSec'] as num?) ?? 0)
+                                              .round();
+                                      final sValidated =
+                                          s['physicsValidated'] == true;
+                                      return _SceneRow(
+                                        number: '${i + 1}',
+                                        title: sTitle,
+                                        meta:
+                                            '0:${sDur.toString().padLeft(2, '0')} · $sShots shots',
+                                        status: sValidated
+                                            ? 'Validated'
+                                            : 'Draft',
+                                        tone: sValidated
+                                            ? c.success
+                                            : c.textSecondary,
+                                        onTap: () {
+                                          controller.openProject(
+                                            project.projectId,
+                                          );
+                                          widget.onOpenEditor();
+                                        },
+                                      );
+                                    },
+                                  ),
+                                ],
+                              ]
+                            : [
+                                _SceneRow(
+                                  number: '7',
+                                  title: 'The Ark Rises',
+                                  meta: '0:42 · 6 shots',
+                                  status: 'Ready',
+                                  tone: c.success,
+                                  onTap: () {
+                                    controller.openProject(project.projectId);
+                                    widget.onOpenEditor();
+                                  },
+                                ),
+                                _rowDivider(c),
+                                _SceneRow(
+                                  number: '8',
+                                  title: 'Storm Gathers',
+                                  meta: '0:38 · 5 shots',
+                                  status: 'Rendering',
+                                  tone: c.warning,
+                                  onTap: () {
+                                    controller.openProject(project.projectId);
+                                    widget.onOpenEditor();
+                                  },
+                                ),
+                                _rowDivider(c),
+                                _SceneRow(
+                                  number: '9',
+                                  title: 'Rising Water',
+                                  meta: '0:51 · 7 shots',
+                                  status: 'Draft',
+                                  tone: c.textSecondary,
+                                  onTap: () {
+                                    controller.openProject(project.projectId);
+                                    widget.onOpenEditor();
+                                  },
+                                ),
+                              ],
                       ),
                     ),
                     const SizedBox(height: 16),

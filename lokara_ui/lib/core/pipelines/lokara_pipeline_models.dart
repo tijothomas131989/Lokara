@@ -593,6 +593,61 @@ class LokaraPipelineWorkspaceStore {
     return f?.path;
   }
 
+  static Future<LokaraStoryArtifact?> loadStory(
+    String dataRoot,
+    String projectId,
+  ) async {
+    if (dataRoot.isEmpty || projectId.contains('..')) return null;
+    final pid = safeId(projectId);
+    final file = File('$dataRoot/projects/$pid/story/story.json');
+    if (!file.existsSync()) return null;
+    try {
+      final j = jsonDecode(await file.readAsString()) as Map<String, dynamic>;
+      final rawBeats = (j['beats'] as List<dynamic>?) ?? const [];
+      return LokaraStoryArtifact(
+        storyId: (j['storyId'] as String?) ?? pid,
+        projectId: (j['projectId'] as String?) ?? pid,
+        title: (j['title'] as String?) ?? 'Story',
+        premise: (j['premise'] as String?) ?? '',
+        genre: (j['genre'] as String?) ?? 'Adventure',
+        mood: (j['mood'] as String?) ?? 'Warm',
+        languageCode: (j['languageCode'] as String?) ?? 'en',
+        targetLength: (j['targetLength'] as String?) ?? '3 min',
+        logline: (j['logline'] as String?) ?? '',
+        beats: rawBeats
+            .whereType<Map<String, dynamic>>()
+            .map(LokaraStoryBeat.fromJson)
+            .toList(),
+        engineUsed: (j['engineUsed'] as String?) ?? 'Rule-Based Planner (Rust)',
+        updatedAtUtc: (j['updatedAtUtc'] as String?) ?? '',
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<List<Map<String, dynamic>>> listArtifactJson(
+    String dataRoot,
+    String projectId,
+    String subdir,
+  ) async {
+    if (dataRoot.isEmpty || projectId.contains('..') || subdir.contains('..')) {
+      return const [];
+    }
+    final pid = safeId(projectId);
+    final d = Directory('$dataRoot/projects/$pid/$subdir');
+    if (!d.existsSync()) return const [];
+    final out = <Map<String, dynamic>>[];
+    for (final f in d.listSync().whereType<File>()) {
+      if (!f.path.endsWith('.json')) continue;
+      try {
+        final decoded = jsonDecode(await f.readAsString());
+        if (decoded is Map<String, dynamic>) out.add(decoded);
+      } catch (_) {}
+    }
+    return out;
+  }
+
   static Future<
     ({int stories, int scenes, int worlds, int characters, int environments})
   >

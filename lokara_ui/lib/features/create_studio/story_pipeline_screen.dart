@@ -44,6 +44,28 @@ class _StoryPipelineScreenState extends State<StoryPipelineScreen> {
   static const _stepLabels = ['Premise', 'Outline', 'Beats', 'Save'];
 
   @override
+  void initState() {
+    super.initState();
+    _loadExistingStory();
+  }
+
+  Future<void> _loadExistingStory() async {
+    final existing = await LokaraPipelineWorkspaceStore.loadStory(
+      widget.controller.runtimeDataDir,
+      widget.controller.activeProject.projectId,
+    );
+    if (!mounted || existing == null) return;
+    setState(() {
+      _titleCtrl.text = existing.title;
+      _premiseCtrl.text = existing.premise;
+      _genre = existing.genre;
+      _mood = existing.mood;
+      _length = existing.targetLength;
+      _generated = existing;
+    });
+  }
+
+  @override
   void dispose() {
     _titleCtrl.dispose();
     _premiseCtrl.dispose();
