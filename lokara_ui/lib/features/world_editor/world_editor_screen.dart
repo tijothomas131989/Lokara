@@ -306,10 +306,14 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       _fogEnabled = true;
     }
     _restoreSavedWorldAndTerritories(silent: true);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      _attachAndSyncWorld();
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await _attachAndSyncWorld();
       if (handoff != null) {
-        LokaraPlatformChannels.applyWorldPbrBundle(
+        final glbPath = handoff['glb_path'] as String?;
+        if (glbPath != null && glbPath.isNotEmpty) {
+          await LokaraPlatformChannels.loadGlbAsset(glbPath);
+        }
+        await LokaraPlatformChannels.applyWorldPbrBundle(
           themeId: (handoff['theme'] as String?) ?? 'photorealistic',
           environmentMood: _environmentMood,
           sunElevationDeg: _sunElevationDeg,

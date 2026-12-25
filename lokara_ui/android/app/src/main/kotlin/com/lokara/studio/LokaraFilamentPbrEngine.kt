@@ -1,5 +1,6 @@
 package com.lokara.studio
 
+import android.graphics.Bitmap
 import android.view.Surface
 import com.google.android.filament.Camera
 import com.google.android.filament.ColorGrading
@@ -11,6 +12,7 @@ import com.google.android.filament.Renderer
 import com.google.android.filament.Scene
 import com.google.android.filament.Skybox
 import com.google.android.filament.SwapChain
+import com.google.android.filament.Texture
 import com.google.android.filament.ToneMapper
 import com.google.android.filament.View
 import com.google.android.filament.Viewport
@@ -20,7 +22,9 @@ import com.google.android.filament.gltfio.ResourceLoader
 import com.google.android.filament.gltfio.UbershaderProvider
 import com.google.android.filament.utils.Utils
 import java.io.File
+import java.io.FileOutputStream
 import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -74,6 +78,8 @@ class LokaraFilamentPbrEngine {
     private var resourceLoader: ResourceLoader? = null
     private var activeAsset: FilamentAsset? = null
     private var lastLoadedPath: String? = null
+    private var lastWidth: Int = 0
+    private var lastHeight: Int = 0
 
     val isReady: Boolean get() = engine != null && renderer != null && scene != null && view != null
     val hasGlbAsset: Boolean get() = activeAsset != null
@@ -109,10 +115,10 @@ class LokaraFilamentPbrEngine {
                 vw.camera = cam
 
                 val sh = floatArrayOf(
-                    0.34f, 0.40f, 0.50f,
-                    0.18f, 0.22f, 0.28f,
-                    0.04f, 0.04f, 0.04f,
-                    0.03f, 0.03f, 0.04f,
+                    0.42f, 0.48f, 0.58f,
+                    0.22f, 0.26f, 0.34f,
+                    0.05f, 0.05f, 0.05f,
+                    0.04f, 0.04f, 0.05f,
                     0.0f, 0.0f, 0.0f,
                     0.0f, 0.0f, 0.0f,
                     0.0f, 0.0f, 0.0f,
@@ -121,12 +127,12 @@ class LokaraFilamentPbrEngine {
                 )
                 val ibl = IndirectLight.Builder()
                     .irradiance(3, sh)
-                    .intensity(32_000.0f)
+                    .intensity(36_000.0f)
                     .build(eng)
                 scn.indirectLight = ibl
 
                 val sky = Skybox.Builder()
-                    .color(0.08f, 0.12f, 0.19f, 1.0f)
+                    .color(0.18f, 0.28f, 0.42f, 1.0f)
                     .build(eng)
                 scn.skybox = sky
 
@@ -155,6 +161,8 @@ class LokaraFilamentPbrEngine {
                 swapChain = null
             }
             swapChain = eng.createSwapChain(surface)
+            lastWidth = 0
+            lastHeight = 0
             resize(width, height)
             true
         } catch (t: Throwable) {
@@ -163,11 +171,21 @@ class LokaraFilamentPbrEngine {
         }
     }
 
-    fun resize(width: Int, height: Int) {
+    fun resizeIfChanged(width: Int, height: Int, fovDeg: Double = 46.0) {
         val w = width.coerceAtLeast(1)
         val h = height.coerceAtLeast(1)
+        if (w != lastWidth || h != lastHeight) {
+            resize(w, h, fovDeg)
+        }
+    }
+
+    fun resize(width: Int, height: Int, fovDeg: Double = 46.0) {
+        val w = width.coerceAtLeast(1)
+        val h = height.coerceAtLeast(1)
+        lastWidth = w
+        lastHeight = h
         view?.viewport = Viewport(0, 0, w, h)
-        camera?.setProjection(45.0, w.toDouble() / h.toDouble(), 0.1, 400.0, Camera.Fov.VERTICAL)
+        camera?.setProjection(fovDeg, w.toDouble() / h.toDouble(), 0.2, 600.0, Camera.Fov.VERTICAL)
     }
 
     fun applyLightingAndFog(
@@ -298,6 +316,88 @@ class LokaraFilamentPbrEngine {
             ren.endFrame()
             true
         } else {
+            false
+        }
+    }
+
+    /**
+     * Renders one PBR frame and captures it directly into an atomic PNG file using
+     * Filament `Renderer.readPixels` (runs on the dedicated render thread).
+     */
+    @Suppress("DEPRECATION")
+    fun captureSnapshotPng(
+        eyeX: Float,
+        eyeY: Float,
+        eyeZ: Float,
+        targetX: Float,
+        targetY: Float,
+        targetZ: Float,
+        outputPath: String
+    ): Boolean {
+        val eng = engine ?: return false
+        val ren = renderer ?: return false
+        val sc = swapChain ?: return false
+        val vw = view ?: return false
+        val w = lastWidth.coerceAtLeast(64)
+        val h = lastHeight.coerceAtLeast(64)
+        return try {
+            camera?.lookAt(
+                eyeX.toDouble(),
+                eyeY.toDouble(),
+                eyeZ.toDouble(),
+                targetX.toDouble(),
+                targetY.toDouble(),
+                targetZ.toDouble(),
+                0.0,
+                1.0,
+                0.0
+            )
+            if (!ren.beginFrame(sc, System.nanoTime())) return false
+            ren.render(vw)
+            val buf = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder())
+            val pbd = Texture.PixelBufferDescriptor(
+                buf,
+                Texture.Format.RGBA,
+                Texture.Type.UBYTE
+            )
+            ren.readPixels(0, 0, w, h, pbd)
+            ren.endFrame()
+            eng.flushAndWait()
+
+            buf.rewind()
+            val rgba = ByteArray(w * h * 4)
+            buf.get(rgba)
+            val pixels = IntArray(w * h)
+            for (y in 0 until h) {
+                val srcRow = (h - 1 - y) * w * 4
+                val dstRow = y * w
+                for (x in 0 until w) {
+                    val i = srcRow + x * 4
+                    val r = rgba[i].toInt() and 0xFF
+                    val g = rgba[i + 1].toInt() and 0xFF
+                    val b = rgba[i + 2].toInt() and 0xFF
+                    pixels[dstRow + x] = (0xFF shl 24) or (r shl 16) or (g shl 8) or b
+                }
+            }
+            val bmp = Bitmap.createBitmap(pixels, w, h, Bitmap.Config.ARGB_8888)
+            val scaledW = 512
+            val scaledH = ((h.toFloat() / w.toFloat()) * scaledW).toInt().coerceIn(220, 420)
+            val scaled = Bitmap.createScaledBitmap(bmp, scaledW, scaledH, true)
+            val outFile = File(outputPath)
+            outFile.parentFile?.mkdirs()
+            val tmp = File("${outFile.absolutePath}.${System.nanoTime()}.tmp")
+            FileOutputStream(tmp).use { fos ->
+                scaled.compress(Bitmap.CompressFormat.PNG, 92, fos)
+            }
+            if (tmp.exists()) {
+                if (outFile.exists()) outFile.delete()
+                tmp.renameTo(outFile)
+            }
+            if (scaled !== bmp) scaled.recycle()
+            bmp.recycle()
+            outFile.exists()
+        } catch (t: Throwable) {
+            initError = t.message ?: t.javaClass.simpleName
             false
         }
     }

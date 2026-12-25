@@ -2284,6 +2284,31 @@ pub extern "C" fn lokara_run_export_pipeline_demo(seed: u64) -> *mut c_char {
     }
 }
 
+/// Generates and atomically writes a binary glTF 2.0 (`.glb`) 3D world mesh from a JSON `WorldGlbRequest`.
+///
+/// # Safety
+/// `request_json` and `output_glb_path` must be valid null-terminated UTF-8 C strings.
+#[no_mangle]
+pub unsafe extern "C" fn lokara_export_world_glb(
+    request_json: *const c_char,
+    output_glb_path: *const c_char,
+) -> *mut c_char {
+    let res = catch_unwind(AssertUnwindSafe(|| {
+        let raw = read_c_str(request_json)?;
+        let out_path = read_c_str(output_glb_path)?;
+        let req: lokara_engine::world_glb::WorldGlbRequest =
+            serde_json::from_str(&raw).map_err(|e| format!("invalid WorldGlbRequest JSON: {e}"))?;
+        let exported =
+            lokara_engine::world_glb::export_world_glb(&req, std::path::Path::new(&out_path))?;
+        Ok::<_, String>(crate::BridgeResponse::success(exported))
+    }));
+    match res {
+        Ok(Ok(resp)) => into_c_json(&resp),
+        Ok(Err(e)) => error_c_json(&e),
+        Err(_) => error_c_json("panic inside lokara_export_world_glb"),
+    }
+}
+
 /// Frees a UTF-8 JSON string returned by any `lokara_*` FFI entrypoint.
 ///
 /// # Safety

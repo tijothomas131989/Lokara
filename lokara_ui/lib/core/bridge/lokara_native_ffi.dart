@@ -723,6 +723,14 @@ class LokaraNativeBridge {
           .lookupFunction<_LokaraOneStrNative, _LokaraOneStrDart>(
             'lokara_cleanup_project_tmp',
           );
+      try {
+        _exportWorldGlb = _lib!
+            .lookupFunction<_LokaraTwoStrNative, _LokaraTwoStrDart>(
+              'lokara_export_world_glb',
+            );
+      } catch (_) {
+        _exportWorldGlb = null;
+      }
       _free = _lib!.lookupFunction<_LokaraFreeNative, _LokaraFreeDart>(
         'lokara_free_string',
       );
@@ -838,6 +846,7 @@ class LokaraNativeBridge {
   _LokaraOneStrDart? _clearCache;
   _LokaraStrU64Dart? _verifyIntegrity;
   _LokaraOneStrDart? _cleanupTmp;
+  _LokaraTwoStrDart? _exportWorldGlb;
   _LokaraFreeDart? _free;
 
   bool get isNativeLoaded => _lib != null;
@@ -1846,6 +1855,10 @@ class LokaraNativeBridge {
       _freeAlloc(p1);
     }
   }
+
+  /// Generates a real binary glTF 2.0 (`.glb`) 3D world mesh via Rust `lokara_core`.
+  String? tryExportWorldGlb(String requestJson, String outputGlbPath) =>
+      _callTwoStr(_exportWorldGlb, requestJson, outputGlbPath);
 
   String? _callTwoStr(_LokaraTwoStrDart? fn, String a, String b) {
     if (fn == null) return null;

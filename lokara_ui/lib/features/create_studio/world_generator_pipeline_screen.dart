@@ -1,9 +1,11 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
 
 import '../../core/bridge/lokara_model_hub.dart';
+import '../../core/bridge/lokara_native_bridge.dart';
 import '../../core/bridge/lokara_platform_channels.dart';
 import '../../core/bridge/lokara_studio_controller.dart';
 import '../../core/design_system/layout/window_size_class.dart';
@@ -14,6 +16,7 @@ import '../../core/pipelines/lokara_pipeline_models.dart';
 import '../../core/pipelines/lokara_world_bundle_store.dart';
 import '../../core/pipelines/lokara_world_gen_models.dart';
 import '../../core/pipelines/lokara_work_session_manager.dart';
+import 'widgets/lokara_filament_world_preview_card.dart';
 
 enum _WorldGenStage {
   concept,
@@ -79,6 +82,20 @@ class _WorldGeneratorPipelineScreenState
   double _liveTokPerSec = 0.0;
   bool _runningTask = false;
   bool _cancelRequested = false;
+
+  int _buildActiveStepIdx = -1;
+  double _buildActiveStepFraction = 0.0;
+  int _buildElapsedMs = 0;
+  DateTime? _buildStartedAt;
+  Timer? _buildElapsedTimer;
+  String? _buildTransitionLabel;
+  String? _lastUnloadedModelId;
+  String? _builtGlbPath;
+  String? _builtVistaPath;
+  String? _builtUpscaledPath;
+  String? _builtDepthPath;
+  final GlobalKey<LokaraFilamentWorldPreviewCardState> _previewKey =
+      GlobalKey<LokaraFilamentWorldPreviewCardState>();
 
   StreamSubscription<LokaraAiRuntimeEvent>? _runtimeSub;
   Completer<LokaraAiRuntimeEvent>? _activeTaskCompleter;
@@ -181,8 +198,21 @@ class _WorldGeneratorPipelineScreenState
       worldId,
     );
     if (!mounted || loaded == null) return;
+    final dir = LokaraWorldBundleStore.bundleDir(
+      widget.controller.runtimeDataDir,
+      projectId,
+      worldId,
+    ).path;
+    final glb = File('$dir/scene/world.glb');
+    final vista = File('$dir/plates/key_vista.png');
+    final upscaled = File('$dir/plates/key_vista_4x.png');
+    final depth = File('$dir/maps/depth_relief.png');
     setState(() {
       _plan = loaded;
+      if (glb.existsSync()) _builtGlbPath = glb.path;
+      if (vista.existsSync()) _builtVistaPath = vista.path;
+      if (upscaled.existsSync()) _builtUpscaledPath = upscaled.path;
+      if (depth.existsSync()) _builtDepthPath = depth.path;
       if (_stage == _WorldGenStage.generatingStory && !_runningTask) {
         _stage = loaded.approved
             ? _WorldGenStage.building
@@ -308,6 +338,7 @@ class _WorldGeneratorPipelineScreenState
   void dispose() {
     // IMPORTANT: Never cancel active background inference on navigation!
     // LokaraWorkSessionManager keeps listening and persists the finished plan.
+    _buildElapsedTimer?.cancel();
     _sessions.removeListener(_onSessionsChanged);
     _runtimeSub?.cancel();
     _nameCtrl.dispose();
@@ -332,6 +363,15 @@ class _WorldGeneratorPipelineScreenState
         _activePhaseText = ev.message ?? ev.phase ?? '';
         if (ev.availRamMb > 0) _liveAvailRamMb = ev.availRamMb;
         if (ev.rssMb > 0) _liveRssMb = ev.rssMb;
+        if (_stage == _WorldGenStage.building) {
+          if (ev.phase == 'loading') {
+            _buildActiveStepFraction = 0.08;
+          } else if (ev.phase == 'prefilling') {
+            _buildActiveStepFraction = 0.16;
+          } else if (_buildActiveStepFraction < 0.20) {
+            _buildActiveStepFraction = 0.20;
+          }
+        }
       });
     } else if (ev.type == 'token') {
       if (ev.text != null) {
@@ -341,6 +381,10 @@ class _WorldGeneratorPipelineScreenState
       if (ev.elapsedMs > 0) _liveElapsedMs = ev.elapsedMs;
       if (ev.tokPerSec > 0) _liveTokPerSec = ev.tokPerSec;
       if (ev.rssMb > 0) _liveRssMb = ev.rssMb;
+      if (_stage == _WorldGenStage.building && ev.tokensGenerated > 0) {
+        _buildActiveStepFraction = (0.18 + (ev.tokensGenerated / 640.0) * 0.76)
+            .clamp(0.18, 0.94);
+      }
       if (ev.tokenIndex % 4 == 0) {
         setState(() {});
       }
@@ -355,6 +399,9 @@ class _WorldGeneratorPipelineScreenState
         _activeTaskCompleter!.complete(ev);
       }
     } else if (ev.type == 'unloaded') {
+      if (ev.modelId.isNotEmpty) {
+        _lastUnloadedModelId = ev.modelId;
+      }
       if (ev.ramAfterMb > 0) {
         setState(() => _liveAvailRamMb = ev.ramAfterMb);
       }
@@ -713,6 +760,33 @@ class _WorldGeneratorPipelineScreenState
     }
   }
 
+  String _transitionText(String nextEngineLabel) {
+    final prev = _lastUnloadedModelId;
+    if (prev != null && prev.isNotEmpty) {
+      return 'Unloaded $prev → $nextEngineLabel';
+    }
+    return 'Active → $nextEngineLabel';
+  }
+
+  void _startBuildClock() {
+    _buildElapsedTimer?.cancel();
+    _buildStartedAt = DateTime.now();
+    _buildElapsedMs = 0;
+    _buildElapsedTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (!mounted || !_runningTask || _buildStartedAt == null) return;
+      setState(() {
+        _buildElapsedMs = DateTime.now()
+            .difference(_buildStartedAt!)
+            .inMilliseconds;
+      });
+    });
+  }
+
+  void _stopBuildClock() {
+    _buildElapsedTimer?.cancel();
+    _buildElapsedTimer = null;
+  }
+
   Future<void> _approveAndBuildWorld() async {
     if (_runningTask) return;
     final current = _plan;
@@ -730,16 +804,61 @@ class _WorldGeneratorPipelineScreenState
       _runningTask = true;
       _cancelRequested = false;
       _runtimeError = null;
+      _buildActiveStepIdx = -1;
+      _buildActiveStepFraction = 0.0;
+      _liveTokPerSec = 0.0;
     });
+    _startBuildClock();
 
     final pid = widget.controller.activeProject.projectId;
     final dataRoot = widget.controller.runtimeDataDir;
+    final bundlePath = LokaraWorldBundleStore.bundleDir(
+      dataRoot,
+      pid,
+      approved.worldId,
+    ).path;
     var steps = List<LokaraWorldExecutionStep>.from(approved.executionSteps);
-    final vistaFile = File(
-      '${LokaraWorldBundleStore.bundleDir(dataRoot, pid, approved.worldId).path}/plates/key_vista.png',
-    );
-    final String? lastVistaImagePath =
-        dataRoot.isNotEmpty && vistaFile.existsSync() ? vistaFile.path : null;
+
+    final vistaFile = File('$bundlePath/plates/key_vista.png');
+    String? lastVistaImagePath =
+        _builtVistaPath ??
+        (dataRoot.isNotEmpty && vistaFile.existsSync() ? vistaFile.path : null);
+    final glbFile = File('$bundlePath/scene/world.glb');
+    String? activeGlbPath =
+        _builtGlbPath ??
+        (dataRoot.isNotEmpty && glbFile.existsSync() ? glbFile.path : null);
+
+    final rawLighting = approved.worldSpecs['lighting'];
+    final Map<String, dynamic> lighting = rawLighting is Map
+        ? Map<String, dynamic>.from(rawLighting)
+        : const <String, dynamic>{};
+    final envMood =
+        lighting['time_of_day']?.toString() ??
+        approved.theme.defaultLightingMood;
+    final sunEl = lighting['sun_elevation_deg'] is num
+        ? (lighting['sun_elevation_deg'] as num).toDouble()
+        : 28.0;
+    final fogDens = lighting['fog_density'] is num
+        ? (lighting['fog_density'] as num).toDouble()
+        : approved.theme.defaultFogDensity;
+
+    Future<void> persistProgress(int activeIdx, String msg) async {
+      await LokaraWorldBundleStore.savePlan(dataRoot, pid, _plan!);
+      final overall = LokaraWorldBuildEtaEstimator.overallProgress(
+        steps: steps,
+        activeStepIndex: activeIdx,
+        activeStepFraction: _buildActiveStepFraction,
+      );
+      _saveDraftSession(
+        status: LokaraWorkStatus.running,
+        message: msg,
+        progress: overall,
+        modelId: activeIdx >= 0 && activeIdx < steps.length
+            ? steps[activeIdx].assignedModelId
+            : null,
+        immediate: true,
+      );
+    }
 
     for (var i = 0; i < steps.length; i++) {
       if (!mounted || _cancelRequested) break;
@@ -749,51 +868,253 @@ class _WorldGeneratorPipelineScreenState
         continue;
       }
 
-      // Final PBR World Assembly (always runs on-device via Filament/GLES30 PBR profile).
+      setState(() {
+        _buildActiveStepIdx = i;
+        _buildActiveStepFraction = 0.05;
+        _liveTokPerSec = 0.0;
+      });
+
+      // Layer: Rust lokara_core procedural binary glTF 2.0 (.glb) world builder.
+      if (step.assignedModelId == 'rust_world_builder') {
+        final stepWatch = Stopwatch()..start();
+        final outGlb = '$bundlePath/scene/world.glb';
+        steps[i] = step.copyWith(
+          status: LokaraWorldStepStatus.running,
+          usedModelId: 'rust_world_builder',
+        );
+        setState(() {
+          _buildTransitionLabel = _transitionText('lokara_core (.glb)');
+          _activePhaseText = 'Building smooth-normal Rust 3D world.glb...';
+          _buildActiveStepFraction = 0.35;
+          _plan = _plan!.copyWith(executionSteps: List.from(steps));
+        });
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        final reqPayload = jsonEncode({
+          'world_name': approved.worldName,
+          'concept': _conceptCtrl.text.trim().isNotEmpty
+              ? _conceptCtrl.text.trim()
+              : approved.logline,
+          'theme': approved.theme.id,
+          'disallow_low_poly': approved.theme.disallowLowPoly,
+          'seed': approved.worldId.hashCode.abs() % 99999 + 1,
+        });
+        final rawRes = LokaraNativeBridge.instance.tryExportWorldGlb(
+          reqPayload,
+          outGlb,
+        );
+        stepWatch.stop();
+        if (rawRes != null) {
+          try {
+            final parsed = jsonDecode(rawRes);
+            final ok = parsed is Map && parsed['ok'] == true;
+            if (ok && File(outGlb).existsSync()) {
+              final data = parsed['data'] is Map
+                  ? Map<String, dynamic>.from(parsed['data'] as Map)
+                  : const <String, dynamic>{};
+              final tris = data['triangle_count'] ?? 0;
+              final trees = data['tree_count'] ?? 0;
+              final rocks = data['boulder_count'] ?? 0;
+              final bytesKb = ((data['bytes_written'] as num?) ?? 0) ~/ 1024;
+              activeGlbPath = outGlb;
+              _builtGlbPath = outGlb;
+              steps[i] = step.copyWith(
+                status: LokaraWorldStepStatus.checkpointed,
+                usedModelId: 'rust_world_builder',
+                outputPath: outGlb,
+                elapsedMs: stepWatch.elapsedMilliseconds,
+                outputSummary:
+                    'Exported world.glb ($bytesKb KB · $tris tris · $trees trees · $rocks rocks).',
+              );
+            } else {
+              final err = parsed is Map
+                  ? (parsed['error']?.toString() ?? 'Rust GLB export failed')
+                  : 'Unexpected Rust GLB response';
+              steps[i] = step.copyWith(
+                status: LokaraWorldStepStatus.failed,
+                error: err,
+                elapsedMs: stepWatch.elapsedMilliseconds,
+              );
+            }
+          } catch (e) {
+            steps[i] = step.copyWith(
+              status: LokaraWorldStepStatus.failed,
+              error: e.toString(),
+              elapsedMs: stepWatch.elapsedMilliseconds,
+            );
+          }
+        } else {
+          steps[i] = step.copyWith(
+            status: LokaraWorldStepStatus.skipped,
+            elapsedMs: stepWatch.elapsedMilliseconds,
+            outputSummary: 'Skipped on non-native host (run APK on Android arm64 to export world.glb).',
+          );
+        }
+        _lastUnloadedModelId = 'lokara_core';
+        setState(() {
+          _buildActiveStepFraction = 1.0;
+          _plan = _plan!.copyWith(executionSteps: List.from(steps));
+        });
+        await persistProgress(i, _activePhaseText);
+        continue;
+      }
+
+      // Layer: Real Filament key-vista snapshot PNG capture for ONNX 4x & Depth.
+      if (step.assignedModelId == 'filament_vista_capture') {
+        final stepWatch = Stopwatch()..start();
+        final outVista = '$bundlePath/plates/key_vista.png';
+        steps[i] = step.copyWith(
+          status: LokaraWorldStepStatus.running,
+          usedModelId: 'filament_vista_capture',
+        );
+        setState(() {
+          _buildTransitionLabel = _transitionText('Filament 1.82.0 Snapshot');
+          _activePhaseText =
+              'Rendering live Filament camera vista to plates/key_vista.png...';
+          _buildActiveStepFraction = 0.40;
+          _plan = _plan!.copyWith(executionSteps: List.from(steps));
+        });
+        // Give the live LokaraFilamentWorldPreviewCard a beat to attach and load world.glb.
+        await Future<void>.delayed(const Duration(milliseconds: 520));
+        bool captured = false;
+        final previewState = _previewKey.currentState;
+        if (previewState != null) {
+          captured = await previewState.captureSnapshot(outVista);
+        } else {
+          captured = await LokaraPlatformChannels.captureViewportSnapshot(
+            outVista,
+          );
+        }
+        stepWatch.stop();
+        if (captured && File(outVista).existsSync()) {
+          lastVistaImagePath = outVista;
+          _builtVistaPath = outVista;
+          steps[i] = step.copyWith(
+            status: LokaraWorldStepStatus.checkpointed,
+            usedModelId: 'filament_vista_capture',
+            outputPath: outVista,
+            elapsedMs: stepWatch.elapsedMilliseconds,
+            outputSummary:
+                'Captured establishing PBR frame to plates/key_vista.png.',
+          );
+        } else {
+          steps[i] = step.copyWith(
+            status: LokaraWorldStepStatus.skipped,
+            elapsedMs: stepWatch.elapsedMilliseconds,
+            outputSummary:
+                'Viewport capture skipped (no active Android GPU surface).',
+          );
+        }
+        setState(() {
+          _buildActiveStepFraction = 1.0;
+          _plan = _plan!.copyWith(executionSteps: List.from(steps));
+        });
+        await persistProgress(i, _activePhaseText);
+        continue;
+      }
+
+      // Layer: Rust character path/IK validation + narration cue (never blocks on missing TTS).
+      if (step.assignedModelId == 'system_tts_rig' ||
+          (step.layerId == 'animation_narration' &&
+              step.assignedModelId == 'kokoro_82m')) {
+        final stepWatch = Stopwatch()..start();
+        final voiceReady = _models.isInstalled('kokoro_82m');
+        final usedVoice = voiceReady ? 'kokoro_82m' : 'android_system_tts';
+        steps[i] = step.copyWith(
+          status: LokaraWorldStepStatus.running,
+          usedModelId: usedVoice,
+        );
+        setState(() {
+          _buildTransitionLabel = _transitionText(
+            voiceReady
+                ? 'Rust IK + Kokoro 82M cue'
+                : 'Rust IK + System TTS cue',
+          );
+          _activePhaseText = 'Validating motion path & narration cue...';
+          _buildActiveStepFraction = 0.5;
+          _plan = _plan!.copyWith(executionSteps: List.from(steps));
+        });
+        final pathRaw = LokaraNativeBridge.instance.tryRunCharacterPathDemo(
+          approved.worldId.hashCode.abs() % 99999 + 1,
+        );
+        final outPayload = <String, dynamic>{
+          'layer_id': step.layerId,
+          'voice_engine': usedVoice,
+          'narration_text': approved.logline.isNotEmpty
+              ? approved.logline
+              : approved.storyTitle,
+          'character_path_ok': pathRaw != null,
+          'updated_at_utc': DateTime.now().toUtc().toIso8601String(),
+        };
+        await LokaraWorldBundleStore.saveLayerOutput(
+          dataRoot,
+          pid,
+          approved.worldId,
+          step.layerId,
+          outPayload,
+        );
+        stepWatch.stop();
+        steps[i] = step.copyWith(
+          status: LokaraWorldStepStatus.checkpointed,
+          usedModelId: usedVoice,
+          outputPath: 'worlds/${approved.worldId}/layers/${step.layerId}.json',
+          elapsedMs: stepWatch.elapsedMilliseconds,
+          outputSummary:
+              'Motion path validated (${pathRaw != null ? 'Rust IK' : 'queued'}) · narration ready ($usedVoice).',
+        );
+        setState(() {
+          _buildActiveStepFraction = 1.0;
+          _plan = _plan!.copyWith(executionSteps: List.from(steps));
+        });
+        await persistProgress(i, _activePhaseText);
+        continue;
+      }
+
+      // Layer: Final Google Filament 1.82.0 PBR World Assembly & Live Handoff.
       if (step.assignedModelId == 'pbr_world_assembler') {
+        final stepWatch = Stopwatch()..start();
         steps[i] = step.copyWith(
           status: LokaraWorldStepStatus.running,
           usedModelId: 'pbr_world_assembler',
         );
         setState(() {
+          _buildTransitionLabel = _transitionText('Filament 1.82.0 PBR');
+          _activePhaseText =
+              'Assembling ${_theme.title} Google Filament PBR world...';
+          _buildActiveStepFraction = 0.55;
           _plan = _plan!.copyWith(executionSteps: List.from(steps));
-          _activePhaseText = 'Assembling ${_theme.title} PBR world bundle...';
         });
         final updatedPlan = _plan!.copyWith(executionSteps: List.from(steps));
         await LokaraWorldBundleStore.savePbrBundle(dataRoot, pid, updatedPlan);
-        final rawLighting = updatedPlan.worldSpecs['lighting'];
-        final Map<String, dynamic> lighting = rawLighting is Map
-            ? Map<String, dynamic>.from(rawLighting)
-            : const <String, dynamic>{};
+        if (activeGlbPath != null && File(activeGlbPath).existsSync()) {
+          await LokaraPlatformChannels.loadGlbAsset(activeGlbPath);
+        }
         await LokaraPlatformChannels.applyWorldPbrBundle(
           themeId: updatedPlan.theme.id,
-          environmentMood:
-              lighting['time_of_day']?.toString() ??
-              updatedPlan.theme.defaultLightingMood,
-          sunElevationDeg: lighting['sun_elevation_deg'] is num
-              ? (lighting['sun_elevation_deg'] as num).toDouble()
-              : 28.0,
-          fogDensity: lighting['fog_density'] is num
-              ? (lighting['fog_density'] as num).toDouble()
-              : updatedPlan.theme.defaultFogDensity,
+          environmentMood: envMood,
+          sunElevationDeg: sunEl,
+          fogDensity: fogDens,
           toneMapping: updatedPlan.theme.defaultToneMapping,
           shadowsEnabled: true,
         );
+        stepWatch.stop();
         steps[i] = steps[i].copyWith(
           status: LokaraWorldStepStatus.checkpointed,
+          usedModelId: 'pbr_world_assembler',
+          elapsedMs: stepWatch.elapsedMilliseconds,
           outputSummary:
-              'Assembled ${updatedPlan.theme.renderingProfile} PBR bundle with real lighting, shadows, and fog.',
+              'Assembled ${updatedPlan.theme.renderingProfile} PBR scene${activeGlbPath != null ? ' with world.glb' : ''}, ACES lighting, PCF shadows & height fog.',
           outputPath:
               'worlds/${updatedPlan.worldId}/scene/world_pbr_bundle.json',
         );
-        setState(
-          () => _plan = _plan!.copyWith(executionSteps: List.from(steps)),
-        );
-        await LokaraWorldBundleStore.savePlan(dataRoot, pid, _plan!);
+        setState(() {
+          _buildActiveStepFraction = 1.0;
+          _plan = _plan!.copyWith(executionSteps: List.from(steps));
+        });
+        await persistProgress(i, _activePhaseText);
         continue;
       }
 
-      // Ensure the assigned original model is runnable & READY on device.
+      // Ensure the assigned AI model is runnable & READY on device.
       var targetId = step.assignedModelId;
       final targetMeta = _models.findById(targetId);
       final isGguf = targetMeta?.runtimeId == 'llama.cpp';
@@ -820,13 +1141,13 @@ class _WorldGeneratorPipelineScreenState
           steps[i] = step.copyWith(
             status: LokaraWorldStepStatus.skipped,
             outputSummary: (!isGguf && !isOnnxDepth && !isOnnxUpscale)
-                ? 'Skipped (native adapter/mobile weights pending for ${targetMeta?.displayName ?? targetId}).'
-                : 'Skipped by user (model unavailable).',
+                ? 'Skipped (native adapter pending for ${targetMeta?.displayName ?? targetId}).'
+                : 'Skipped by user (category model unavailable).',
           );
           setState(
             () => _plan = _plan!.copyWith(executionSteps: List.from(steps)),
           );
-          await LokaraWorldBundleStore.savePlan(dataRoot, pid, _plan!);
+          await persistProgress(i, 'Skipped ${step.title}');
           continue;
         }
         targetId = choice;
@@ -840,22 +1161,26 @@ class _WorldGeneratorPipelineScreenState
           steps[i] = step.copyWith(
             status: LokaraWorldStepStatus.skipped,
             outputSummary:
-                'Skipped: no key vista PNG plate found yet for 4× upscaling.',
+                'Skipped: key vista PNG plate unavailable for 4× upscaling.',
           );
           setState(
             () => _plan = _plan!.copyWith(executionSteps: List.from(steps)),
           );
+          await persistProgress(i, 'Skipped 4× upscale (no vista PNG)');
           continue;
         }
-        final outPng =
-            '${LokaraWorldBundleStore.bundleDir(dataRoot, pid, approved.worldId).path}/plates/${step.layerId}_4x.png';
+        final outPng = '$bundlePath/plates/key_vista_4x.png';
         final taskId = 'upscale_${i}_${DateTime.now().millisecondsSinceEpoch}';
         final comp = Completer<LokaraAiRuntimeEvent>();
         setState(() {
           _activeTaskId = taskId;
           _activeTaskCompleter = comp;
+          _buildTransitionLabel = _transitionText(
+            activeMeta?.displayName ?? targetId,
+          );
           _activePhaseText =
-              'Upscaling with ${activeMeta?.displayName ?? targetId} (ONNX)...';
+              'Upscaling vista 4× with ${activeMeta?.displayName ?? targetId} (ONNX)...';
+          _buildActiveStepFraction = 0.25;
           steps[i] = step.copyWith(
             status: LokaraWorldStepStatus.loading,
             usedModelId: targetId,
@@ -872,12 +1197,14 @@ class _WorldGeneratorPipelineScreenState
           final ev = await comp.future;
           if (!mounted) return;
           if (ev.type == 'completed') {
+            _builtUpscaledPath = ev.outputPath ?? outPng;
             steps[i] = step.copyWith(
               status: LokaraWorldStepStatus.checkpointed,
               usedModelId: targetId,
               outputPath: ev.outputPath ?? outPng,
               elapsedMs: ev.elapsedMs,
-              outputSummary: '4× ONNX super-resolution plate saved.',
+              outputSummary:
+                  '4× ONNX super-resolution plate saved & session unloaded.',
             );
           } else {
             steps[i] = step.copyWith(
@@ -891,10 +1218,12 @@ class _WorldGeneratorPipelineScreenState
             error: e.toString(),
           );
         }
-        setState(
-          () => _plan = _plan!.copyWith(executionSteps: List.from(steps)),
-        );
-        await LokaraWorldBundleStore.savePlan(dataRoot, pid, _plan!);
+        _lastUnloadedModelId = targetId;
+        setState(() {
+          _buildActiveStepFraction = 1.0;
+          _plan = _plan!.copyWith(executionSteps: List.from(steps));
+        });
+        await persistProgress(i, _activePhaseText);
         continue;
       }
 
@@ -904,22 +1233,26 @@ class _WorldGeneratorPipelineScreenState
         if (lastVistaImagePath == null) {
           steps[i] = step.copyWith(
             status: LokaraWorldStepStatus.skipped,
-            outputSummary: 'Skipped: no photoreal input image plate generated yet for depth extraction.',
+            outputSummary: 'Skipped: key vista PNG plate unavailable for depth relief extraction.',
           );
           setState(
             () => _plan = _plan!.copyWith(executionSteps: List.from(steps)),
           );
+          await persistProgress(i, 'Skipped depth map (no vista PNG)');
           continue;
         }
-        final outPng =
-            '${LokaraWorldBundleStore.bundleDir(dataRoot, pid, approved.worldId).path}/maps/${step.layerId}.png';
+        final outPng = '$bundlePath/maps/depth_relief.png';
         final taskId = 'depth_${i}_${DateTime.now().millisecondsSinceEpoch}';
         final comp = Completer<LokaraAiRuntimeEvent>();
         setState(() {
           _activeTaskId = taskId;
           _activeTaskCompleter = comp;
+          _buildTransitionLabel = _transitionText(
+            activeMeta?.displayName ?? targetId,
+          );
           _activePhaseText =
-              'Running ${activeMeta?.displayName ?? targetId}...';
+              'Extracting depth map with ${activeMeta?.displayName ?? targetId}...';
+          _buildActiveStepFraction = 0.28;
           steps[i] = step.copyWith(
             status: LokaraWorldStepStatus.loading,
             usedModelId: targetId,
@@ -936,12 +1269,13 @@ class _WorldGeneratorPipelineScreenState
           final ev = await comp.future;
           if (!mounted) return;
           if (ev.type == 'completed') {
+            _builtDepthPath = ev.outputPath ?? outPng;
             steps[i] = step.copyWith(
               status: LokaraWorldStepStatus.checkpointed,
               usedModelId: targetId,
               outputPath: ev.outputPath ?? outPng,
               elapsedMs: ev.elapsedMs,
-              outputSummary: 'ONNX depth relief map saved.',
+              outputSummary: 'ONNX depth relief map saved & session unloaded.',
             );
           } else {
             steps[i] = step.copyWith(
@@ -955,22 +1289,28 @@ class _WorldGeneratorPipelineScreenState
             error: e.toString(),
           );
         }
-        setState(
-          () => _plan = _plan!.copyWith(executionSteps: List.from(steps)),
-        );
-        await LokaraWorldBundleStore.savePlan(dataRoot, pid, _plan!);
+        _lastUnloadedModelId = targetId;
+        setState(() {
+          _buildActiveStepFraction = 1.0;
+          _plan = _plan!.copyWith(executionSteps: List.from(steps));
+        });
+        await persistProgress(i, _activePhaseText);
         continue;
       }
 
-      // Real sequential llama.cpp GGUF layer execution (builds on top of approved story + world!).
+      // Real sequential llama.cpp GGUF layer execution (builds on approved story + unloads!).
       final taskId = 'layer_${i}_${DateTime.now().millisecondsSinceEpoch}';
       final comp = Completer<LokaraAiRuntimeEvent>();
       _streamedText.clear();
       setState(() {
         _activeTaskId = taskId;
         _activeTaskCompleter = comp;
+        _buildTransitionLabel = _transitionText(
+          activeMeta?.displayName ?? targetId,
+        );
         _activePhaseText =
             'Loading ${activeMeta?.displayName ?? targetId} for "${step.title}"...';
+        _buildActiveStepFraction = 0.06;
         steps[i] = step.copyWith(
           status: LokaraWorldStepStatus.loading,
           usedModelId: targetId,
@@ -983,23 +1323,25 @@ class _WorldGeneratorPipelineScreenState
           'Layer: ${step.title} (${step.layerId})\n'
           'Approved Story Summary: ${approved.logline}\n'
           'Directive: ${step.promptPayload}\n'
-          'Return a rich JSON specification with concrete coordinates, PBR materials, textures, scale, roughness, and micro-details for this layer.';
+          'Return compact JSON with concrete coordinates, PBR materials, roughness, flora, and lighting values.';
 
       try {
         await LokaraAiRuntimeClient.runLlm(
           taskId: taskId,
           modelId: targetId,
-          systemPrompt: 'You are a specialist 3D environment agent contributing one layer to an approved world. Respond strictly with valid JSON.',
+          systemPrompt: 'You are a specialist 3D environment agent contributing one layer to an approved world. Respond strictly with compact valid JSON.',
           userPrompt: layerUserPrompt,
           grammar: '',
-          maxTokens: 960,
-          contextTokens: 2560,
+          maxTokens: 640,
+          contextTokens: 2048,
           temperature: 0.3,
         );
         final done = await comp.future;
         if (!mounted) return;
         if (done.type == 'completed') {
-          final text = done.outputText ?? _streamedText.toString();
+          final text = (done.outputText?.trim().isNotEmpty == true)
+              ? done.outputText!.trim()
+              : _streamedText.toString();
           await LokaraWorldBundleStore.saveLayerOutput(
             dataRoot,
             pid,
@@ -1019,7 +1361,7 @@ class _WorldGeneratorPipelineScreenState
             elapsedMs: done.elapsedMs,
             peakRssMb: done.peakRssMb,
             outputSummary:
-                '${done.tokensGenerated} tokens · saved layer checkpoint (${done.peakRssMb} MB peak RSS).',
+                '${done.tokensGenerated} tokens · checkpointed & unloaded (${done.peakRssMb} MB peak RSS).',
             outputPath:
                 'worlds/${approved.worldId}/layers/${step.layerId}.json',
           );
@@ -1041,17 +1383,37 @@ class _WorldGeneratorPipelineScreenState
           error: e.toString(),
         );
       }
-      setState(() => _plan = _plan!.copyWith(executionSteps: List.from(steps)));
-      await LokaraWorldBundleStore.savePlan(dataRoot, pid, _plan!);
+      _lastUnloadedModelId = targetId;
+      setState(() {
+        _buildActiveStepFraction = 1.0;
+        _plan = _plan!.copyWith(executionSteps: List.from(steps));
+      });
+      await persistProgress(i, _activePhaseText);
     }
 
+    _stopBuildClock();
     if (!mounted) return;
     setState(() {
       _runningTask = false;
+      _buildActiveStepIdx = -1;
+      _buildActiveStepFraction = _cancelRequested ? 0.0 : 1.0;
       if (!_cancelRequested) {
         _stage = _WorldGenStage.finalReview;
       }
     });
+    _saveDraftSession(
+      status: _cancelRequested
+          ? LokaraWorkStatus.draft
+          : LokaraWorkStatus.readyToReview,
+      message: _cancelRequested
+          ? 'Build paused — completed layers saved.'
+          : '3D PBR World ready for review',
+      progress: _cancelRequested
+          ? LokaraWorldBuildEtaEstimator.overallProgress(steps: steps)
+          : 1.0,
+      clearTaskId: true,
+      immediate: true,
+    );
   }
 
   void _showRawJsonSheet(String title, String jsonText) {
@@ -1562,6 +1924,279 @@ class _WorldGeneratorPipelineScreenState
     );
   }
 
+  Widget _buildOfflineRosterSummaryCard(BuildContext context) {
+    final c = LokaraColors.of(context);
+    final choices = LokaraCategoryModelResolver.resolve(_models)
+        .where(
+          (ch) =>
+              ch.isReady ||
+              (ch.isMobileRunnable &&
+                  LokaraCategoryModelResolver.coreWorldCategoryKeys.contains(
+                    ch.key,
+                  )),
+        )
+        .toList();
+    if (choices.isEmpty) return const SizedBox.shrink();
+
+    return LokaraBevelCard(
+      borderRadius: 18,
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Offline Models Selected (1 per Category)',
+            style: Theme.of(context).textTheme.labelMedium
+                ?.copyWith(color: c.heading, fontWeight: FontWeight.w800),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final ch in choices)
+                InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: ch.isReady || ch.recommendedDownloadId == null
+                      ? null
+                      : () async {
+                          await _showMissingModelSheet(
+                            targetModelId: ch.recommendedDownloadId!,
+                            roleLabel: ch.category,
+                            allowSkip: true,
+                          );
+                          if (mounted) setState(() {});
+                        },
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: (ch.isReady ? c.success : c.warning).withValues(
+                        alpha: 0.14,
+                      ),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: (ch.isReady ? c.success : c.warning).withValues(
+                          alpha: 0.45,
+                        ),
+                      ),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          ch.isReady
+                              ? Icons.check_circle_rounded
+                              : Icons.download_rounded,
+                          size: 12,
+                          color: ch.isReady ? c.success : c.warning,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          ch.isReady
+                              ? '${ch.category}: ${ch.selectedModelName ?? ch.selectedModelId}'
+                              : '${ch.category}: Download ${ch.recommendedDownloadName ?? ''}',
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: c.heading,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildOverallProgressCard(
+    BuildContext context,
+    LokaraWorldGenPlan plan,
+  ) {
+    final c = LokaraColors.of(context);
+    final gold = LokaraConceptPalette.goldMid(context);
+    final progress = LokaraWorldBuildEtaEstimator.overallProgress(
+      steps: plan.executionSteps,
+      activeStepIndex: _buildActiveStepIdx,
+      activeStepFraction: _buildActiveStepFraction,
+    );
+    final pct = (progress * 100).round().clamp(0, 100);
+    final etaSec = LokaraWorldBuildEtaEstimator.estimateRemainingSeconds(
+      steps: plan.executionSteps,
+      elapsedMs: _buildElapsedMs,
+      activeStepIndex: _buildActiveStepIdx,
+      activeStepFraction: _buildActiveStepFraction,
+      liveTokPerSec: _liveTokPerSec,
+    );
+    final layerNum = _buildActiveStepIdx >= 0
+        ? _buildActiveStepIdx + 1
+        : plan.executionSteps
+              .where(
+                (s) =>
+                    s.status == LokaraWorldStepStatus.checkpointed ||
+                    s.status == LokaraWorldStepStatus.skipped,
+              )
+              .length;
+    final elapsedText = LokaraWorldBuildEtaEstimator.formatDuration(
+      _buildElapsedMs ~/ 1000,
+    );
+    final etaText = etaSec == null
+        ? 'Estimating...'
+        : '~${LokaraWorldBuildEtaEstimator.formatDuration(etaSec)} left';
+
+    return LokaraBevelCard(
+      highlight: true,
+      borderRadius: 20,
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              if (_runningTask)
+                SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.2,
+                    color: gold,
+                  ),
+                )
+              else
+                Icon(Icons.pause_circle_outline_rounded, color: c.warning),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  'Layer $layerNum of ${plan.executionSteps.length} · ${_activePhaseText.isNotEmpty ? _activePhaseText : 'Sequential build ready'}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.labelMedium
+                      ?.copyWith(color: c.heading, fontWeight: FontWeight.w800),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '$pct%',
+                style: Theme.of(context).textTheme.labelLarge
+                    ?.copyWith(color: gold, fontWeight: FontWeight.w900),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(
+              value: progress,
+              minHeight: 8,
+              backgroundColor: c.inputBackground,
+              valueColor: AlwaysStoppedAnimation<Color>(gold),
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              _metaChip(context, 'Elapsed: $elapsedText'),
+              _metaChip(context, 'ETA: $etaText'),
+              if (_liveTokPerSec > 0)
+                _metaChip(
+                  context,
+                  '${_liveTokPerSec.toStringAsFixed(1)} tok/s',
+                ),
+              if (_liveRssMb > 0) _metaChip(context, 'RSS: $_liveRssMb MB'),
+              if (_liveAvailRamMb > 0)
+                _metaChip(context, 'Free: $_liveAvailRamMb MB'),
+            ],
+          ),
+          if (_buildTransitionLabel != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              _buildTransitionLabel!,
+              style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                color: c.info,
+                fontSize: 10.4,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ],
+          if (_runningTask) ...[
+            const SizedBox(height: 4),
+            Text(
+              '1 active model at a time — safe to leave and resume from Home, Projects, or Studio.',
+              style: Theme.of(context).textTheme.labelSmall
+                  ?.copyWith(color: c.textMuted, fontSize: 10),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _buildPlatesStrip(BuildContext context) {
+    final c = LokaraColors.of(context);
+    final items = <(String, String?)>[
+      ('Key Vista', _builtVistaPath),
+      ('4× Upscaled', _builtUpscaledPath),
+      ('Depth Map', _builtDepthPath),
+    ].where((e) => e.$2 != null && File(e.$2!).existsSync()).toList();
+    if (items.isEmpty) return const SizedBox.shrink();
+
+    return SizedBox(
+      height: 88,
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        itemCount: items.length,
+        separatorBuilder: (_, __) => const SizedBox(width: 8),
+        itemBuilder: (ctx, i) {
+          final label = items[i].$1;
+          final path = items[i].$2!;
+          return ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: Stack(
+              children: [
+                Image.file(
+                  File(path),
+                  width: 128,
+                  height: 88,
+                  fit: BoxFit.cover,
+                ),
+                Positioned(
+                  left: 6,
+                  bottom: 6,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: c.elevatedSurfaceMiddle.withValues(alpha: 0.84),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w700,
+                        color: c.heading,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   Widget _buildReviewPlanStage(BuildContext context) {
     final c = LokaraColors.of(context);
     final plan = _plan;
@@ -1616,6 +2251,8 @@ class _WorldGeneratorPipelineScreenState
             ],
           ),
         ),
+        const SizedBox(height: 10),
+        _buildOfflineRosterSummaryCard(context),
         if (plan.minuteElements.isNotEmpty) ...[
           const SizedBox(height: 12),
           const LokaraSectionTitleBar(title: 'Minute World Elements'),
@@ -1680,44 +2317,35 @@ class _WorldGeneratorPipelineScreenState
   }
 
   Widget _buildSequentialBuildStage(BuildContext context) {
-    final c = LokaraColors.of(context);
     final plan = _plan;
     if (plan == null) return const SizedBox.shrink();
+    final rawLighting = plan.worldSpecs['lighting'];
+    final lighting = rawLighting is Map
+        ? Map<String, dynamic>.from(rawLighting)
+        : const <String, dynamic>{};
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        LokaraBevelCard(
-          highlight: true,
-          borderRadius: 18,
-          padding: const EdgeInsets.all(12),
-          child: Row(
-            children: [
-              if (_runningTask)
-                SizedBox(
-                  width: 18,
-                  height: 18,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 2.2,
-                    color: LokaraConceptPalette.goldMid(context),
-                  ),
-                )
-              else
-                Icon(Icons.pause_circle_outline_rounded, color: c.warning),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Text(
-                  _activePhaseText.isNotEmpty
-                      ? _activePhaseText
-                      : 'Sequential build ready',
-                  style: Theme.of(context).textTheme.labelMedium
-                      ?.copyWith(color: c.heading, fontWeight: FontWeight.w700),
-                ),
-              ),
-              if (_liveRssMb > 0) _metaChip(context, '$_liveRssMb MB'),
-            ],
+        _buildOverallProgressCard(context, plan),
+        if (_builtGlbPath != null && File(_builtGlbPath!).existsSync()) ...[
+          const SizedBox(height: 10),
+          LokaraFilamentWorldPreviewCard(
+            key: _previewKey,
+            glbPath: _builtGlbPath!,
+            theme: plan.theme,
+            environmentMood:
+                lighting['time_of_day']?.toString() ??
+                plan.theme.defaultLightingMood,
+            sunElevationDeg: lighting['sun_elevation_deg'] is num
+                ? (lighting['sun_elevation_deg'] as num).toDouble()
+                : 28.0,
+            fogDensity: lighting['fog_density'] is num
+                ? (lighting['fog_density'] as num).toDouble()
+                : plan.theme.defaultFogDensity,
+            height: 190,
           ),
-        ),
+        ],
         const SizedBox(height: 10),
         for (var i = 0; i < plan.executionSteps.length; i++) ...[
           _buildStepCard(context, plan.executionSteps[i], i, editable: false),
@@ -1748,10 +2376,39 @@ class _WorldGeneratorPipelineScreenState
     final doneCount = plan.executionSteps
         .where((s) => s.status == LokaraWorldStepStatus.checkpointed)
         .length;
+    final rawLighting = plan.worldSpecs['lighting'];
+    final lighting = rawLighting is Map
+        ? Map<String, dynamic>.from(rawLighting)
+        : const <String, dynamic>{};
+    final envMood =
+        lighting['time_of_day']?.toString() ?? plan.theme.defaultLightingMood;
+    final sunEl = lighting['sun_elevation_deg'] is num
+        ? (lighting['sun_elevation_deg'] as num).toDouble()
+        : 28.0;
+    final fogDens = lighting['fog_density'] is num
+        ? (lighting['fog_density'] as num).toDouble()
+        : plan.theme.defaultFogDensity;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (_builtGlbPath != null && File(_builtGlbPath!).existsSync()) ...[
+          LokaraFilamentWorldPreviewCard(
+            glbPath: _builtGlbPath!,
+            theme: plan.theme,
+            environmentMood: envMood,
+            sunElevationDeg: sunEl,
+            fogDensity: fogDens,
+            height: 240,
+          ),
+          const SizedBox(height: 10),
+        ],
+        _buildPlatesStrip(context),
+        if ((_builtVistaPath != null && File(_builtVistaPath!).existsSync()) ||
+            (_builtUpscaledPath != null &&
+                File(_builtUpscaledPath!).existsSync()) ||
+            (_builtDepthPath != null && File(_builtDepthPath!).existsSync()))
+          const SizedBox(height: 10),
         LokaraBevelCard(
           highlight: true,
           borderRadius: 20,
@@ -1789,7 +2446,7 @@ class _WorldGeneratorPipelineScreenState
               ),
               const SizedBox(height: 8),
               Text(
-                'Saved under worlds/${plan.worldId}/scene/world_pbr_bundle.json',
+                'Saved under worlds/${plan.worldId}/scene/world_pbr_bundle.json${_builtGlbPath != null ? ' + world.glb' : ''}',
                 style: Theme.of(context).textTheme.bodySmall
                     ?.copyWith(color: c.textMuted, fontSize: 10.6),
               ),
@@ -1810,24 +2467,17 @@ class _WorldGeneratorPipelineScreenState
           minHeight: 50,
           borderRadius: 18,
           onPressed: () {
-            final lighting =
-                (plan.worldSpecs['lighting'] as Map<String, dynamic>?) ??
-                const <String, dynamic>{};
             widget.controller.setActiveWorldPbrBundle({
               'world_id': plan.worldId,
               'world_name': plan.worldName,
               'theme': plan.theme.id,
               'rendering_profile': plan.theme.renderingProfile,
-              'environment_mood':
-                  (lighting['time_of_day'] as String?) ??
-                  plan.theme.defaultLightingMood,
-              'sun_elevation_deg':
-                  ((lighting['sun_elevation_deg'] as num?)?.toDouble()) ?? 28.0,
-              'fog_density':
-                  ((lighting['fog_density'] as num?)?.toDouble()) ??
-                  plan.theme.defaultFogDensity,
+              'environment_mood': envMood,
+              'sun_elevation_deg': sunEl,
+              'fog_density': fogDens,
               'tone_mapping': plan.theme.defaultToneMapping,
               'shadows_enabled': true,
+              if (_builtGlbPath != null) 'glb_path': _builtGlbPath,
             });
             (widget.onOpenWorldEditor ?? widget.onBack)?.call();
           },
@@ -1859,6 +2509,16 @@ class _WorldGeneratorPipelineScreenState
     );
   }
 
+  String _modelDisplayLabel(String assignedId, LokaraModelMetadata? meta) {
+    return switch (assignedId) {
+      'rust_world_builder' => 'Rust lokara_core (.glb PBR builder)',
+      'filament_vista_capture' => 'Google Filament 1.82.0 Snapshot',
+      'system_tts_rig' => 'Rust IK Path + Android System TTS',
+      'pbr_world_assembler' => 'Google Filament 1.82.0 PBR Assembler',
+      _ => meta?.displayName ?? assignedId,
+    };
+  }
+
   Widget _buildStepCard(
     BuildContext context,
     LokaraWorldExecutionStep step,
@@ -1866,9 +2526,11 @@ class _WorldGeneratorPipelineScreenState
     required bool editable,
   }) {
     final c = LokaraColors.of(context);
-    final isAssembler = step.assignedModelId == 'pbr_world_assembler';
+    final isBuiltIn = kLokaraBuiltInWorldEngineIds.contains(
+      step.assignedModelId,
+    );
     final meta = _models.findById(step.assignedModelId);
-    final ready = isAssembler || _models.isInstalled(step.assignedModelId);
+    final ready = isBuiltIn || _models.isInstalled(step.assignedModelId);
     final badgeTint = switch (step.status) {
       LokaraWorldStepStatus.checkpointed => c.success,
       LokaraWorldStepStatus.failed => c.error,
@@ -1928,7 +2590,7 @@ class _WorldGeneratorPipelineScreenState
           ),
           const SizedBox(height: 5),
           Text(
-            'Model: ${isAssembler ? 'PBR World Assembler (Filament/GLES30)' : (meta?.displayName ?? step.assignedModelId)}',
+            'Model: ${_modelDisplayLabel(step.assignedModelId, meta)}',
             style: Theme.of(context).textTheme.bodySmall
                 ?.copyWith(color: c.textSecondary, fontSize: 11),
           ),
@@ -1950,7 +2612,7 @@ class _WorldGeneratorPipelineScreenState
                     ?.copyWith(color: c.error, fontSize: 10.5),
               ),
             ),
-          if (editable && !isAssembler && !ready) ...[
+          if (editable && !isBuiltIn && !ready) ...[
             const SizedBox(height: 6),
             TextButton.icon(
               style: TextButton.styleFrom(

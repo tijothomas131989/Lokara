@@ -5671,7 +5671,11 @@ void main() {
     expect(req.toPrettyJson().length, greaterThan(compactStr.length * 3));
     final compactDecoded = jsonDecode(compactStr) as Map<String, dynamic>;
     expect(compactDecoded['disallow_low_poly'], isTrue);
-    expect((compactDecoded['models_id_caps_status'] as List), isNotEmpty);
+    expect(
+      compactDecoded['offline_ready_by_category'],
+      isA<Map<String, dynamic>>(),
+    );
+    expect(compactDecoded['unavailable_categories'], isA<List<dynamic>>());
 
     const llmOut = '''```json
 {
@@ -6046,6 +6050,163 @@ void main() {
     );
     expect(plan.fullNarrative, 'A wind-swept cliff at dusk.');
     expect(plan.minuteElements, contains('lichen, spray'));
-    expect(plan.executionSteps.single.assignedModelId, 'pbr_world_assembler');
+    expect(plan.executionSteps.length, 7);
+    expect(plan.executionSteps.last.assignedModelId, 'pbr_world_assembler');
+  });
+
+  test('LokaraCategoryModelResolver picks 1 READY model per category, strips echoed JSON noise, builds 7-layer plan, and computes measured ETA', () {
+    final fakeRoster = [
+      const LokaraRosterModelEntry(
+        modelId: 'minicpm5_1b',
+        name: 'MiniCPM5 1B',
+        primaryCategory: 'Story',
+        categories: ['Story', 'World'],
+        capabilities: ['story'],
+        ramMb: 1280,
+        runtimeId: 'llama.cpp',
+        status: 'READY',
+        note: '',
+        hasVerifiedPin: true,
+      ),
+      const LokaraRosterModelEntry(
+        modelId: 'gemma_4_e2b',
+        name: 'Gemma 4 E2B',
+        primaryCategory: 'Story',
+        categories: ['Story'],
+        capabilities: ['story'],
+        ramMb: 3072,
+        runtimeId: 'llama.cpp',
+        status: 'NOT_DOWNLOADED',
+        note: '',
+        hasVerifiedPin: true,
+      ),
+      const LokaraRosterModelEntry(
+        modelId: 'realesrgan_x4plus',
+        name: 'Real-ESRGAN x4plus',
+        primaryCategory: 'Upscale',
+        categories: ['Upscale'],
+        capabilities: ['upscale'],
+        ramMb: 640,
+        runtimeId: 'onnx_runtime',
+        status: 'READY',
+        note: '',
+        hasVerifiedPin: true,
+      ),
+      const LokaraRosterModelEntry(
+        modelId: 'realesrgan_general_x4v3',
+        name: 'Real-ESRGAN general x4v3',
+        primaryCategory: 'Upscale',
+        categories: ['Upscale'],
+        capabilities: ['upscale'],
+        ramMb: 256,
+        runtimeId: 'onnx_runtime',
+        status: 'NOT_DOWNLOADED',
+        note: '',
+        hasVerifiedPin: true,
+      ),
+      const LokaraRosterModelEntry(
+        modelId: 'depth_anything_v2_small',
+        name: 'Depth Anything V2 Small',
+        primaryCategory: 'Depth',
+        categories: ['Depth'],
+        capabilities: ['depth'],
+        ramMb: 384,
+        runtimeId: 'onnx_runtime',
+        status: 'READY',
+        note: '',
+        hasVerifiedPin: true,
+      ),
+      const LokaraRosterModelEntry(
+        modelId: 'midas_v2_1_small',
+        name: 'MiDaS v2.1 Small',
+        primaryCategory: 'Depth',
+        categories: ['Depth'],
+        capabilities: ['depth'],
+        ramMb: 256,
+        runtimeId: 'onnx_runtime',
+        status: 'NOT_DOWNLOADED',
+        note: '',
+        hasVerifiedPin: true,
+      ),
+      const LokaraRosterModelEntry(
+        modelId: 'kokoro_82m',
+        name: 'Kokoro 82M',
+        primaryCategory: 'Voice',
+        categories: ['Voice'],
+        capabilities: ['voice'],
+        ramMb: 512,
+        runtimeId: 'sherpa_onnx',
+        status: 'NOT_DOWNLOADED',
+        note: '',
+        hasVerifiedPin: true,
+      ),
+    ];
+
+    final offline = LokaraCategoryModelResolver.offlineReadyByCategory(
+      fakeRoster,
+    );
+    expect(offline['story'], 'minicpm5_1b');
+    expect(offline['world'], 'minicpm5_1b');
+    expect(offline['upscale'], 'realesrgan_x4plus');
+    expect(offline['depth'], 'depth_anything_v2_small');
+    expect(offline.containsKey('voice'), isFalse);
+
+    final missing = LokaraCategoryModelResolver.unavailableCategories(
+      fakeRoster,
+    );
+    expect(missing, ['voice']);
+
+    final req = LokaraWorldGenRequest(
+      worldId: 'sea_valley_offline',
+      worldName: 'A Sea View Valley',
+      concept: 'Photoreal sea, beach, forest, and mountain.',
+      theme: LokaraWorldTheme.photorealistic,
+      languageCode: 'en',
+      totalRamMb: 7435,
+      availRamMb: 3100,
+      qualityTier: 'Balanced',
+      roster: fakeRoster,
+      createdAtUtc: '2026-12-25T18:00:00Z',
+    );
+
+    const noisyLlm =
+        '{"world_name":"A Sea View Valley","story":{"title":"Tide","logline":"Waves kiss warm sand.","full_narrative":"Waves crash over damp dark sand beneath granite cliffs. models_id_caps_status: [[\\"cyberrealistic_sd15\\",\\"NOT_DOWNLOADED\\"]]"},"world_specs":{},"execution_steps":[]}';
+    final plan = LokaraWorldGenPlan.parseFromLlmOutput(
+      rawText: noisyLlm,
+      request: req,
+      storyModelId: 'minicpm5_1b',
+    );
+
+    expect(plan.fullNarrative, isNot(contains('models_id_caps_status')));
+    expect(plan.fullNarrative, contains('granite cliffs'));
+    expect(plan.executionSteps.length, 7);
+    expect(plan.executionSteps.map((s) => s.assignedModelId).toList(), [
+      'minicpm5_1b',
+      'rust_world_builder',
+      'filament_vista_capture',
+      'realesrgan_x4plus',
+      'depth_anything_v2_small',
+      'system_tts_rig',
+      'pbr_world_assembler',
+    ]);
+
+    // ETA estimator stays honest (`null`) before real throughput samples arrive.
+    expect(
+      LokaraWorldBuildEtaEstimator.estimateRemainingSeconds(
+        steps: plan.executionSteps,
+        elapsedMs: 500,
+      ),
+      isNull,
+    );
+    final midEta = LokaraWorldBuildEtaEstimator.estimateRemainingSeconds(
+      steps: plan.executionSteps,
+      elapsedMs: 12000,
+      activeStepIndex: 0,
+      activeStepFraction: 0.5,
+      liveTokPerSec: 4.0,
+    );
+    expect(midEta, isNotNull);
+    expect(midEta!, greaterThan(10));
+    expect(LokaraWorldBuildEtaEstimator.formatDuration(125), '02:05');
   });
 }

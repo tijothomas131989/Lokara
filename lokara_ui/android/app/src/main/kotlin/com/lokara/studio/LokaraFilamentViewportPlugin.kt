@@ -103,6 +103,12 @@ class LokaraFilamentViewportPlugin(
     private var hasPendingMesh: Boolean = false
     @Volatile private var pendingSnapshotPath: String? = null
     @Volatile private var pendingSnapshotResult: MethodChannel.Result? = null
+    @Volatile private var pendingGlbLoadPath: String? = null
+    @Volatile private var pendingGlbResult: MethodChannel.Result? = null
+    @Volatile private var pendingGlbClear: Boolean = false
+    @Volatile private var activeGlbPath: String? = null
+    @Volatile private var activeRendererBackend: String = "gles30"
+    @Volatile private var filamentLightingDirty: Boolean = true
     private val mainUiHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     fun register(flutterEngine: FlutterEngine) {
@@ -201,6 +207,7 @@ class LokaraFilamentViewportPlugin(
                 spotLightEnabled = call.argument<Boolean>("spotLightEnabled") ?: spotLightEnabled
                 environmentMood = call.argument<String>("environmentMood") ?: environmentMood
                 materialPreset = call.argument<String>("materialPreset") ?: materialPreset
+                filamentLightingDirty = true
                 result.success(true)
             }
             "setVisualQuality" -> {
@@ -208,6 +215,7 @@ class LokaraFilamentViewportPlugin(
                 fogEnabled = call.argument<Boolean>("fogEnabled") ?: fogEnabled
                 fogDensity = ((call.argument<Double>("fogDensity"))?.toFloat() ?: fogDensity).coerceIn(0.05f, 0.55f)
                 shadowsEnabled = call.argument<Boolean>("shadowsEnabled") ?: shadowsEnabled
+                filamentLightingDirty = true
                 result.success(true)
             }
             "applyWorldPbrBundle" -> {
@@ -224,6 +232,7 @@ class LokaraFilamentViewportPlugin(
                 toneMappingMode = call.argument<String>("toneMapping") ?: toneMappingMode
                 shadowsEnabled = call.argument<Boolean>("shadowsEnabled") ?: true
                 fogEnabled = true
+                filamentLightingDirty = true
                 result.success(true)
             }
             "setShowChunkSeam" -> {
@@ -242,6 +251,8 @@ class LokaraFilamentViewportPlugin(
                         "vendor" to gpuVendor,
                         "renderer" to gpuRenderer,
                         "version" to gpuVersion,
+                        "activeRenderer" to activeRendererBackend,
+                        "activeGlbPath" to (activeGlbPath ?: ""),
                         "vulkanSupported" to vulkanLevel,
                         "surfaceAttached" to (surfaceEntry != null),
                         "filamentAvailable" to LokaraFilamentPbrEngine.ensureNativeInit(),
@@ -260,6 +271,8 @@ class LokaraFilamentViewportPlugin(
                     mapOf(
                         "filamentInitialized" to ok,
                         "filamentVersion" to "1.82.0",
+                        "activeRenderer" to activeRendererBackend,
+                        "activeGlbPath" to (activeGlbPath ?: ""),
                         "initError" to LokaraFilamentPbrEngine.initError
                     )
                 )
@@ -269,12 +282,22 @@ class LokaraFilamentViewportPlugin(
                 val surface = renderSurface
                 if (glbPath.isBlank() || !File(glbPath).exists()) {
                     result.error("GLB_NOT_FOUND", "glTF/GLB asset not found: $glbPath", null)
-                } else if (surface == null) {
+                } else if (surface == null || renderThread == null) {
                     result.error("NO_SURFACE", "Attach viewport surface before loading a GLB scene.", null)
+                } else if (pendingGlbResult != null) {
+                    result.error("BUSY", "Another GLB load is already in progress.", null)
                 } else {
-                    val ok = LokaraFilamentPbrEngine.ensureNativeInit()
-                    result.success(mapOf("ok" to ok, "path" to glbPath, "filamentVersion" to "1.82.0"))
+                    paused = false
+                    pendingGlbClear = false
+                    pendingGlbResult = result
+                    pendingGlbLoadPath = glbPath
                 }
+            }
+            "clearGlbAsset" -> {
+                pendingGlbLoadPath = null
+                activeGlbPath = null
+                pendingGlbClear = true
+                result.success(true)
             }
             "pauseSurface" -> {
                 paused = true
@@ -337,8 +360,21 @@ class LokaraFilamentViewportPlugin(
     }
 
     private fun disposeSurfaceInternal() {
+        val danglingGlb = pendingGlbResult
+        pendingGlbResult = null
+        pendingGlbLoadPath = null
+        if (danglingGlb != null) {
+            mainUiHandler.post { danglingGlb.success(mapOf("ok" to false, "error" to "Surface disposed")) }
+        }
+        val danglingSnap = pendingSnapshotResult
+        pendingSnapshotResult = null
+        pendingSnapshotPath = null
+        if (danglingSnap != null) {
+            mainUiHandler.post { danglingSnap.success(false) }
+        }
         renderThread?.requestStop()
         renderThread = null
+        activeRendererBackend = "gles30"
         renderSurface?.release()
         renderSurface = null
         surfaceEntry?.release()
@@ -385,16 +421,22 @@ class LokaraFilamentViewportPlugin(
         fun requestStop() {
             running.set(false)
             try {
-                join(400)
+                join(1200)
             } catch (_: InterruptedException) {
             }
         }
 
-        override fun run() {
+        private inner class GlesContextHolder(
+            val display: EGLDisplay,
+            val context: EGLContext,
+            val surface: EGLSurface
+        )
+
+        private fun createGlesContext(): GlesContextHolder? {
             val eglDisplay: EGLDisplay = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
-            if (eglDisplay == EGL14.EGL_NO_DISPLAY) return
+            if (eglDisplay == EGL14.EGL_NO_DISPLAY) return null
             val version = IntArray(2)
-            if (!EGL14.eglInitialize(eglDisplay, version, 0, version, 1)) return
+            if (!EGL14.eglInitialize(eglDisplay, version, 0, version, 1)) return null
 
             val configAttribs = intArrayOf(
                 EGL14.EGL_RENDERABLE_TYPE, EGL14.EGL_OPENGL_ES2_BIT or 0x00000040,
@@ -409,9 +451,9 @@ class LokaraFilamentViewportPlugin(
             val numConfigs = IntArray(1)
             if (!EGL14.eglChooseConfig(eglDisplay, configAttribs, 0, configs, 0, 1, numConfigs, 0) || numConfigs[0] <= 0) {
                 EGL14.eglTerminate(eglDisplay)
-                return
+                return null
             }
-            val eglConfig = configs[0] ?: return
+            val eglConfig = configs[0] ?: return null
 
             val ctxAttribs = intArrayOf(EGL14.EGL_CONTEXT_CLIENT_VERSION, 3, EGL14.EGL_NONE)
             var eglContext: EGLContext = EGL14.eglCreateContext(eglDisplay, eglConfig, EGL14.EGL_NO_CONTEXT, ctxAttribs, 0)
@@ -421,7 +463,7 @@ class LokaraFilamentViewportPlugin(
             }
             if (eglContext == EGL14.EGL_NO_CONTEXT) {
                 EGL14.eglTerminate(eglDisplay)
-                return
+                return null
             }
 
             val surfAttribs = intArrayOf(EGL14.EGL_NONE)
@@ -429,37 +471,82 @@ class LokaraFilamentViewportPlugin(
             if (eglSurface == EGL14.EGL_NO_SURFACE) {
                 EGL14.eglDestroyContext(eglDisplay, eglContext)
                 EGL14.eglTerminate(eglDisplay)
-                return
+                return null
             }
 
             if (!EGL14.eglMakeCurrent(eglDisplay, eglSurface, eglSurface, eglContext)) {
                 EGL14.eglDestroySurface(eglDisplay, eglSurface)
                 EGL14.eglDestroyContext(eglDisplay, eglContext)
                 EGL14.eglTerminate(eglDisplay)
-                return
+                return null
             }
 
             gpuVendor = GLES30.glGetString(GLES30.GL_VENDOR) ?: "Unknown Vendor"
             gpuRenderer = GLES30.glGetString(GLES30.GL_RENDERER) ?: "Unknown GPU"
             gpuVersion = GLES30.glGetString(GLES30.GL_VERSION) ?: "GLES 3.0"
+            return GlesContextHolder(eglDisplay, eglContext, eglSurface)
+        }
 
-            val program = buildProgram()
-            val uMvpLoc = GLES30.glGetUniformLocation(program, "uMvp")
-            val uCamPosLoc = GLES30.glGetUniformLocation(program, "uCamPos")
-            val uSunDirLoc = GLES30.glGetUniformLocation(program, "uSunDir")
-            val uSunColorLoc = GLES30.glGetUniformLocation(program, "uSunColor")
-            val uAmbientLoc = GLES30.glGetUniformLocation(program, "uAmbient")
-            val uPointEnabledLoc = GLES30.glGetUniformLocation(program, "uPointEnabled")
-            val uSpotEnabledLoc = GLES30.glGetUniformLocation(program, "uSpotEnabled")
-            val uMaterialModeLoc = GLES30.glGetUniformLocation(program, "uMaterialMode")
-            val uUnlitLoc = GLES30.glGetUniformLocation(program, "uUnlit")
-            val uNormalDebugLoc = GLES30.glGetUniformLocation(program, "uNormalDebug")
-            val uFogColorLoc = GLES30.glGetUniformLocation(program, "uFogColor")
-            val uFogEnabledLoc = GLES30.glGetUniformLocation(program, "uFogEnabled")
-            val uFogDensityLoc = GLES30.glGetUniformLocation(program, "uFogDensity")
-            val uToneMapLoc = GLES30.glGetUniformLocation(program, "uToneMap")
-            val uShadowsEnabledLoc = GLES30.glGetUniformLocation(program, "uShadowsEnabled")
-            val uThemeModeLoc = GLES30.glGetUniformLocation(program, "uThemeMode")
+        private fun destroyGlesContext(holder: GlesContextHolder, prog: Int) {
+            if (prog != 0) {
+                try { GLES30.glDeleteProgram(prog) } catch (_: Throwable) {}
+            }
+            try {
+                EGL14.eglMakeCurrent(holder.display, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
+                EGL14.eglDestroySurface(holder.display, holder.surface)
+                EGL14.eglDestroyContext(holder.display, holder.context)
+                EGL14.eglTerminate(holder.display)
+            } catch (_: Throwable) {}
+        }
+
+        override fun run() {
+            val initialGles = createGlesContext() ?: return
+            var gles: GlesContextHolder? = initialGles
+            var eglDisplay: EGLDisplay = initialGles.display
+            var eglContext: EGLContext = initialGles.context
+            var eglSurface: EGLSurface = initialGles.surface
+            var filamentEngine: LokaraFilamentPbrEngine? = null
+            var filamentMode = false
+            activeRendererBackend = "gles30"
+
+            var program = buildProgram()
+            var uMvpLoc = GLES30.glGetUniformLocation(program, "uMvp")
+            var uCamPosLoc = GLES30.glGetUniformLocation(program, "uCamPos")
+            var uSunDirLoc = GLES30.glGetUniformLocation(program, "uSunDir")
+            var uSunColorLoc = GLES30.glGetUniformLocation(program, "uSunColor")
+            var uAmbientLoc = GLES30.glGetUniformLocation(program, "uAmbient")
+            var uPointEnabledLoc = GLES30.glGetUniformLocation(program, "uPointEnabled")
+            var uSpotEnabledLoc = GLES30.glGetUniformLocation(program, "uSpotEnabled")
+            var uMaterialModeLoc = GLES30.glGetUniformLocation(program, "uMaterialMode")
+            var uUnlitLoc = GLES30.glGetUniformLocation(program, "uUnlit")
+            var uNormalDebugLoc = GLES30.glGetUniformLocation(program, "uNormalDebug")
+            var uFogColorLoc = GLES30.glGetUniformLocation(program, "uFogColor")
+            var uFogEnabledLoc = GLES30.glGetUniformLocation(program, "uFogEnabled")
+            var uFogDensityLoc = GLES30.glGetUniformLocation(program, "uFogDensity")
+            var uToneMapLoc = GLES30.glGetUniformLocation(program, "uToneMap")
+            var uShadowsEnabledLoc = GLES30.glGetUniformLocation(program, "uShadowsEnabled")
+            var uThemeModeLoc = GLES30.glGetUniformLocation(program, "uThemeMode")
+
+            fun rebindGlesLocations() {
+                program = buildProgram()
+                uMvpLoc = GLES30.glGetUniformLocation(program, "uMvp")
+                uCamPosLoc = GLES30.glGetUniformLocation(program, "uCamPos")
+                uSunDirLoc = GLES30.glGetUniformLocation(program, "uSunDir")
+                uSunColorLoc = GLES30.glGetUniformLocation(program, "uSunColor")
+                uAmbientLoc = GLES30.glGetUniformLocation(program, "uAmbient")
+                uPointEnabledLoc = GLES30.glGetUniformLocation(program, "uPointEnabled")
+                uSpotEnabledLoc = GLES30.glGetUniformLocation(program, "uSpotEnabled")
+                uMaterialModeLoc = GLES30.glGetUniformLocation(program, "uMaterialMode")
+                uUnlitLoc = GLES30.glGetUniformLocation(program, "uUnlit")
+                uNormalDebugLoc = GLES30.glGetUniformLocation(program, "uNormalDebug")
+                uFogColorLoc = GLES30.glGetUniformLocation(program, "uFogColor")
+                uFogEnabledLoc = GLES30.glGetUniformLocation(program, "uFogEnabled")
+                uFogDensityLoc = GLES30.glGetUniformLocation(program, "uFogDensity")
+                uToneMapLoc = GLES30.glGetUniformLocation(program, "uToneMap")
+                uShadowsEnabledLoc = GLES30.glGetUniformLocation(program, "uShadowsEnabled")
+                uThemeModeLoc = GLES30.glGetUniformLocation(program, "uThemeMode")
+                GLES30.glEnable(GLES30.GL_DEPTH_TEST)
+            }
 
             // Default fallback mountain pyramid so viewport paints immediately on frame 1
             val defaultPos = floatArrayOf(
@@ -518,6 +605,157 @@ class LokaraFilamentViewportPlugin(
                     } catch (_: InterruptedException) {
                     }
                     continue
+                }
+
+                // Handle clearGlbAsset request: switch back to GLES30 cleanly.
+                if (pendingGlbClear) {
+                    pendingGlbClear = false
+                    if (filamentMode) {
+                        filamentEngine?.destroy()
+                        filamentEngine = null
+                        filamentMode = false
+                        activeRendererBackend = "gles30"
+                        val restored = createGlesContext()
+                        if (restored != null) {
+                            gles = restored
+                            eglDisplay = restored.display
+                            eglContext = restored.context
+                            eglSurface = restored.surface
+                            rebindGlesLocations()
+                        } else {
+                            break
+                        }
+                    }
+                }
+
+                // Handle loadGlbAsset request on this dedicated render thread.
+                val reqGlb = pendingGlbLoadPath
+                val reqGlbCb = pendingGlbResult
+                if (reqGlb != null && reqGlbCb != null) {
+                    pendingGlbLoadPath = null
+                    pendingGlbResult = null
+                    // Release GLES30 EGLSurface BEFORE Filament creates its own SwapChain on outputSurface.
+                    if (gles != null) {
+                        destroyGlesContext(gles!!, program)
+                        gles = null
+                        program = 0
+                    }
+                    val fEngine = filamentEngine ?: LokaraFilamentPbrEngine()
+                    val attached = if (fEngine.isReady && fEngine.hasGlbAsset) {
+                        true
+                    } else {
+                        fEngine.attachSurface(outputSurface, viewportWidth, viewportHeight)
+                    }
+                    if (attached) {
+                        fEngine.applyLightingAndFog(
+                            environmentMood = environmentMood,
+                            sunElevationDeg = sunElevationDeg,
+                            sunAzimuthDeg = sunAzimuthDeg,
+                            fogEnabled = fogEnabled,
+                            fogDensity = fogDensity,
+                            toneMapping = toneMappingMode,
+                            shadowsEnabled = shadowsEnabled
+                        )
+                        val loaded = fEngine.loadGlbFromPath(reqGlb)
+                        if (loaded) {
+                            filamentEngine = fEngine
+                            filamentMode = true
+                            filamentLightingDirty = false
+                            activeGlbPath = reqGlb
+                            activeRendererBackend = "filament_1.82.0"
+                            mainUiHandler.post {
+                                reqGlbCb.success(
+                                    mapOf(
+                                        "ok" to true,
+                                        "path" to reqGlb,
+                                        "activeRenderer" to "filament_1.82.0",
+                                        "filamentVersion" to "1.82.0"
+                                    )
+                                )
+                            }
+                        } else {
+                            fEngine.destroy()
+                            filamentEngine = null
+                            filamentMode = false
+                            activeRendererBackend = "gles30"
+                            val err = LokaraFilamentPbrEngine.initError ?: "Failed to parse GLB asset"
+                            val restored = createGlesContext()
+                            if (restored != null) {
+                                gles = restored
+                                eglDisplay = restored.display
+                                eglContext = restored.context
+                                eglSurface = restored.surface
+                                rebindGlesLocations()
+                            }
+                            mainUiHandler.post {
+                                reqGlbCb.success(mapOf("ok" to false, "error" to err))
+                            }
+                        }
+                    } else {
+                        fEngine.destroy()
+                        filamentEngine = null
+                        filamentMode = false
+                        activeRendererBackend = "gles30"
+                        val err = LokaraFilamentPbrEngine.initError ?: "Filament engine attachSurface failed"
+                        val restored = createGlesContext()
+                        if (restored != null) {
+                            gles = restored
+                            eglDisplay = restored.display
+                            eglContext = restored.context
+                            eglSurface = restored.surface
+                            rebindGlesLocations()
+                        }
+                        mainUiHandler.post {
+                            reqGlbCb.success(mapOf("ok" to false, "error" to err))
+                        }
+                    }
+                }
+
+                // Active Google Filament 1.82.0 PBR rendering branch.
+                if (filamentMode && filamentEngine != null) {
+                    val fEngine = filamentEngine!!
+                    val frameStartNs = System.nanoTime()
+                    fEngine.resizeIfChanged(viewportWidth, viewportHeight, fovDeg.toDouble())
+                    if (filamentLightingDirty) {
+                        filamentLightingDirty = false
+                        fEngine.applyLightingAndFog(
+                            environmentMood = environmentMood,
+                            sunElevationDeg = sunElevationDeg,
+                            sunAzimuthDeg = sunAzimuthDeg,
+                            fogEnabled = fogEnabled,
+                            fogDensity = fogDensity,
+                            toneMapping = toneMappingMode,
+                            shadowsEnabled = shadowsEnabled
+                        )
+                    }
+                    val camDist = distanceM.toFloat()
+                    val cy = (targetY + camDist * sin(pitchRad).toFloat()).coerceAtLeast(1.8f)
+                    val horiz = camDist * cos(pitchRad).toFloat()
+                    val cx = targetX + horiz * sin(yawRad).toFloat()
+                    val cz = targetZ + horiz * cos(yawRad).toFloat()
+
+                    val snapPath = pendingSnapshotPath
+                    val snapCallback = pendingSnapshotResult
+                    if (snapPath != null && snapCallback != null) {
+                        pendingSnapshotPath = null
+                        pendingSnapshotResult = null
+                        val saved = fEngine.captureSnapshotPng(cx, cy, cz, targetX, targetY, targetZ, snapPath)
+                        mainUiHandler.post { snapCallback.success(saved) }
+                    } else {
+                        fEngine.renderFrame(cx, cy, cz, targetX, targetY, targetZ)
+                    }
+                    val renderMs = (System.nanoTime() - frameStartNs) / 1_000_000.0
+                    lastFrameTimeMs = if (lastFrameTimeMs == 0.0) renderMs else (lastFrameTimeMs * 0.8 + renderMs * 0.2)
+                    lastFps = if (lastFrameTimeMs > 0.05) (1000.0 / lastFrameTimeMs.coerceAtLeast(16.0)) else 60.0
+                    try {
+                        sleep(16)
+                    } catch (_: InterruptedException) {
+                    }
+                    continue
+                }
+
+                if (gles == null) {
+                    break
                 }
 
                 // Consume updated Rust procedural mesh only when dirty (zero per-frame CPU copies)
@@ -759,11 +997,11 @@ class LokaraFilamentViewportPlugin(
                 }
             }
 
-            GLES30.glDeleteProgram(program)
-            EGL14.eglMakeCurrent(eglDisplay, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
-            EGL14.eglDestroySurface(eglDisplay, eglSurface)
-            EGL14.eglDestroyContext(eglDisplay, eglContext)
-            EGL14.eglTerminate(eglDisplay)
+            filamentEngine?.destroy()
+            filamentEngine = null
+            gles?.let { destroyGlesContext(it, program) }
+            gles = null
+            activeRendererBackend = "gles30"
         }
 
         private fun saveGlSnapshotPng(w: Int, h: Int, outputPath: String): Boolean {

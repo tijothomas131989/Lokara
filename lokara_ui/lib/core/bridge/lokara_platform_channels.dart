@@ -314,6 +314,17 @@ class LokaraPlatformChannels {
     }
   }
 
+  static Future<bool> clearGlbAsset() async {
+    try {
+      return await _viewportChannel.invokeMethod<bool>('clearGlbAsset') ??
+          false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   static Future<void> setShowAxes(bool showAxes) async {
     try {
       await _viewportChannel.invokeMethod<void>('setShowAxes', {

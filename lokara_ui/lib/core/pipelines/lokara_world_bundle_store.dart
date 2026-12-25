@@ -143,6 +143,10 @@ class LokaraWorldBundleStore {
         : (rawTerrain != null
               ? <String, dynamic>{'description': rawTerrain.toString()}
               : const <String, dynamic>{});
+    final glbFile = File('${dir.path}/scene/world.glb');
+    final vistaFile = File('${dir.path}/plates/key_vista.png');
+    final upscaledFile = File('${dir.path}/plates/key_vista_4x.png');
+    final depthFile = File('${dir.path}/maps/depth_relief.png');
     final bundle = {
       'schema_version': 'lokara.world_pbr_bundle.v1',
       'world_id': plan.worldId,
@@ -160,6 +164,10 @@ class LokaraWorldBundleStore {
           : plan.theme.defaultFogDensity,
       'tone_mapping': plan.theme.defaultToneMapping,
       'shadows_enabled': true,
+      if (glbFile.existsSync()) 'glb_path': glbFile.path,
+      if (vistaFile.existsSync()) 'key_vista_path': vistaFile.path,
+      if (upscaledFile.existsSync()) 'upscaled_vista_path': upscaledFile.path,
+      if (depthFile.existsSync()) 'depth_map_path': depthFile.path,
       'terrain': terrain,
       'hydrology': plan.worldSpecs['hydrology'] ?? const <String, dynamic>{},
       'biome': plan.worldSpecs['biome'] ?? const <String, dynamic>{},

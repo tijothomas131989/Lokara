@@ -206,4 +206,5 @@ class LokaraNativeBridge {
   String? tryVerifyProjectIntegrity(String projectId, int availStorageMb) =>
       null;
   String? tryCleanupProjectTmp(String projectId) => null;
+  String? tryExportWorldGlb(String requestJson, String outputGlbPath) => null;
 }
