@@ -5832,7 +5832,7 @@ void main() {
       ),
       immediate: true,
     );
-    await Future<void>.delayed(const Duration(milliseconds: 80));
+    await mgr1.flushNow();
 
     // Simulate closing and reopening app with fresh manager reading disk.
     final mgr2 = LokaraWorkSessionManager();
@@ -5846,7 +5846,7 @@ void main() {
     expect(restored.streamedText, contains('Sea View Valley'));
 
     mgr2.markCompleted('world_sess_1');
-    await Future<void>.delayed(const Duration(milliseconds: 80));
+    await mgr2.flushNow();
     expect(mgr2.activeSessions, isEmpty);
     mgr1.dispose();
     mgr2.dispose();
@@ -5897,4 +5897,54 @@ void main() {
       expect(resumed?.sessionId, 'char_1');
     },
   );
+
+  test('LokaraWorldBundleStore.savePlan handles 10 concurrent writes with zero .tmp race errors', () async {
+    final tmp = await Directory.systemTemp.createTemp('lokara_race_test');
+    addTearDown(() async {
+      if (tmp.existsSync()) await tmp.delete(recursive: true);
+    });
+
+    const plan = LokaraWorldGenPlan(
+      worldId: 'beach_79810',
+      worldName: 'Beach Valley',
+      theme: LokaraWorldTheme.photorealistic,
+      storyTitle: 'Tide of Light',
+      logline: 'Waves over mossy basalt.',
+      fullNarrative: 'Detailed coastal narrative.',
+      atmosphereNotes: 'Golden hour coastal mist.',
+      worldSpecs: {
+        'terrain': {'profile': 'Coastal cliffs'},
+      },
+      minuteElements: ['sea foam', 'wet basalt'],
+      executionSteps: [],
+      storyModelId: 'minicpm5_1b',
+      rawJson: '{}',
+      approved: false,
+      createdAtUtc: '2026-12-25T17:00:00Z',
+    );
+
+    await Future.wait([
+      for (var i = 0; i < 10; i++)
+        LokaraWorldBundleStore.savePlan(
+          tmp.path,
+          'mountain_valley_01',
+          plan.copyWith(approved: i.isEven),
+        ),
+    ]);
+
+    final reloaded = await LokaraWorldBundleStore.loadPlan(
+      tmp.path,
+      'mountain_valley_01',
+      'beach_79810',
+    );
+    expect(reloaded, isNotNull);
+    expect(reloaded!.worldName, 'Beach Valley');
+    // Zero orphaned .tmp files left behind.
+    final leftovers = tmp
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.tmp'))
+        .toList();
+    expect(leftovers, isEmpty);
+  });
 }

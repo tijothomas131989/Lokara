@@ -429,7 +429,8 @@ class LokaraWorldGenGrammar {
       'and the exact list of AI models available in LOKARA (`available_model_roster`). '
       'Respond with ONLY a valid JSON object matching schema_version "lokara.world_gen.plan.v1". '
       'Make the story, atmosphere, geology, hydrology, flora, architecture, hero props, and micro surface details deeply rich and photorealistic when disallow_low_poly is true. '
-      'Assign every layer in execution_steps strictly to real model_id values from available_model_roster (or "pbr_world_assembler" for final 3D PBR scene assembly).';
+      'Assign every layer in execution_steps strictly to real model_id values from available_model_roster (or "pbr_world_assembler" for final 3D PBR scene assembly). '
+      'Keep fallback_model_ids concise (at most 2 model IDs per step).';
 
   /// Compact GBNF grammar guaranteeing syntactically valid JSON object output on 2B–3.8B models.
   static const String jsonObjectGbnf = r'''

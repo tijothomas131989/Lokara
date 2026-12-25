@@ -289,25 +289,54 @@ class LokaraWorkSessionManager extends ChangeNotifier {
     });
   }
 
+  int _flushSeq = 0;
+  bool _flushing = false;
+
+  Future<void>? _activeFlush;
+
+  /// Deterministically flushes pending recovery writes to disk.
+  Future<void> flushNow() async {
+    _persistDebounce?.cancel();
+    _persistDebounce = null;
+    if (_activeFlush != null) {
+      await _activeFlush;
+    }
+    if (_dirty) {
+      await _flushToDisk();
+    }
+  }
+
   Future<void> _flushToDisk() async {
     final file = _storeFile;
-    if (file == null || !_dirty) return;
-    _dirty = false;
+    if (file == null || !_dirty || _flushing) return;
+    _flushing = true;
+    final done = Completer<void>();
+    _activeFlush = done.future;
     try {
-      await file.parent.create(recursive: true);
-      final tmp = File('${file.path}.tmp');
-      final payload = jsonEncode({
-        'schema_version': 'lokara.work_sessions.v1',
-        'updated_at_utc': DateTime.now().toUtc().toIso8601String(),
-        'sessions': _sessions.values
-            .where((s) => s.isResumable)
-            .map((s) => s.toJson())
-            .toList(),
-      });
-      await tmp.writeAsString(payload, flush: true);
-      await tmp.rename(file.path);
+      while (_dirty) {
+        _dirty = false;
+        await file.parent.create(recursive: true);
+        final seq = _flushSeq++;
+        final tmp = File(
+          '${file.path}.${DateTime.now().microsecondsSinceEpoch}.$seq.tmp',
+        );
+        final payload = jsonEncode({
+          'schema_version': 'lokara.work_sessions.v1',
+          'updated_at_utc': DateTime.now().toUtc().toIso8601String(),
+          'sessions': _sessions.values
+              .where((s) => s.isResumable)
+              .map((s) => s.toJson())
+              .toList(),
+        });
+        await tmp.writeAsString(payload, flush: true);
+        await tmp.rename(file.path);
+      }
     } catch (_) {
       // Best-effort local recovery write.
+    } finally {
+      _flushing = false;
+      _activeFlush = null;
+      done.complete();
     }
   }
 
@@ -514,9 +543,13 @@ class LokaraWorkSessionManager extends ChangeNotifier {
           nextStage = 'reviewPlan';
           nextMsg = 'World story & plan ready — tap to review & approve';
         }
-      } catch (e) {
+      } on FormatException catch (e) {
         nextStatus = LokaraWorkStatus.error;
         nextError = 'Generated output was incomplete or not valid JSON: $e';
+        nextMsg = nextError;
+      } catch (e) {
+        nextStatus = LokaraWorkStatus.error;
+        nextError = 'Failed to save generated world plan: $e';
         nextMsg = nextError;
       }
     }

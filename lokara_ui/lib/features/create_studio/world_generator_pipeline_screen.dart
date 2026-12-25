@@ -676,33 +676,26 @@ class _WorldGeneratorPipelineScreenState
         return;
       }
 
-      final rawOut = (done.outputText ?? _streamedText.toString()).trim();
-      final parsedPlan = LokaraWorldGenPlan.parseFromLlmOutput(
-        rawText: rawOut,
-        request: request,
-        storyModelId: storyModelId,
-        tokensGenerated: done.tokensGenerated,
-        storyElapsedMs: done.elapsedMs,
-      );
-      await LokaraWorldBundleStore.savePlan(
-        widget.controller.runtimeDataDir,
-        widget.controller.activeProject.projectId,
-        parsedPlan,
-      );
-      if (!mounted) return;
-      setState(() {
-        _plan = parsedPlan;
-        _runningTask = false;
-        _stage = _WorldGenStage.reviewPlan;
-      });
-      _saveDraftSession(
-        status: LokaraWorkStatus.readyToReview,
-        message: 'World story & plan ready — review & approve',
-        clearTaskId: true,
-        modelId: storyModelId,
-        progress: 1.0,
-        immediate: true,
-      );
+      // Single authoritative writer: LokaraWorkSessionManager receives the exact
+      // same `completed` event globally, parses the JSON, saves `00_story_plan.json`
+      // atomically once, and notifies `_onSessionsChanged()` to advance to `reviewPlan`.
+      // Fall back to parsing directly here only if the manager isn't configured yet.
+      if (_sessions.dataRoot.isEmpty) {
+        final rawOut = (done.outputText ?? _streamedText.toString()).trim();
+        final parsedPlan = LokaraWorldGenPlan.parseFromLlmOutput(
+          rawText: rawOut,
+          request: request,
+          storyModelId: storyModelId,
+          tokensGenerated: done.tokensGenerated,
+          storyElapsedMs: done.elapsedMs,
+        );
+        if (!mounted) return;
+        setState(() {
+          _plan = parsedPlan;
+          _runningTask = false;
+          _stage = _WorldGenStage.reviewPlan;
+        });
+      }
     } catch (e) {
       if (!mounted) return;
       _activeTaskCompleter = null;

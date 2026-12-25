@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -459,13 +460,10 @@ class LokaraPipelineWorkspaceStore {
     }
     final pid = safeId(projectId);
     final file = File('$dataRoot/projects/$pid/$relPath');
-    await file.parent.create(recursive: true);
-    final tmp = File('${file.path}.tmp');
-    await tmp.writeAsString(
+    return _writeLocked(
+      file,
       const JsonEncoder.withIndent('  ').convert(payload),
     );
-    if (file.existsSync()) await file.delete();
-    return tmp.rename(file.path);
   }
 
   static Future<File?> _writeAtomicText(
@@ -481,11 +479,38 @@ class LokaraPipelineWorkspaceStore {
     }
     final pid = safeId(projectId);
     final file = File('$dataRoot/projects/$pid/$relPath');
-    await file.parent.create(recursive: true);
-    final tmp = File('${file.path}.tmp');
-    await tmp.writeAsString(text);
-    if (file.existsSync()) await file.delete();
-    return tmp.rename(file.path);
+    return _writeLocked(file, text);
+  }
+
+  static int _writeSeq = 0;
+  static final Map<String, Future<void>> _writeLocks = <String, Future<void>>{};
+
+  static Future<File> _writeLocked(File target, String content) async {
+    final key = target.path;
+    final prev = _writeLocks[key] ?? Future<void>.value();
+    final completer = Completer<void>();
+    _writeLocks[key] = completer.future;
+
+    await prev.catchError((_) {});
+    try {
+      await target.parent.create(recursive: true);
+      final seq = _writeSeq++;
+      final tmp = File(
+        '${target.path}.${DateTime.now().microsecondsSinceEpoch}.$seq.tmp',
+      );
+      await tmp.writeAsString(content, flush: true);
+      try {
+        return await tmp.rename(target.path);
+      } on FileSystemException {
+        if (target.existsSync()) await target.delete();
+        return await tmp.rename(target.path);
+      }
+    } finally {
+      completer.complete();
+      if (identical(_writeLocks[key], completer.future)) {
+        _writeLocks.remove(key);
+      }
+    }
   }
 
   static Future<void> seedProjectWorkspace(
