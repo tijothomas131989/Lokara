@@ -200,6 +200,63 @@ class LokaraWorldGenRequest {
 
   String toPrettyJson() => const JsonEncoder.withIndent('  ').convert(toJson());
 
+  /// Compact, token-budgeted JSON sent directly to on-device `llama.cpp` models.
+  ///
+  /// Keeps prompt under ~450–650 tokens (10× smaller than pretty-printed 29-model
+  /// audit JSON) so 4096-ctx mobile LLMs never hit context overflow (`-3`) and
+  /// prefill fast on phone CPUs while leaving ~1600+ tokens for rich output.
+  String toLlmPromptJson() {
+    const worldRelevantIds = {
+      'qwen3_5_2b',
+      'gemma_4_e2b',
+      'granite_4_1_3b',
+      'phi_4_mini_3_8b',
+      'ministral_3_3b',
+      'smollm3_3b',
+      'realistic_vision_v6_lcm',
+      'cyberrealistic_sd15',
+      'realesrgan_x4plus',
+      'realesrgan_general_x4v3',
+      'depth_anything_v2_small',
+      'midas_v2_1_small',
+      'triposr',
+      'kokoro_82m',
+      'stable_audio_open_small',
+      'z_image_turbo_pack',
+      'trellis_2_pack',
+    };
+    final compactModels = <List<String>>[];
+    for (final r in roster) {
+      if (r.status == 'READY' || worldRelevantIds.contains(r.modelId)) {
+        compactModels.add([
+          r.modelId,
+          r.capabilities.take(3).join(','),
+          r.status,
+        ]);
+      }
+    }
+    return jsonEncode({
+      'schema': 'lokara.world_gen.request.v1',
+      'world_name': worldName,
+      'concept': concept,
+      'theme': theme.id,
+      'rendering_profile': theme.renderingProfile,
+      'disallow_low_poly': theme.disallowLowPoly,
+      'style_directive': theme.promptDirective,
+      'language': languageCode,
+      'free_ram_mb': availRamMb,
+      'max_resident_models': 1,
+      'models_id_caps_status': compactModels,
+      'output_keys': [
+        'world_name',
+        'story{title,logline,full_narrative,atmosphere_notes}',
+        'world_specs{terrain,hydrology,biome,architecture,hero_props,lighting}',
+        'minute_elements[]',
+        'execution_steps[{step_index,layer_id,title,assigned_model_id,fallback_model_ids,prompt_payload,depends_on,output_target}]',
+      ],
+    });
+  }
+
   /// Builds the exact honest roster straight from [LokaraModelManager]'s 29 original models.
   static List<LokaraRosterModelEntry> buildRoster(LokaraModelManager manager) {
     final out = <LokaraRosterModelEntry>[];

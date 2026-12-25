@@ -30,6 +30,51 @@ struct LokaraLlamaSession {
 };
 
 std::atomic<bool> g_backend_initialized{false};
+std::string g_last_error;
+
+void set_last_error(const std::string & msg) {
+    g_last_error = msg;
+    LOGE("%s", msg.c_str());
+}
+
+// Returns number of complete valid UTF-8 bytes at the start of `s`.
+size_t valid_utf8_prefix_len(const std::string & s) {
+    size_t i = 0;
+    const size_t n = s.size();
+    while (i < n) {
+        const unsigned char c = static_cast<unsigned char>(s[i]);
+        size_t need = 0;
+        if (c < 0x80) {
+            need = 1;
+        } else if ((c & 0xE0) == 0xC0) {
+            need = 2;
+        } else if ((c & 0xF0) == 0xE0) {
+            need = 3;
+        } else if ((c & 0xF8) == 0xF0) {
+            need = 4;
+        } else {
+            // Invalid leading byte — skip safely.
+            i += 1;
+            continue;
+        }
+        if (i + need > n) {
+            break; // Incomplete multi-byte sequence — wait for next token.
+        }
+        bool ok = true;
+        for (size_t k = 1; k < need; ++k) {
+            if ((static_cast<unsigned char>(s[i + k]) & 0xC0) != 0x80) {
+                ok = false;
+                break;
+            }
+        }
+        if (!ok) {
+            i += 1;
+            continue;
+        }
+        i += need;
+    }
+    return i;
+}
 
 void ensure_backend() {
     bool expected = false;
@@ -235,10 +280,22 @@ Java_com_lokara_studio_LokaraLlamaRuntime_nativeGenerate(
     const std::string prompt = format_chat_prompt(session->model, sys, usr);
 
     jmethodID on_token = nullptr;
+    jmethodID on_progress = nullptr;
     if (callback != nullptr) {
         jclass cls = env->GetObjectClass(callback);
         on_token = env->GetMethodID(cls, "onToken", "(Ljava/lang/String;I)V");
+        on_progress = env->GetMethodID(cls, "onProgress", "(Ljava/lang/String;)V");
     }
+    auto emit_progress = [&](const std::string & msg) {
+        if (on_progress == nullptr || callback == nullptr) return;
+        jstring jmsg = env->NewStringUTF(msg.c_str());
+        if (jmsg != nullptr) {
+            env->CallVoidMethod(callback, on_progress, jmsg);
+            env->DeleteLocalRef(jmsg);
+            if (env->ExceptionCheck()) env->ExceptionClear();
+        }
+    };
+    g_last_error.clear();
 
     // Clear KV cache cleanly between sequential requests.
     llama_memory_clear(llama_get_memory(session->ctx), true);
@@ -267,13 +324,21 @@ Java_com_lokara_studio_LokaraLlamaRuntime_nativeGenerate(
         );
     }
     if (n_prompt <= 0) {
-        LOGE("Tokenization failed: n_prompt=%d", n_prompt);
+        set_last_error("Tokenization failed (code " + std::to_string(n_prompt) + ").");
         return -2;
     }
     tokens.resize(static_cast<size_t>(n_prompt));
 
-    if (n_prompt >= session->n_ctx - 32) {
-        LOGE("Prompt too large for ctx=%d (tokens=%d)", session->n_ctx, n_prompt);
+    // Reserve at least 512 tokens for the model's JSON response.
+    const int32_t min_output_reserve = 512;
+    const int32_t max_allowed_prompt = session->n_ctx - min_output_reserve;
+    if (n_prompt > max_allowed_prompt) {
+        set_last_error(
+            "Prompt too large: " + std::to_string(n_prompt) +
+            " tokens exceeds context budget " + std::to_string(max_allowed_prompt) +
+            " (context=" + std::to_string(session->n_ctx) +
+            ", reserved=" + std::to_string(min_output_reserve) + ")."
+        );
         return -3;
     }
 
@@ -294,24 +359,31 @@ Java_com_lokara_studio_LokaraLlamaRuntime_nativeGenerate(
 
     llama_batch_ext * batch = llama_batch_ext_init(session->ctx);
     if (batch == nullptr) {
+        set_last_error("Failed to allocate llama_batch_ext.");
         llama_sampler_free(smpl);
         return -4;
     }
 
-    // Process prompt in chunks of 256 tokens so large rosters stay responsive and cancellable.
+    // Process prompt in chunks of 256 tokens with live prefill progress feedback.
     const int32_t chunk_size = 256;
+    const int32_t total_chunks = (n_prompt + chunk_size - 1) / chunk_size;
     llama_pos cur_pos = 0;
-    for (int32_t offset = 0; offset < n_prompt; offset += chunk_size) {
+    for (int32_t offset = 0, chunk_idx = 1; offset < n_prompt; offset += chunk_size, ++chunk_idx) {
         if (session->cancel_flag.load()) {
             llama_batch_ext_free(batch);
             llama_sampler_free(smpl);
             return 1; // cancelled
         }
+        emit_progress(
+            "Reading prompt (" + std::to_string(n_prompt) + " tokens, chunk " +
+            std::to_string(chunk_idx) + "/" + std::to_string(total_chunks) + ")..."
+        );
         llama_batch_ext_clear(batch);
         const int32_t end = (offset + chunk_size < n_prompt) ? (offset + chunk_size) : n_prompt;
         for (int32_t i = offset; i < end; ++i) {
             const int32_t idx = llama_batch_ext_add_token(batch, 0, tokens[static_cast<size_t>(i)]);
             if (idx < 0) {
+                set_last_error("Batch add failed during prompt prefill (code " + std::to_string(idx) + ").");
                 llama_batch_ext_free(batch);
                 llama_sampler_free(smpl);
                 return -5;
@@ -322,17 +394,26 @@ Java_com_lokara_studio_LokaraLlamaRuntime_nativeGenerate(
                 llama_batch_ext_set_output_logits(batch, idx, true);
             }
         }
-        if (llama_process(session->ctx, LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
-            LOGE("Prompt decode failed at offset=%d", offset);
+        const int32_t drc = llama_process(session->ctx, LLAMA_PROCESS_TYPE_DECODE, batch);
+        if (drc != 0) {
+            set_last_error(
+                "Prompt prefill decode failed at offset " + std::to_string(offset) +
+                " (rc=" + std::to_string(drc) + ")."
+            );
             llama_batch_ext_free(batch);
             llama_sampler_free(smpl);
             return -6;
         }
     }
 
-    const int32_t limit = max_tokens > 0 ? max_tokens : 1024;
+    emit_progress("Writing story & world schema JSON...");
+
+    const int32_t available_out = session->n_ctx - n_prompt - 8;
+    const int32_t requested = max_tokens > 0 ? max_tokens : 1024;
+    const int32_t limit = (requested < available_out) ? requested : available_out;
     int32_t generated = 0;
     char piece_buf[512];
+    std::string pending_utf8;
 
     for (int32_t i = 0; i < limit; ++i) {
         if (session->cancel_flag.load()) {
@@ -358,14 +439,19 @@ Java_com_lokara_studio_LokaraLlamaRuntime_nativeGenerate(
             false
         );
         if (n_bytes > 0 && on_token != nullptr) {
-            std::string piece(piece_buf, static_cast<size_t>(n_bytes));
-            jstring jpiece = env->NewStringUTF(piece.c_str());
-            if (jpiece != nullptr) {
-                env->CallVoidMethod(callback, on_token, jpiece, generated);
-                env->DeleteLocalRef(jpiece);
-                if (env->ExceptionCheck()) {
-                    env->ExceptionClear();
-                    break;
+            pending_utf8.append(piece_buf, static_cast<size_t>(n_bytes));
+            const size_t ready = valid_utf8_prefix_len(pending_utf8);
+            if (ready > 0) {
+                std::string emit_str = pending_utf8.substr(0, ready);
+                pending_utf8.erase(0, ready);
+                jstring jpiece = env->NewStringUTF(emit_str.c_str());
+                if (jpiece != nullptr) {
+                    env->CallVoidMethod(callback, on_token, jpiece, generated);
+                    env->DeleteLocalRef(jpiece);
+                    if (env->ExceptionCheck()) {
+                        env->ExceptionClear();
+                        break;
+                    }
                 }
             }
         }
@@ -378,7 +464,7 @@ Java_com_lokara_studio_LokaraLlamaRuntime_nativeGenerate(
         llama_batch_ext_set_pos(batch, idx, &p);
         llama_batch_ext_set_output_logits(batch, idx, true);
         if (llama_process(session->ctx, LLAMA_PROCESS_TYPE_DECODE, batch) != 0) {
-            LOGE("Generation decode failed at step=%d", i);
+            set_last_error("Generation decode failed at token " + std::to_string(i) + ".");
             break;
         }
     }
@@ -431,6 +517,14 @@ Java_com_lokara_studio_LokaraLlamaRuntime_nativeGetProcessRssMb(
     jobject /* thiz */
 ) {
     return static_cast<jlong>(read_process_rss_mb());
+}
+
+JNIEXPORT jstring JNICALL
+Java_com_lokara_studio_LokaraLlamaRuntime_nativeGetLastError(
+    JNIEnv * env,
+    jobject /* thiz */
+) {
+    return env->NewStringUTF(g_last_error.c_str());
 }
 
 } // extern "C"

@@ -408,11 +408,12 @@ class _WorldGeneratorPipelineScreenState
     });
 
     try {
+      final compactPrompt = request.toLlmPromptJson();
       await LokaraAiRuntimeClient.runLlm(
         taskId: taskId,
         modelId: storyModelId,
         systemPrompt: LokaraWorldGenGrammar.storyArchitectSystemPrompt,
-        userPrompt: request.toPrettyJson(),
+        userPrompt: compactPrompt,
         grammar: LokaraWorldGenGrammar.jsonObjectGbnf,
         maxTokens: 1600,
         contextTokens: 4096,
@@ -1266,7 +1267,11 @@ class _WorldGeneratorPipelineScreenState
                     _request!.toPrettyJson(),
                   ),
                   icon: const Icon(Icons.data_object_rounded, size: 16),
-                  label: const Text('View Request JSON'),
+                  label: const Text(
+                    'Request JSON',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               ),
             const SizedBox(width: 8),

@@ -366,6 +366,22 @@ class LokaraInferenceService : Service() {
                             )
                         )
                     }
+
+                    override fun onProgress(message: String) {
+                        val r = try { LokaraLlamaRuntime.nativeGetProcessRssMb() } catch (_: Throwable) { peakRssMb }
+                        if (r > peakRssMb) peakRssMb = r
+                        emitEvent(
+                            mapOf(
+                                "type" to "phase",
+                                "taskId" to taskId,
+                                "modelId" to modelId,
+                                "phase" to "prefilling",
+                                "rssMb" to peakRssMb.toInt(),
+                                "availRamMb" to availRamMb(),
+                                "message" to message
+                            )
+                        )
+                    }
                 }
             )
 
@@ -393,15 +409,23 @@ class LokaraInferenceService : Service() {
                         "elapsedMs" to elapsedMs
                     )
                 )
-                else -> emitEvent(
-                    mapOf(
-                        "type" to "error",
-                        "taskId" to taskId,
-                        "modelId" to modelId,
-                        "code" to "INFERENCE_FAILED_$rc",
-                        "message" to "llama.cpp generation stopped with code $rc."
+                else -> {
+                    val detail = try { LokaraLlamaRuntime.nativeGetLastError() } catch (_: Throwable) { "" }
+                    val msg = if (detail.isNotBlank()) {
+                        detail
+                    } else {
+                        "llama.cpp generation stopped with code $rc."
+                    }
+                    emitEvent(
+                        mapOf(
+                            "type" to "error",
+                            "taskId" to taskId,
+                            "modelId" to modelId,
+                            "code" to "INFERENCE_FAILED_$rc",
+                            "message" to msg
+                        )
                     )
-                )
+                }
             }
         } catch (t: Throwable) {
             emitEvent(

@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -5650,6 +5651,13 @@ void main() {
     expect(json['schema_version'], 'lokara.world_gen.request.v1');
     expect((json['user_input'] as Map)['disallow_low_poly'], isTrue);
     expect((json['available_model_roster'] as List).length, mgr.catalog.length);
+
+    final compactStr = req.toLlmPromptJson();
+    expect(compactStr.length, lessThan(2200));
+    expect(req.toPrettyJson().length, greaterThan(compactStr.length * 3));
+    final compactDecoded = jsonDecode(compactStr) as Map<String, dynamic>;
+    expect(compactDecoded['disallow_low_poly'], isTrue);
+    expect((compactDecoded['models_id_caps_status'] as List), isNotEmpty);
 
     const llmOut = '''```json
 {

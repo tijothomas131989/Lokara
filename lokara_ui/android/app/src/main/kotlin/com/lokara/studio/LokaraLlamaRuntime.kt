@@ -6,6 +6,7 @@ package com.lokara.studio
 object LokaraLlamaRuntime {
     interface TokenCallback {
         fun onToken(piece: String, tokenIndex: Int)
+        fun onProgress(message: String)
     }
 
     val isAvailable: Boolean
@@ -38,4 +39,5 @@ object LokaraLlamaRuntime {
     external fun nativeCancel(handle: Long)
     external fun nativeUnload(handle: Long)
     external fun nativeGetProcessRssMb(): Long
+    external fun nativeGetLastError(): String
 }
