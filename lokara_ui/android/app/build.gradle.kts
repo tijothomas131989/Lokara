@@ -30,10 +30,13 @@ android {
         versionCode = flutter.versionCode
         versionName = flutter.versionName
         ndk {
-            abiFilters += listOf("arm64-v8a")
+            abiFilters.clear()
+            abiFilters.add("arm64-v8a")
         }
         externalNativeBuild {
             cmake {
+                abiFilters.clear()
+                abiFilters.add("arm64-v8a")
                 cppFlags += listOf("-std=c++17", "-O3")
                 arguments += listOf("-DANDROID_STL=c++_shared")
             }
@@ -60,6 +63,16 @@ android {
 
     buildTypes {
         release {
+            ndk {
+                abiFilters.clear()
+                abiFilters.add("arm64-v8a")
+            }
+            externalNativeBuild {
+                cmake {
+                    abiFilters.clear()
+                    abiFilters.add("arm64-v8a")
+                }
+            }
             // Permanent release signing when CI/local keystore env vars are present;
             // falls back to debug signing only for local unconfigured dev builds.
             signingConfig = if (hasReleaseKeystore) {
