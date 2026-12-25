@@ -1,0 +1,350 @@
+package com.lokara.studio
+
+import android.view.Surface
+import com.google.android.filament.Camera
+import com.google.android.filament.ColorGrading
+import com.google.android.filament.Engine
+import com.google.android.filament.EntityManager
+import com.google.android.filament.IndirectLight
+import com.google.android.filament.LightManager
+import com.google.android.filament.Renderer
+import com.google.android.filament.Scene
+import com.google.android.filament.Skybox
+import com.google.android.filament.SwapChain
+import com.google.android.filament.ToneMapper
+import com.google.android.filament.View
+import com.google.android.filament.Viewport
+import com.google.android.filament.gltfio.AssetLoader
+import com.google.android.filament.gltfio.FilamentAsset
+import com.google.android.filament.gltfio.ResourceLoader
+import com.google.android.filament.gltfio.UbershaderProvider
+import com.google.android.filament.utils.Utils
+import java.io.File
+import java.nio.ByteBuffer
+import kotlin.math.cos
+import kotlin.math.sin
+
+/**
+ * Real Google Filament 1.82.0 PBR + glTF 2.0 (`.glb`) rendering engine.
+ *
+ * Powers photorealistic `.glb` world & hero-prop scenes with:
+ * - Physical directional sun light with real shadow maps
+ * - 3-band spherical-harmonics `IndirectLight` (IBL bounce matching sky mood)
+ * - Atmospheric `FogOptions` & `ColorGrading` (`ToneMapper.ACES` / `ToneMapper.Linear`)
+ * - Zero-copy `gltfio` `AssetLoader` + `ResourceLoader` + `UbershaderProvider`
+ *
+ * Must be driven from a single dedicated render thread (not the Android UI thread).
+ */
+class LokaraFilamentPbrEngine {
+    companion object {
+        @Volatile private var utilsInitialized = false
+        @Volatile var initError: String? = null
+            private set
+
+        fun ensureNativeInit(): Boolean {
+            if (utilsInitialized) return true
+            return synchronized(this) {
+                if (utilsInitialized) return@synchronized true
+                try {
+                    Utils.init()
+                    utilsInitialized = true
+                    initError = null
+                    true
+                } catch (t: Throwable) {
+                    initError = t.message ?: t.javaClass.simpleName
+                    false
+                }
+            }
+        }
+    }
+
+    private var engine: Engine? = null
+    private var renderer: Renderer? = null
+    private var scene: Scene? = null
+    private var view: View? = null
+    private var camera: Camera? = null
+    private var cameraEntity: Int = 0
+    private var sunEntity: Int = 0
+    private var swapChain: SwapChain? = null
+    private var skybox: Skybox? = null
+    private var indirectLight: IndirectLight? = null
+    private var colorGrading: ColorGrading? = null
+    private var materialProvider: UbershaderProvider? = null
+    private var assetLoader: AssetLoader? = null
+    private var resourceLoader: ResourceLoader? = null
+    private var activeAsset: FilamentAsset? = null
+    private var lastLoadedPath: String? = null
+
+    val isReady: Boolean get() = engine != null && renderer != null && scene != null && view != null
+    val hasGlbAsset: Boolean get() = activeAsset != null
+
+    fun attachSurface(surface: Surface, width: Int, height: Int): Boolean {
+        if (!ensureNativeInit()) return false
+        return try {
+            if (engine == null) {
+                val eng = Engine.create(Engine.Backend.OPENGL)
+                val ren = eng.createRenderer()
+                val scn = eng.createScene()
+                val vw = eng.createView()
+                val camEntity = EntityManager.get().create()
+                val cam = eng.createCamera(camEntity)
+                val sun = EntityManager.get().create()
+
+                LightManager.Builder(LightManager.Type.SUN)
+                    .color(1.0f, 0.91f, 0.78f)
+                    .intensity(110_000.0f)
+                    .direction(0.45f, -0.68f, -0.55f)
+                    .castShadows(true)
+                    .build(eng, sun)
+                scn.addEntity(sun)
+
+                val grading = ColorGrading.Builder()
+                    .quality(ColorGrading.QualityLevel.MEDIUM)
+                    .toneMapper(ToneMapper.ACES())
+                    .build(eng)
+                vw.setColorGrading(grading)
+                vw.setAntiAliasing(View.AntiAliasing.FXAA)
+                vw.setShadowType(View.ShadowType.PCF)
+                vw.scene = scn
+                vw.camera = cam
+
+                val sh = floatArrayOf(
+                    0.34f, 0.40f, 0.50f,
+                    0.18f, 0.22f, 0.28f,
+                    0.04f, 0.04f, 0.04f,
+                    0.03f, 0.03f, 0.04f,
+                    0.0f, 0.0f, 0.0f,
+                    0.0f, 0.0f, 0.0f,
+                    0.0f, 0.0f, 0.0f,
+                    0.0f, 0.0f, 0.0f,
+                    0.0f, 0.0f, 0.0f
+                )
+                val ibl = IndirectLight.Builder()
+                    .irradiance(3, sh)
+                    .intensity(32_000.0f)
+                    .build(eng)
+                scn.indirectLight = ibl
+
+                val sky = Skybox.Builder()
+                    .color(0.08f, 0.12f, 0.19f, 1.0f)
+                    .build(eng)
+                scn.skybox = sky
+
+                val matProv = UbershaderProvider(eng)
+                val loader = AssetLoader(eng, matProv, EntityManager.get())
+                val resLoader = ResourceLoader(eng)
+
+                engine = eng
+                renderer = ren
+                scene = scn
+                view = vw
+                camera = cam
+                cameraEntity = camEntity
+                sunEntity = sun
+                colorGrading = grading
+                indirectLight = ibl
+                skybox = sky
+                materialProvider = matProv
+                assetLoader = loader
+                resourceLoader = resLoader
+            }
+
+            val eng = engine ?: return false
+            swapChain?.let {
+                eng.destroySwapChain(it)
+                swapChain = null
+            }
+            swapChain = eng.createSwapChain(surface)
+            resize(width, height)
+            true
+        } catch (t: Throwable) {
+            initError = t.message ?: t.javaClass.simpleName
+            false
+        }
+    }
+
+    fun resize(width: Int, height: Int) {
+        val w = width.coerceAtLeast(1)
+        val h = height.coerceAtLeast(1)
+        view?.viewport = Viewport(0, 0, w, h)
+        camera?.setProjection(45.0, w.toDouble() / h.toDouble(), 0.1, 400.0, Camera.Fov.VERTICAL)
+    }
+
+    fun applyLightingAndFog(
+        environmentMood: String,
+        sunElevationDeg: Float,
+        sunAzimuthDeg: Float,
+        fogEnabled: Boolean,
+        fogDensity: Float,
+        toneMapping: String,
+        shadowsEnabled: Boolean
+    ) {
+        val eng = engine ?: return
+        val vw = view ?: return
+        val scn = scene ?: return
+
+        val elRad = Math.toRadians(sunElevationDeg.toDouble())
+        val azRad = Math.toRadians(sunAzimuthDeg.toDouble())
+        val dx = -(cos(elRad) * sin(azRad)).toFloat()
+        val dy = -sin(elRad).toFloat()
+        val dz = -(cos(elRad) * cos(azRad)).toFloat()
+
+        val lm = eng.lightManager
+        val li = lm.getInstance(sunEntity)
+        if (li != 0) {
+            lm.setDirection(li, dx, dy, dz)
+            lm.setShadowCaster(li, shadowsEnabled)
+            when (environmentMood) {
+                "noon_clear" -> lm.setColor(li, 1.0f, 0.98f, 0.92f)
+                "dusk", "blue_hour" -> lm.setColor(li, 0.85f, 0.62f, 0.82f)
+                "cyber_night" -> lm.setColor(li, 0.48f, 0.78f, 1.0f)
+                "alpine_mist", "morning_mist" -> lm.setColor(li, 0.88f, 0.93f, 0.98f)
+                else -> lm.setColor(li, 1.0f, 0.86f, 0.66f)
+            }
+        }
+
+        val skyColor = when (environmentMood) {
+            "noon_clear" -> floatArrayOf(0.20f, 0.36f, 0.58f, 1.0f)
+            "dusk", "blue_hour" -> floatArrayOf(0.08f, 0.08f, 0.20f, 1.0f)
+            "cyber_night" -> floatArrayOf(0.03f, 0.05f, 0.11f, 1.0f)
+            "alpine_mist", "morning_mist" -> floatArrayOf(0.24f, 0.30f, 0.36f, 1.0f)
+            else -> floatArrayOf(0.11f, 0.14f, 0.22f, 1.0f)
+        }
+        skybox?.let { eng.destroySkybox(it) }
+        skybox = Skybox.Builder().color(skyColor).build(eng)
+        scn.skybox = skybox
+
+        val fog = View.FogOptions().apply {
+            enabled = fogEnabled
+            density = (fogDensity * 0.045f).coerceIn(0.001f, 0.08f)
+            distance = 8.0f
+            maximumOpacity = 0.85f
+            heightFalloff = 0.18f
+            color = floatArrayOf(skyColor[0], skyColor[1], skyColor[2])
+        }
+        vw.fogOptions = fog
+
+        val tm = when (toneMapping) {
+            "linear" -> ToneMapper.Linear()
+            "reinhard" -> ToneMapper.PBRNeutral()
+            else -> ToneMapper.ACES()
+        }
+        colorGrading?.let { eng.destroyColorGrading(it) }
+        colorGrading = ColorGrading.Builder()
+            .quality(ColorGrading.QualityLevel.MEDIUM)
+            .toneMapper(tm)
+            .build(eng)
+        vw.colorGrading = colorGrading
+    }
+
+    fun loadGlbFromPath(glbPath: String): Boolean {
+        val loader = assetLoader ?: return false
+        val res = resourceLoader ?: return false
+        val scn = scene ?: return false
+        val file = File(glbPath)
+        if (!file.exists() || !file.canRead()) return false
+        return try {
+            clearAsset()
+            val bytes = file.readBytes()
+            val buf = ByteBuffer.allocateDirect(bytes.size).apply {
+                put(bytes)
+                flip()
+            }
+            val asset = loader.createAsset(buf) ?: return false
+            res.loadResources(asset)
+            asset.releaseSourceData()
+            scn.addEntities(asset.entities)
+            activeAsset = asset
+            lastLoadedPath = glbPath
+            true
+        } catch (t: Throwable) {
+            initError = t.message ?: t.javaClass.simpleName
+            false
+        }
+    }
+
+    fun clearAsset() {
+        val asset = activeAsset ?: return
+        scene?.removeEntities(asset.entities)
+        assetLoader?.destroyAsset(asset)
+        activeAsset = null
+        lastLoadedPath = null
+    }
+
+    fun renderFrame(
+        eyeX: Float,
+        eyeY: Float,
+        eyeZ: Float,
+        targetX: Float,
+        targetY: Float,
+        targetZ: Float
+    ): Boolean {
+        val ren = renderer ?: return false
+        val sc = swapChain ?: return false
+        val vw = view ?: return false
+        camera?.lookAt(
+            eyeX.toDouble(),
+            eyeY.toDouble(),
+            eyeZ.toDouble(),
+            targetX.toDouble(),
+            targetY.toDouble(),
+            targetZ.toDouble(),
+            0.0,
+            1.0,
+            0.0
+        )
+        return if (ren.beginFrame(sc, System.nanoTime())) {
+            ren.render(vw)
+            ren.endFrame()
+            true
+        } else {
+            false
+        }
+    }
+
+    fun statusMap(): Map<String, Any?> = mapOf(
+        "filamentInitialized" to isReady,
+        "filamentVersion" to "1.82.0",
+        "hasGlbAsset" to hasGlbAsset,
+        "loadedGlbPath" to (lastLoadedPath ?: ""),
+        "initError" to initError
+    )
+
+    fun destroy() {
+        clearAsset()
+        val eng = engine ?: return
+        try {
+            resourceLoader?.destroy()
+            assetLoader?.destroy()
+            materialProvider?.destroyMaterials()
+            materialProvider?.destroy()
+            colorGrading?.let { eng.destroyColorGrading(it) }
+            indirectLight?.let { eng.destroyIndirectLight(it) }
+            skybox?.let { eng.destroySkybox(it) }
+            swapChain?.let { eng.destroySwapChain(it) }
+            view?.let { eng.destroyView(it) }
+            scene?.let { eng.destroyScene(it) }
+            renderer?.let { eng.destroyRenderer(it) }
+            if (sunEntity != 0) EntityManager.get().destroy(sunEntity)
+            if (cameraEntity != 0) {
+                eng.destroyCameraComponent(cameraEntity)
+                EntityManager.get().destroy(cameraEntity)
+            }
+            eng.destroy()
+        } catch (_: Throwable) {}
+        engine = null
+        renderer = null
+        scene = null
+        view = null
+        camera = null
+        swapChain = null
+        skybox = null
+        indirectLight = null
+        colorGrading = null
+        materialProvider = null
+        assetLoader = null
+        resourceLoader = null
+        cameraEntity = 0
+        sunEntity = 0
+    }
+}

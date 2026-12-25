@@ -239,9 +239,7 @@ class LokaraWorldGenRequest {
 
   static bool _isMobileFormatReady(LokaraModelMetadata m) {
     final id = m.modelId;
-    if (id == 'realesrgan_x4plus' ||
-        id == 'realesrgan_general_x4v3' ||
-        id == 'triposr' ||
+    if (id == 'triposr' ||
         id == 'depth_anything_3_small' ||
         id == 'whisper_small_ml') {
       return false; // Raw PyTorch / safetensors checkpoint needs ONNX/NCNN conversion

@@ -446,6 +446,21 @@ class MainActivity : FlutterActivity() {
                         result.error("DEPTH_START_FAILED", t.message ?: "Unable to start depth runtime service.", null)
                     }
                 }
+                "runOnnxUpscale" -> {
+                    val intent = Intent(this, LokaraInferenceService::class.java).apply {
+                        action = LokaraInferenceService.ACTION_RUN_ONNX_UPSCALE
+                        putExtra(LokaraInferenceService.EXTRA_TASK_ID, call.argument<String>("taskId") ?: "")
+                        putExtra(LokaraInferenceService.EXTRA_MODEL_ID, call.argument<String>("modelId") ?: "")
+                        putExtra(LokaraInferenceService.EXTRA_INPUT_IMAGE_PATH, call.argument<String>("inputImagePath") ?: "")
+                        putExtra(LokaraInferenceService.EXTRA_OUTPUT_PATH, call.argument<String>("outputPath") ?: "")
+                    }
+                    try {
+                        LokaraInferenceService.startForegroundSafe(this, intent)
+                        result.success(true)
+                    } catch (t: Throwable) {
+                        result.error("UPSCALE_START_FAILED", t.message ?: "Unable to start upscale runtime service.", null)
+                    }
+                }
                 "cancel" -> {
                     LokaraInferenceService.requestCancel()
                     result.success(true)

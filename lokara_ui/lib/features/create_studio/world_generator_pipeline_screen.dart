@@ -86,12 +86,23 @@ class _WorldGeneratorPipelineScreenState
   ];
 
   LokaraModelManager get _models => widget.controller.modelManager;
+  List<LokaraWorldGenPlan> _savedDrafts = const [];
 
   @override
   void initState() {
     super.initState();
     _runtimeSub = LokaraAiRuntimeClient.events().listen(_onRuntimeEvent);
     _pickDefaultReadyStoryModel();
+    _loadSavedDrafts();
+  }
+
+  Future<void> _loadSavedDrafts() async {
+    final drafts = await LokaraWorldBundleStore.listBundles(
+      widget.controller.runtimeDataDir,
+      widget.controller.activeProject.projectId,
+    );
+    if (!mounted) return;
+    setState(() => _savedDrafts = drafts);
   }
 
   @override
@@ -537,8 +548,12 @@ class _WorldGeneratorPipelineScreenState
       final isOnnxDepth =
           targetId == 'depth_anything_v2_small' ||
           targetId == 'midas_v2_1_small';
+      final isOnnxUpscale =
+          targetId == 'realesrgan_x4plus' ||
+          targetId == 'realesrgan_general_x4v3';
 
-      if ((!isGguf && !isOnnxDepth) || !_models.isInstalled(targetId)) {
+      if ((!isGguf && !isOnnxDepth && !isOnnxUpscale) ||
+          !_models.isInstalled(targetId)) {
         steps[i] = step.copyWith(status: LokaraWorldStepStatus.waitingModel);
         setState(
           () => _plan = _plan!.copyWith(executionSteps: List.from(steps)),
@@ -552,7 +567,7 @@ class _WorldGeneratorPipelineScreenState
         if (choice == null || choice == '__SKIP__') {
           steps[i] = step.copyWith(
             status: LokaraWorldStepStatus.skipped,
-            outputSummary: (!isGguf && !isOnnxDepth)
+            outputSummary: (!isGguf && !isOnnxDepth && !isOnnxUpscale)
                 ? 'Skipped (native adapter/mobile weights pending for ${targetMeta?.displayName ?? targetId}).'
                 : 'Skipped by user (model unavailable).',
           );
@@ -566,6 +581,71 @@ class _WorldGeneratorPipelineScreenState
       }
 
       final activeMeta = _models.findById(targetId);
+      if (isOnnxUpscale &&
+          (targetId == 'realesrgan_x4plus' ||
+              targetId == 'realesrgan_general_x4v3')) {
+        if (lastVistaImagePath == null) {
+          steps[i] = step.copyWith(
+            status: LokaraWorldStepStatus.skipped,
+            outputSummary:
+                'Skipped: no key vista PNG plate found yet for 4× upscaling.',
+          );
+          setState(
+            () => _plan = _plan!.copyWith(executionSteps: List.from(steps)),
+          );
+          continue;
+        }
+        final outPng =
+            '${LokaraWorldBundleStore.bundleDir(dataRoot, pid, approved.worldId).path}/plates/${step.layerId}_4x.png';
+        final taskId = 'upscale_${i}_${DateTime.now().millisecondsSinceEpoch}';
+        final comp = Completer<LokaraAiRuntimeEvent>();
+        setState(() {
+          _activeTaskId = taskId;
+          _activeTaskCompleter = comp;
+          _activePhaseText =
+              'Upscaling with ${activeMeta?.displayName ?? targetId} (ONNX)...';
+          steps[i] = step.copyWith(
+            status: LokaraWorldStepStatus.loading,
+            usedModelId: targetId,
+          );
+          _plan = _plan!.copyWith(executionSteps: List.from(steps));
+        });
+        try {
+          await LokaraAiRuntimeClient.runOnnxUpscale(
+            taskId: taskId,
+            modelId: targetId,
+            inputImagePath: lastVistaImagePath,
+            outputPath: outPng,
+          );
+          final ev = await comp.future;
+          if (!mounted) return;
+          if (ev.type == 'completed') {
+            steps[i] = step.copyWith(
+              status: LokaraWorldStepStatus.checkpointed,
+              usedModelId: targetId,
+              outputPath: ev.outputPath ?? outPng,
+              elapsedMs: ev.elapsedMs,
+              outputSummary: '4× ONNX super-resolution plate saved.',
+            );
+          } else {
+            steps[i] = step.copyWith(
+              status: LokaraWorldStepStatus.failed,
+              error: ev.message ?? 'Upscale inference failed.',
+            );
+          }
+        } catch (e) {
+          steps[i] = step.copyWith(
+            status: LokaraWorldStepStatus.failed,
+            error: e.toString(),
+          );
+        }
+        setState(
+          () => _plan = _plan!.copyWith(executionSteps: List.from(steps)),
+        );
+        await LokaraWorldBundleStore.savePlan(dataRoot, pid, _plan!);
+        continue;
+      }
+
       if (isOnnxDepth &&
           (targetId == 'depth_anything_v2_small' ||
               targetId == 'midas_v2_1_small')) {
@@ -1006,6 +1086,64 @@ class _WorldGeneratorPipelineScreenState
           borderRadius: 18,
           onPressed: _startPipeline,
         ),
+        if (_savedDrafts.isNotEmpty) ...[
+          const SizedBox(height: 16),
+          const LokaraSectionTitleBar(title: 'Saved World Drafts'),
+          const SizedBox(height: 6),
+          for (final draft in _savedDrafts.take(4)) ...[
+            InkWell(
+              borderRadius: BorderRadius.circular(16),
+              onTap: () {
+                setState(() {
+                  _plan = draft;
+                  _theme = draft.theme;
+                  _nameCtrl.text = draft.worldName;
+                  _stage = draft.approved
+                      ? _WorldGenStage.finalReview
+                      : _WorldGenStage.reviewPlan;
+                });
+              },
+              child: LokaraBevelCard(
+                borderRadius: 16,
+                lipHeight: 2,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+                child: Row(
+                  children: [
+                    Icon(draft.theme.icon, size: 18, color: gold),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            draft.worldName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.labelMedium
+                                ?.copyWith(
+                                  color: c.heading,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                          ),
+                          Text(
+                            '${draft.theme.title} · ${draft.executionSteps.length} layers · ${draft.approved ? "Built" : "Awaiting approval"}',
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(color: c.textMuted, fontSize: 10.5),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(Icons.chevron_right_rounded, color: c.textMuted),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+          ],
+        ],
       ],
     );
   }
@@ -1390,7 +1528,7 @@ class _WorldGeneratorPipelineScreenState
         const LokaraSectionTitleBar(title: 'Layer Provenance Audit'),
         const SizedBox(height: 6),
         for (var i = 0; i < plan.executionSteps.length; i++) ...[
-          _buildStepCard(context, plan.executionSteps[i], i, editable: false),
+          _buildStepCard(context, plan.executionSteps[i], i, editable: true),
           const SizedBox(height: 8),
         ],
         const SizedBox(height: 10),
@@ -1399,11 +1537,49 @@ class _WorldGeneratorPipelineScreenState
           icon: Icons.public_rounded,
           minHeight: 50,
           borderRadius: 18,
-          onPressed: widget.onOpenWorldEditor ?? widget.onBack,
+          onPressed: () {
+            final lighting =
+                (plan.worldSpecs['lighting'] as Map<String, dynamic>?) ??
+                const <String, dynamic>{};
+            widget.controller.setActiveWorldPbrBundle({
+              'world_id': plan.worldId,
+              'world_name': plan.worldName,
+              'theme': plan.theme.id,
+              'rendering_profile': plan.theme.renderingProfile,
+              'environment_mood':
+                  (lighting['time_of_day'] as String?) ??
+                  plan.theme.defaultLightingMood,
+              'sun_elevation_deg':
+                  ((lighting['sun_elevation_deg'] as num?)?.toDouble()) ?? 28.0,
+              'fog_density':
+                  ((lighting['fog_density'] as num?)?.toDouble()) ??
+                  plan.theme.defaultFogDensity,
+              'tone_mapping': plan.theme.defaultToneMapping,
+              'shadows_enabled': true,
+            });
+            (widget.onOpenWorldEditor ?? widget.onBack)?.call();
+          },
         ),
         const SizedBox(height: 8),
+        if (plan.executionSteps.any(
+          (s) =>
+              s.status == LokaraWorldStepStatus.pending ||
+              s.status == LokaraWorldStepStatus.failed ||
+              s.status == LokaraWorldStepStatus.skipped,
+        ))
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: OutlinedButton.icon(
+              onPressed: _approveAndBuildWorld,
+              icon: const Icon(Icons.replay_rounded, size: 16),
+              label: const Text('Re-run Pending / Updated Layers'),
+            ),
+          ),
         OutlinedButton.icon(
-          onPressed: () => setState(() => _stage = _WorldGenStage.concept),
+          onPressed: () {
+            _loadSavedDrafts();
+            setState(() => _stage = _WorldGenStage.concept);
+          },
           icon: const Icon(Icons.add_rounded, size: 16),
           label: const Text('Generate Another World'),
         ),
@@ -1525,7 +1701,11 @@ class _WorldGeneratorPipelineScreenState
                     ? updated[index].copyWith(
                         status: LokaraWorldStepStatus.skipped,
                       )
-                    : updated[index].copyWith(assignedModelId: chosen);
+                    : updated[index].copyWith(
+                        assignedModelId: chosen,
+                        status: LokaraWorldStepStatus.pending,
+                        error: null,
+                      );
                 setState(
                   () => _plan = _plan!.copyWith(executionSteps: updated),
                 );

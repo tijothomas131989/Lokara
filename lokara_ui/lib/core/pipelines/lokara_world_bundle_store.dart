@@ -143,4 +143,78 @@ class LokaraWorldBundleStore {
     };
     return _writeJson(File('${dir.path}/scene/world_pbr_bundle.json'), bundle);
   }
+
+  /// Lists all saved Generate World plan bundles under a project, newest first.
+  static Future<List<LokaraWorldGenPlan>> listBundles(
+    String dataRoot,
+    String projectId,
+  ) async {
+    if (dataRoot.isEmpty || projectId.contains('..')) return const [];
+    final pid = LokaraPipelineWorkspaceStore.safeId(projectId);
+    final root = Directory('$dataRoot/projects/$pid/worlds');
+    if (!root.existsSync()) return const [];
+    final out = <LokaraWorldGenPlan>[];
+    for (final entry in root.listSync().whereType<Directory>()) {
+      final planFile = File('${entry.path}/00_story_plan.json');
+      if (!planFile.existsSync()) continue;
+      final loaded = await _readPlanFile(planFile);
+      if (loaded != null) out.add(loaded);
+    }
+    out.sort((a, b) => b.createdAtUtc.compareTo(a.createdAtUtc));
+    return out;
+  }
+
+  static Future<LokaraWorldGenPlan?> loadPlan(
+    String dataRoot,
+    String projectId,
+    String worldId,
+  ) async {
+    if (dataRoot.isEmpty) return null;
+    final dir = bundleDir(dataRoot, projectId, worldId);
+    return _readPlanFile(File('${dir.path}/00_story_plan.json'));
+  }
+
+  static Future<LokaraWorldGenPlan?> _readPlanFile(File file) async {
+    if (!file.existsSync()) return null;
+    try {
+      final raw = await file.readAsString();
+      final j = jsonDecode(raw) as Map<String, dynamic>;
+      final story = (j['story'] as Map<String, dynamic>?) ?? const {};
+      final specs = (j['world_specs'] as Map<String, dynamic>?) ?? const {};
+      final els = ((j['minute_elements'] as List<dynamic>?) ?? const [])
+          .map((e) => e.toString())
+          .toList();
+      final rawSteps = (j['execution_steps'] as List<dynamic>?) ?? const [];
+      final steps = <LokaraWorldExecutionStep>[];
+      for (var i = 0; i < rawSteps.length; i++) {
+        final s = rawSteps[i];
+        if (s is Map<String, dynamic>) {
+          steps.add(LokaraWorldExecutionStep.fromJson(s, fallbackIndex: i + 1));
+        }
+      }
+      return LokaraWorldGenPlan(
+        worldId: (j['world_id'] as String?) ?? 'world',
+        worldName: (j['world_name'] as String?) ?? 'Untitled World',
+        theme: LokaraWorldTheme.fromId(j['theme'] as String?),
+        storyTitle:
+            (story['title'] as String?) ??
+            (j['world_name'] as String?) ??
+            'World Story',
+        logline: (story['logline'] as String?) ?? '',
+        fullNarrative: (story['full_narrative'] as String?) ?? '',
+        atmosphereNotes: (story['atmosphere_notes'] as String?) ?? '',
+        worldSpecs: specs,
+        minuteElements: els,
+        executionSteps: steps,
+        storyModelId: (j['story_model_id'] as String?) ?? 'unknown',
+        rawJson: const JsonEncoder.withIndent('  ').convert(j),
+        approved: (j['approved'] as bool?) ?? false,
+        createdAtUtc: (j['created_at_utc'] as String?) ?? '',
+        tokensGenerated: ((j['tokens_generated'] as num?) ?? 0).toInt(),
+        storyElapsedMs: ((j['story_elapsed_ms'] as num?) ?? 0).toInt(),
+      );
+    } catch (_) {
+      return null;
+    }
+  }
 }

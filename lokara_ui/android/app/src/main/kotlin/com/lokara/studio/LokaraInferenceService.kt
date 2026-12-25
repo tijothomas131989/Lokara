@@ -42,6 +42,7 @@ class LokaraInferenceService : Service() {
     companion object {
         const val ACTION_RUN_LLM = "com.lokara.studio.ai.RUN_LLM"
         const val ACTION_RUN_ONNX_DEPTH = "com.lokara.studio.ai.RUN_ONNX_DEPTH"
+        const val ACTION_RUN_ONNX_UPSCALE = "com.lokara.studio.ai.RUN_ONNX_UPSCALE"
         const val ACTION_CANCEL = "com.lokara.studio.ai.CANCEL"
 
         const val EXTRA_TASK_ID = "taskId"
@@ -97,7 +98,7 @@ class LokaraInferenceService : Service() {
                 "llamaAvailable" to LokaraLlamaRuntime.isAvailable,
                 "llamaError" to LokaraLlamaRuntime.loadError,
                 "onnxAvailable" to true,
-                "filamentAvailable" to true,
+                "filamentAvailable" to LokaraFilamentPbrEngine.ensureNativeInit(),
                 "busy" to isBusy,
                 "activeTaskId" to activeTaskId,
                 "activeModelId" to activeModelId,
@@ -149,6 +150,16 @@ class LokaraInferenceService : Service() {
                 val outputPath = intent.getStringExtra(EXTRA_OUTPUT_PATH) ?: ""
                 worker.execute {
                     runOnnxDepthTask(taskId, modelId, inputPath, outputPath)
+                }
+            }
+            ACTION_RUN_ONNX_UPSCALE -> {
+                enterForeground("LOKARA Upscale Runtime", "Preparing 4× upscaler...")
+                val taskId = intent.getStringExtra(EXTRA_TASK_ID) ?: "upscale_${System.currentTimeMillis()}"
+                val modelId = intent.getStringExtra(EXTRA_MODEL_ID) ?: ""
+                val inputPath = intent.getStringExtra(EXTRA_INPUT_IMAGE_PATH) ?: ""
+                val outputPath = intent.getStringExtra(EXTRA_OUTPUT_PATH) ?: ""
+                worker.execute {
+                    runOnnxUpscaleTask(taskId, modelId, inputPath, outputPath)
                 }
             }
         }
@@ -575,6 +586,190 @@ class LokaraInferenceService : Service() {
                     "taskId" to taskId,
                     "modelId" to modelId,
                     "code" to "ONNX_DEPTH_FAILED",
+                    "message" to (t.message ?: t.javaClass.simpleName)
+                )
+            )
+        } finally {
+            try { session?.close() } catch (_: Throwable) {}
+            releaseWakeLock()
+            isBusy = false
+            activeTaskId = ""
+            activeModelId = ""
+            stopSelfSafely()
+        }
+    }
+
+    private fun runOnnxUpscaleTask(
+        taskId: String,
+        modelId: String,
+        inputImagePath: String,
+        outputPath: String
+    ) {
+        activeCancel.set(false)
+        activeTaskId = taskId
+        activeModelId = modelId
+        isBusy = true
+        acquireWakeLock()
+        val startedAt = System.currentTimeMillis()
+        var session: OrtSession? = null
+
+        try {
+            val verified = LokaraModelStorageBridge.verifyModelLocation(this, modelId)
+            if (verified["exists"] != true) {
+                emitEvent(
+                    mapOf(
+                        "type" to "error",
+                        "taskId" to taskId,
+                        "modelId" to modelId,
+                        "code" to (verified["status"] as? String ?: "MISSING"),
+                        "message" to (verified["reason"] as? String ?: "Upscaler model not found.")
+                    )
+                )
+                return
+            }
+            val src = BitmapFactory.decodeFile(inputImagePath)
+                ?: throw IllegalArgumentException("Cannot decode input image: $inputImagePath")
+
+            emitEvent(
+                mapOf(
+                    "type" to "phase",
+                    "taskId" to taskId,
+                    "modelId" to modelId,
+                    "phase" to "loading",
+                    "message" to "Loading $modelId with ONNX Runtime (4× upscale)..."
+                )
+            )
+            val env = OrtEnvironment.getEnvironment()
+            val opts = OrtSession.SessionOptions().apply {
+                setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
+            }
+            val uriStr = (verified["uri"] as? String) ?: ""
+            val displayPath = (verified["displayPath"] as? String) ?: ""
+            session = if (displayPath.startsWith("/") && File(displayPath).canRead()) {
+                env.createSession(displayPath, opts)
+            } else {
+                val bytes = contentResolver.openInputStream(Uri.parse(uriStr))?.use { it.readBytes() }
+                    ?: throw IllegalStateException("Cannot read ONNX upscaler stream.")
+                env.createSession(bytes, opts)
+            }
+
+            val tileSize = if (modelId == "realesrgan_x4plus") 128 else 256
+            val scale = 4
+            val w = src.width
+            val h = src.height
+            val outBmp = Bitmap.createBitmap(w * scale, h * scale, Bitmap.Config.ARGB_8888)
+            val inputName = session.inputNames.first()
+
+            val tilesX = (w + tileSize - 1) / tileSize
+            val tilesY = (h + tileSize - 1) / tileSize
+            val totalTiles = tilesX * tilesY
+            var doneTiles = 0
+
+            for (ty in 0 until tilesY) {
+                for (tx in 0 until tilesX) {
+                    if (activeCancel.get()) {
+                        outBmp.recycle()
+                        src.recycle()
+                        emitEvent(
+                            mapOf(
+                                "type" to "cancelled",
+                                "taskId" to taskId,
+                                "modelId" to modelId
+                            )
+                        )
+                        return
+                    }
+                    val x0 = tx * tileSize
+                    val y0 = ty * tileSize
+                    val tw = (w - x0).coerceAtMost(tileSize)
+                    val th = (h - y0).coerceAtMost(tileSize)
+
+                    val tileBmp = Bitmap.createBitmap(tileSize, tileSize, Bitmap.Config.ARGB_8888)
+                    val crop = Bitmap.createBitmap(src, x0, y0, tw, th)
+                    val canvas = android.graphics.Canvas(tileBmp)
+                    canvas.drawBitmap(crop, 0f, 0f, null)
+                    crop.recycle()
+
+                    val px = IntArray(tileSize * tileSize)
+                    tileBmp.getPixels(px, 0, tileSize, 0, 0, tileSize, tileSize)
+                    tileBmp.recycle()
+
+                    val buf = FloatBuffer.allocate(3 * tileSize * tileSize)
+                    for (c in 0..2) {
+                        for (i in px.indices) {
+                            val v = when (c) {
+                                0 -> Color.red(px[i]) / 255f
+                                1 -> Color.green(px[i]) / 255f
+                                else -> Color.blue(px[i]) / 255f
+                            }
+                            buf.put(v)
+                        }
+                    }
+                    buf.rewind()
+
+                    val shape = longArrayOf(1L, 3L, tileSize.toLong(), tileSize.toLong())
+                    OnnxTensor.createTensor(env, buf, shape).use { tensor ->
+                        session.run(mapOf(inputName to tensor)).use { results ->
+                            val outW = tw * scale
+                            val outH = th * scale
+                            val outTileW = tileSize * scale
+                            val outPixels = IntArray(outW * outH)
+                            val raw = results[0].value
+                            @Suppress("UNCHECKED_CAST")
+                            val batch = raw as? Array<Array<Array<FloatArray>>>
+                            if (batch != null && batch.isNotEmpty() && batch[0].size >= 3) {
+                                val rPlane = batch[0][0]
+                                val gPlane = batch[0][1]
+                                val bPlane = batch[0][2]
+                                for (oy in 0 until outH.coerceAtMost(outTileW)) {
+                                    for (ox in 0 until outW.coerceAtMost(outTileW)) {
+                                        val r = (rPlane[oy][ox].coerceIn(0f, 1f) * 255f).toInt()
+                                        val g = (gPlane[oy][ox].coerceIn(0f, 1f) * 255f).toInt()
+                                        val b = (bPlane[oy][ox].coerceIn(0f, 1f) * 255f).toInt()
+                                        outPixels[oy * outW + ox] = Color.rgb(r, g, b)
+                                    }
+                                }
+                                outBmp.setPixels(outPixels, 0, outW, x0 * scale, y0 * scale, outW, outH)
+                            }
+                        }
+                    }
+                    doneTiles++
+                    emitEvent(
+                        mapOf(
+                            "type" to "phase",
+                            "taskId" to taskId,
+                            "modelId" to modelId,
+                            "phase" to "upscaling",
+                            "message" to "Upscaling tile $doneTiles/$totalTiles (${w * scale}×${h * scale})..."
+                        )
+                    )
+                }
+            }
+
+            val outFile = File(outputPath)
+            outFile.parentFile?.mkdirs()
+            FileOutputStream(outFile).use { fos ->
+                outBmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
+            }
+            outBmp.recycle()
+            src.recycle()
+
+            emitEvent(
+                mapOf(
+                    "type" to "completed",
+                    "taskId" to taskId,
+                    "modelId" to modelId,
+                    "outputPath" to outputPath,
+                    "elapsedMs" to (System.currentTimeMillis() - startedAt)
+                )
+            )
+        } catch (t: Throwable) {
+            emitEvent(
+                mapOf(
+                    "type" to "error",
+                    "taskId" to taskId,
+                    "modelId" to modelId,
+                    "code" to "ONNX_UPSCALE_FAILED",
                     "message" to (t.message ?: t.javaClass.simpleName)
                 )
             )

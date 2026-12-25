@@ -5618,7 +5618,11 @@ void main() {
     );
     expect(
       roster.firstWhere((r) => r.modelId == 'realesrgan_x4plus').status,
-      'FORMAT_ADAPTER_PENDING',
+      'NOT_DOWNLOADED',
+    );
+    expect(
+      roster.firstWhere((r) => r.modelId == 'realesrgan_general_x4v3').status,
+      'NOT_DOWNLOADED',
     );
     expect(
       roster.firstWhere((r) => r.modelId == 'triposr').status,
@@ -5724,6 +5728,18 @@ void main() {
     expect(lf?.existsSync(), isTrue);
     expect(bf?.existsSync(), isTrue);
     expect(bf!.readAsStringSync(), contains('pbr_photorealistic'));
+
+    final drafts = await LokaraWorldBundleStore.listBundles(tmp.path, 'p1');
+    expect(drafts.length, 1);
+    expect(drafts.single.worldId, 'w_test');
+    final reloaded = await LokaraWorldBundleStore.loadPlan(
+      tmp.path,
+      'p1',
+      'w_test',
+    );
+    expect(reloaded, isNotNull);
+    expect(reloaded!.storyTitle, 'Ridge');
+    expect(reloaded.theme, LokaraWorldTheme.photorealistic);
   });
 
   testWidgets(

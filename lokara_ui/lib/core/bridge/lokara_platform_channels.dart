@@ -290,6 +290,30 @@ class LokaraPlatformChannels {
     }
   }
 
+  static Future<Map<String, dynamic>?> probeFilamentStatus() async {
+    try {
+      return await _viewportChannel.invokeMapMethod<String, dynamic>(
+        'probeFilamentStatus',
+      );
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  static Future<bool> loadGlbAsset(String path) async {
+    try {
+      final res = await _viewportChannel.invokeMapMethod<String, dynamic>(
+        'loadGlbAsset',
+        {'path': path},
+      );
+      return res?['ok'] == true;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   static Future<void> setShowAxes(bool showAxes) async {
     try {
       await _viewportChannel.invokeMethod<void>('setShowAxes', {

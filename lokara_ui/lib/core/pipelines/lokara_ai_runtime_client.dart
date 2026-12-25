@@ -195,6 +195,27 @@ class LokaraAiRuntimeClient {
     }
   }
 
+  static Future<String> runOnnxUpscale({
+    required String taskId,
+    required String modelId,
+    required String inputImagePath,
+    required String outputPath,
+  }) async {
+    try {
+      await _method.invokeMethod<bool>('runOnnxUpscale', {
+        'taskId': taskId,
+        'modelId': modelId,
+        'inputImagePath': inputImagePath,
+        'outputPath': outputPath,
+      });
+      return taskId;
+    } on MissingPluginException {
+      throw StateError(
+        'Native ONNX Runtime is only available on Android builds.',
+      );
+    }
+  }
+
   static Future<void> cancelActive() async {
     try {
       await _method.invokeMethod<bool>('cancel');

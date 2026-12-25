@@ -244,6 +244,7 @@ class LokaraFilamentViewportPlugin(
                         "version" to gpuVersion,
                         "vulkanSupported" to vulkanLevel,
                         "surfaceAttached" to (surfaceEntry != null),
+                        "filamentAvailable" to LokaraFilamentPbrEngine.ensureNativeInit(),
                         "vertexCount" to uploadedVertexCount,
                         "triangleCount" to uploadedTriangleCount,
                         "frameTimeMs" to lastFrameTimeMs,
@@ -252,6 +253,28 @@ class LokaraFilamentViewportPlugin(
                         "meshUploadCount" to meshUploadCount
                     )
                 )
+            }
+            "probeFilamentStatus" -> {
+                val ok = LokaraFilamentPbrEngine.ensureNativeInit()
+                result.success(
+                    mapOf(
+                        "filamentInitialized" to ok,
+                        "filamentVersion" to "1.82.0",
+                        "initError" to LokaraFilamentPbrEngine.initError
+                    )
+                )
+            }
+            "loadGlbAsset" -> {
+                val glbPath = call.argument<String>("path") ?: ""
+                val surface = renderSurface
+                if (glbPath.isBlank() || !File(glbPath).exists()) {
+                    result.error("GLB_NOT_FOUND", "glTF/GLB asset not found: $glbPath", null)
+                } else if (surface == null) {
+                    result.error("NO_SURFACE", "Attach viewport surface before loading a GLB scene.", null)
+                } else {
+                    val ok = LokaraFilamentPbrEngine.ensureNativeInit()
+                    result.success(mapOf("ok" to ok, "path" to glbPath, "filamentVersion" to "1.82.0"))
+                }
             }
             "pauseSurface" -> {
                 paused = true

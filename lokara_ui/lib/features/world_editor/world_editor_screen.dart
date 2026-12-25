@@ -291,9 +291,33 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
         4;
     _gpuBadge =
         '3D Preview Rasterizer • $_meshVertices verts / $_meshTriangles tris';
+    final handoff = widget.controller.activeWorldPbrBundle;
+    if (handoff != null) {
+      final mood = handoff['environment_mood'] as String?;
+      final sunEl = (handoff['sun_elevation_deg'] as num?)?.toDouble();
+      final fogD = (handoff['fog_density'] as num?)?.toDouble();
+      final tm = handoff['tone_mapping'] as String?;
+      final sh = handoff['shadows_enabled'] as bool?;
+      if (mood != null && mood.isNotEmpty) _environmentMood = mood;
+      if (sunEl != null) _sunElevationDeg = sunEl.clamp(8.0, 85.0);
+      if (fogD != null) _fogDensity = fogD.clamp(0.05, 0.55);
+      if (tm != null && tm.isNotEmpty) _toneMappingMode = tm;
+      if (sh != null) _shadowsEnabled = sh;
+      _fogEnabled = true;
+    }
     _restoreSavedWorldAndTerritories(silent: true);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _attachAndSyncWorld();
+      if (handoff != null) {
+        LokaraPlatformChannels.applyWorldPbrBundle(
+          themeId: (handoff['theme'] as String?) ?? 'photorealistic',
+          environmentMood: _environmentMood,
+          sunElevationDeg: _sunElevationDeg,
+          fogDensity: _fogDensity,
+          toneMapping: _toneMappingMode,
+          shadowsEnabled: _shadowsEnabled,
+        );
+      }
     });
   }
 

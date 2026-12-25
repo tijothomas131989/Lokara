@@ -395,6 +395,13 @@ class LokaraStudioController extends ChangeNotifier {
   bool get nativeConnected => _nativeConnected;
   String get nativePingBanner => _nativePingBanner;
   String get runtimeDataDir => _runtimeDataDir;
+  Map<String, dynamic>? _activeWorldPbrBundle;
+  Map<String, dynamic>? get activeWorldPbrBundle => _activeWorldPbrBundle;
+  void setActiveWorldPbrBundle(Map<String, dynamic>? bundle) {
+    _activeWorldPbrBundle = bundle;
+    notifyListeners();
+  }
+
   int get deviceTotalRamMb => _deviceTotalRamMb;
   int get deviceAvailRamMb => _deviceAvailRamMb;
   int get deviceAvailStorageMb => _deviceAvailStorageMb;
