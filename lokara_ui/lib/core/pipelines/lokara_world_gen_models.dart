@@ -427,9 +427,9 @@ class LokaraWorldGenGrammar {
       'You are LOKARA World Architect, a veteran film production designer and environment director. '
       'You receive a JSON request describing a user\'s world name, concept, visual theme, device RAM budget, '
       'and the exact list of AI models available in LOKARA (`available_model_roster`). '
-      'Respond with ONLY a valid JSON object matching schema_version "lokara.world_gen.plan.v1". '
+      'Respond with ONLY a valid COMPACT (minified, no indentation or blank lines) JSON object matching schema_version "lokara.world_gen.plan.v1". '
       'Make the story, atmosphere, geology, hydrology, flora, architecture, hero props, and micro surface details deeply rich and photorealistic when disallow_low_poly is true. '
-      'Assign every layer in execution_steps strictly to real model_id values from available_model_roster (or "pbr_world_assembler" for final 3D PBR scene assembly). '
+      'Emit 3 to 4 focused steps in execution_steps assigned strictly to real model_id values from available_model_roster (or "pbr_world_assembler" for final 3D PBR scene assembly). '
       'Keep fallback_model_ids concise (at most 2 model IDs per step).';
 
   /// Compact GBNF grammar guaranteeing syntactically valid JSON object output on 2B–3.8B models.
@@ -528,31 +528,63 @@ class LokaraWorldExecutionStep {
   factory LokaraWorldExecutionStep.fromJson(
     Map<String, dynamic> j, {
     int fallbackIndex = 1,
-  }) => LokaraWorldExecutionStep(
-    stepIndex: ((j['step_index'] as num?) ?? fallbackIndex).toInt(),
-    layerId: (j['layer_id'] as String?) ?? 'layer_$fallbackIndex',
-    title: (j['title'] as String?) ?? 'World Layer $fallbackIndex',
-    assignedModelId: (j['assigned_model_id'] as String?) ?? 'granite_4_1_3b',
-    fallbackModelIds: ((j['fallback_model_ids'] as List<dynamic>?) ?? const [])
-        .map((e) => e.toString())
-        .toList(),
-    promptPayload: (j['prompt_payload'] as String?) ?? '',
-    dependsOn: ((j['depends_on'] as List<dynamic>?) ?? const [])
-        .map((e) => e.toString())
-        .toList(),
-    outputTarget:
-        (j['output_target'] as String?) ?? 'layers/0$fallbackIndex.json',
-    status: LokaraWorldStepStatus.values.firstWhere(
-      (s) => s.name == (j['status'] as String?),
-      orElse: () => LokaraWorldStepStatus.pending,
-    ),
-    outputSummary: j['output_summary'] as String?,
-    outputPath: j['output_path'] as String?,
-    elapsedMs: (j['elapsed_ms'] as num?)?.toInt(),
-    peakRssMb: (j['peak_rss_mb'] as num?)?.toInt(),
-    usedModelId: j['used_model_id'] as String?,
-    error: j['error'] as String?,
-  );
+  }) {
+    List<String> toStringList(dynamic raw) {
+      if (raw is List) {
+        return raw
+            .where((e) => e != null && e.toString().trim().isNotEmpty)
+            .map((e) => e.toString().trim())
+            .toList();
+      }
+      if (raw is String && raw.trim().isNotEmpty) {
+        return [raw.trim()];
+      }
+      return const [];
+    }
+
+    String toCleanString(dynamic raw, String fallback) {
+      if (raw == null) return fallback;
+      if (raw is String) {
+        final t = raw.trim();
+        return t.isEmpty ? fallback : t;
+      }
+      if (raw is Map || raw is List) return jsonEncode(raw);
+      return raw.toString();
+    }
+
+    final rawIdx = j['step_index'];
+    final parsedIdx = rawIdx is num
+        ? rawIdx.toInt()
+        : int.tryParse(rawIdx?.toString() ?? '') ?? fallbackIndex;
+
+    return LokaraWorldExecutionStep(
+      stepIndex: parsedIdx,
+      layerId: toCleanString(j['layer_id'], 'layer_$fallbackIndex'),
+      title: toCleanString(j['title'], 'World Layer $fallbackIndex'),
+      assignedModelId: toCleanString(j['assigned_model_id'], 'granite_4_1_3b'),
+      fallbackModelIds: toStringList(j['fallback_model_ids']),
+      promptPayload: toCleanString(j['prompt_payload'], ''),
+      dependsOn: toStringList(j['depends_on']),
+      outputTarget: toCleanString(
+        j['output_target'],
+        'layers/0$fallbackIndex.json',
+      ),
+      status: LokaraWorldStepStatus.values.firstWhere(
+        (s) => s.name == (j['status']?.toString()),
+        orElse: () => LokaraWorldStepStatus.pending,
+      ),
+      outputSummary: j['output_summary']?.toString(),
+      outputPath: j['output_path']?.toString(),
+      elapsedMs: j['elapsed_ms'] is num
+          ? (j['elapsed_ms'] as num).toInt()
+          : int.tryParse(j['elapsed_ms']?.toString() ?? ''),
+      peakRssMb: j['peak_rss_mb'] is num
+          ? (j['peak_rss_mb'] as num).toInt()
+          : int.tryParse(j['peak_rss_mb']?.toString() ?? ''),
+      usedModelId: j['used_model_id']?.toString(),
+      error: j['error']?.toString(),
+    );
+  }
 }
 
 enum LokaraWorldStepStatus {
@@ -647,7 +679,163 @@ class LokaraWorldGenPlan {
   };
 
   /// Parses raw text streamed from `llama.cpp` into a strictly validated [LokaraWorldGenPlan].
-  /// Extracts the outermost JSON object if a model wraps it in markdown fences.
+  /// Extracts the outermost JSON object if a model wraps it in markdown fences, and
+  /// deterministically salvages truncated JSON (closing open brackets after dropping an
+  /// incomplete trailing token) so minutes of mobile CPU generation are never discarded.
+  static Map<String, dynamic> _decodeJsonObjectWithRepair(String rawText) {
+    final trimmed = rawText.trim();
+    final start = trimmed.indexOf('{');
+    if (start < 0) {
+      throw const FormatException(
+        'Story model output did not contain a valid JSON object.',
+      );
+    }
+    // 1. Strict decode of outermost `{ ... }` when output closed cleanly.
+    final lastClose = trimmed.lastIndexOf('}');
+    if (lastClose > start) {
+      final strictSlice = trimmed.substring(start, lastClose + 1);
+      try {
+        final decoded = jsonDecode(strictSlice);
+        if (decoded is Map<String, dynamic>) return decoded;
+      } on FormatException {
+        // Fall through to truncated-JSON repair below.
+      }
+    }
+
+    // 2. Truncation salvage: track string state, bracket stack, and safe cut points.
+    final body = trimmed.substring(start);
+    final candidateCuts = <int>[];
+    final stackAtEnd = <String>[];
+    var inString = false;
+    var escaped = false;
+    for (var i = 0; i < body.length; i++) {
+      final ch = body[i];
+      if (inString) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch == r'\') {
+          escaped = true;
+        } else if (ch == '"') {
+          inString = false;
+        }
+        continue;
+      }
+      if (ch == '"') {
+        inString = true;
+      } else if (ch == '{' || ch == '[') {
+        stackAtEnd.add(ch == '{' ? '}' : ']');
+      } else if (ch == '}' || ch == ']') {
+        if (stackAtEnd.isNotEmpty) stackAtEnd.removeLast();
+        // Cutting right after a completed object/array element is usually safest.
+        candidateCuts.add(i + 1);
+      } else if (ch == ',') {
+        candidateCuts.add(i);
+      }
+    }
+
+    String closeOpenBrackets(String prefix) {
+      final stack = <String>[];
+      var str = false;
+      var esc = false;
+      for (var i = 0; i < prefix.length; i++) {
+        final c = prefix[i];
+        if (str) {
+          if (esc) {
+            esc = false;
+          } else if (c == r'\') {
+            esc = true;
+          } else if (c == '"') {
+            str = false;
+          }
+          continue;
+        }
+        if (c == '"') {
+          str = true;
+        } else if (c == '{') {
+          stack.add('}');
+        } else if (c == '[') {
+          stack.add(']');
+        } else if (c == '}' || c == ']') {
+          if (stack.isNotEmpty) stack.removeLast();
+        }
+      }
+      final sb = StringBuffer(prefix);
+      if (str) sb.write('"');
+      // Drop dangling trailing comma or whitespace before closing brackets.
+      var s = sb.toString().trimRight();
+      while (s.endsWith(',')) {
+        s = s.substring(0, s.length - 1).trimRight();
+      }
+      final out = StringBuffer(s);
+      for (var i = stack.length - 1; i >= 0; i--) {
+        out.write(stack[i]);
+      }
+      return out.toString();
+    }
+
+    // Strip trailing commas before } or ] outside strings (common 1B LLM quirk).
+    String stripTrailingCommas(String input) {
+      final out = StringBuffer();
+      var str = false;
+      var esc = false;
+      for (var i = 0; i < input.length; i++) {
+        final c = input[i];
+        if (str) {
+          out.write(c);
+          if (esc) {
+            esc = false;
+          } else if (c == r'\') {
+            esc = true;
+          } else if (c == '"') {
+            str = false;
+          }
+          continue;
+        }
+        if (c == '"') {
+          str = true;
+          out.write(c);
+        } else if (c == ',') {
+          var j = i + 1;
+          while (j < input.length && ' \t\r\n'.contains(input[j])) {
+            j++;
+          }
+          if (j < input.length && (input[j] == '}' || input[j] == ']')) {
+            continue; // skip dangling comma
+          }
+          out.write(c);
+        } else {
+          out.write(c);
+        }
+      }
+      return out.toString();
+    }
+
+    // Try full body first, then walk backwards through safe element boundaries.
+    final attempts = <String>[closeOpenBrackets(body)];
+    for (
+      var i = candidateCuts.length - 1;
+      i >= 0 && attempts.length < 24;
+      i--
+    ) {
+      attempts.add(closeOpenBrackets(body.substring(0, candidateCuts[i])));
+    }
+    for (final candidate in attempts) {
+      for (final variant in [candidate, stripTrailingCommas(candidate)]) {
+        try {
+          final decoded = jsonDecode(variant);
+          if (decoded is Map && decoded.isNotEmpty) {
+            return Map<String, dynamic>.from(decoded);
+          }
+        } on FormatException {
+          continue;
+        }
+      }
+    }
+    throw const FormatException(
+      'Story model output ended unexpectedly and could not be repaired into valid JSON.',
+    );
+  }
+
   static LokaraWorldGenPlan parseFromLlmOutput({
     required String rawText,
     required LokaraWorldGenRequest request,
@@ -656,46 +844,92 @@ class LokaraWorldGenPlan {
     int storyElapsedMs = 0,
   }) {
     final trimmed = rawText.trim();
-    final start = trimmed.indexOf('{');
-    final end = trimmed.lastIndexOf('}');
-    if (start < 0 || end <= start) {
-      throw const FormatException(
-        'Story model output did not contain a valid JSON object.',
-      );
-    }
-    final jsonSlice = trimmed.substring(start, end + 1);
-    final decoded = jsonDecode(jsonSlice) as Map<String, dynamic>;
-    final storyObj = (decoded['story'] as Map<String, dynamic>?) ?? const {};
-    final specsObj =
-        (decoded['world_specs'] as Map<String, dynamic>?) ?? const {};
+    final decoded = _decodeJsonObjectWithRepair(trimmed);
+
+    final rawStory = decoded['story'];
+    final Map<String, dynamic> storyObj = rawStory is Map
+        ? Map<String, dynamic>.from(rawStory)
+        : (rawStory is String && rawStory.trim().isNotEmpty
+              ? <String, dynamic>{'full_narrative': rawStory.trim()}
+              : const <String, dynamic>{});
+
+    final rawSpecs = decoded['world_specs'];
+    final Map<String, dynamic> specsObj = rawSpecs is Map
+        ? Map<String, dynamic>.from(rawSpecs)
+        : (rawSpecs != null && rawSpecs.toString().trim().isNotEmpty
+              ? <String, dynamic>{'summary': rawSpecs.toString().trim()}
+              : const <String, dynamic>{});
 
     final minuteEls = <String>[];
     final rawEls = decoded['minute_elements'];
     if (rawEls is List) {
       for (final e in rawEls) {
-        if (e != null && e.toString().trim().isNotEmpty) {
+        if (e == null) continue;
+        if (e is Map) {
+          final label = e['name'] ?? e['element'] ?? e['title'];
+          final detail = e['detail'] ?? e['description'] ?? e['material'];
+          final joined = [
+            if (label != null && label.toString().trim().isNotEmpty)
+              label.toString().trim(),
+            if (detail != null && detail.toString().trim().isNotEmpty)
+              detail.toString().trim(),
+          ].join(': ');
+          minuteEls.add(joined.isNotEmpty ? joined : jsonEncode(e));
+        } else if (e.toString().trim().isNotEmpty) {
           minuteEls.add(e.toString().trim());
         }
       }
+    } else if (rawEls is String && rawEls.trim().isNotEmpty) {
+      minuteEls.add(rawEls.trim());
     }
     if (minuteEls.isEmpty && specsObj.isNotEmpty) {
       for (final entry in specsObj.entries) {
-        minuteEls.add('${entry.key}: ${entry.value}');
+        final v = entry.value is Map || entry.value is List
+            ? jsonEncode(entry.value)
+            : '${entry.value}';
+        minuteEls.add('${entry.key}: $v');
       }
     }
 
     final validModelIds = request.roster.map((r) => r.modelId).toSet()
       ..add('pbr_world_assembler');
-    final rawSteps = (decoded['execution_steps'] as List<dynamic>?) ?? const [];
+    final rawSteps = decoded['execution_steps'];
+    final stepsList = rawSteps is List ? rawSteps : const <dynamic>[];
     final steps = <LokaraWorldExecutionStep>[];
-    for (var i = 0; i < rawSteps.length; i++) {
-      final s = rawSteps[i];
-      if (s is! Map<String, dynamic>) continue;
-      final parsed = LokaraWorldExecutionStep.fromJson(s, fallbackIndex: i + 1);
+    for (var i = 0; i < stepsList.length; i++) {
+      final s = stepsList[i];
+      if (s is! Map) continue;
+      final parsed = LokaraWorldExecutionStep.fromJson(
+        Map<String, dynamic>.from(s),
+        fallbackIndex: i + 1,
+      );
       final normalizedModel = validModelIds.contains(parsed.assignedModelId)
           ? parsed.assignedModelId
           : 'granite_4_1_3b';
-      steps.add(parsed.copyWith(assignedModelId: normalizedModel));
+      final cleanFallbacks = parsed.fallbackModelIds
+          .where((id) => validModelIds.contains(id) && id != normalizedModel)
+          .toSet()
+          .take(3)
+          .toList();
+      steps.add(
+        LokaraWorldExecutionStep(
+          stepIndex: parsed.stepIndex,
+          layerId: parsed.layerId,
+          title: parsed.title,
+          assignedModelId: normalizedModel,
+          fallbackModelIds: cleanFallbacks,
+          promptPayload: parsed.promptPayload,
+          dependsOn: parsed.dependsOn,
+          outputTarget: parsed.outputTarget,
+          status: parsed.status,
+          outputSummary: parsed.outputSummary,
+          outputPath: parsed.outputPath,
+          elapsedMs: parsed.elapsedMs,
+          peakRssMb: parsed.peakRssMb,
+          usedModelId: parsed.usedModelId,
+          error: parsed.error,
+        ),
+      );
     }
 
     // Always ensure the plan ends with the real PBR world assembler so the viewport receives every layer.

@@ -78,6 +78,9 @@ class LokaraWorldBundleStore {
       File('${dir.path}/00_story_plan.json'),
       plan.toJson(),
     );
+    final rawTerrain = plan.worldSpecs['terrain'];
+    final rawHydro = plan.worldSpecs['hydrology'];
+    final rawBiome = plan.worldSpecs['biome'];
     // Keep top-level worlds/<worldId>.json summary updated for ProjectDetailScreen live counts.
     await LokaraPipelineWorkspaceStore.saveWorld(
       dataRoot,
@@ -88,18 +91,15 @@ class LokaraWorldBundleStore {
         prompt: plan.logline.isNotEmpty ? plan.logline : plan.storyTitle,
         seed: plan.worldId.hashCode.abs() % 99999 + 1,
         layoutMode: plan.theme.title,
-        terrainProfile:
-            ((plan.worldSpecs['terrain'] as Map<String, dynamic>?)?['profile']
-                as String?) ??
-            'Photoreal Terrain',
-        hydrologyMode:
-            ((plan.worldSpecs['hydrology'] as Map<String, dynamic>?)?['type']
-                as String?) ??
-            'River & Waterfall',
-        biome:
-            ((plan.worldSpecs['biome'] as Map<String, dynamic>?)?['primary']
-                as String?) ??
-            'Temperate Forest',
+        terrainProfile: rawTerrain is Map
+            ? (rawTerrain['profile']?.toString() ?? 'Photoreal Terrain')
+            : (rawTerrain?.toString() ?? 'Photoreal Terrain'),
+        hydrologyMode: rawHydro is Map
+            ? (rawHydro['type']?.toString() ?? 'River & Waterfall')
+            : (rawHydro?.toString() ?? 'River & Waterfall'),
+        biome: rawBiome is Map
+            ? (rawBiome['primary']?.toString() ?? 'Temperate Forest')
+            : (rawBiome?.toString() ?? 'Temperate Forest'),
         architectureStyle: plan.theme.renderingProfile,
         qualityTier: plan.theme.id,
         rulesPassed: plan.executionSteps
@@ -133,10 +133,16 @@ class LokaraWorldBundleStore {
   ) async {
     if (dataRoot.isEmpty) return null;
     final dir = bundleDir(dataRoot, projectId, plan.worldId);
-    final lighting =
-        (plan.worldSpecs['lighting'] as Map<String, dynamic>?) ?? const {};
-    final terrain =
-        (plan.worldSpecs['terrain'] as Map<String, dynamic>?) ?? const {};
+    final rawLighting = plan.worldSpecs['lighting'];
+    final Map<String, dynamic> lighting = rawLighting is Map
+        ? Map<String, dynamic>.from(rawLighting)
+        : const <String, dynamic>{};
+    final rawTerrain = plan.worldSpecs['terrain'];
+    final Map<String, dynamic> terrain = rawTerrain is Map
+        ? Map<String, dynamic>.from(rawTerrain)
+        : (rawTerrain != null
+              ? <String, dynamic>{'description': rawTerrain.toString()}
+              : const <String, dynamic>{});
     final bundle = {
       'schema_version': 'lokara.world_pbr_bundle.v1',
       'world_id': plan.worldId,
@@ -145,13 +151,13 @@ class LokaraWorldBundleStore {
       'rendering_profile': plan.theme.renderingProfile,
       'disallow_low_poly': plan.theme.disallowLowPoly,
       'environment_mood':
-          (lighting['time_of_day'] as String?) ??
-          plan.theme.defaultLightingMood,
-      'sun_elevation_deg':
-          ((lighting['sun_elevation_deg'] as num?)?.toDouble()) ?? 28.0,
-      'fog_density':
-          ((lighting['fog_density'] as num?)?.toDouble()) ??
-          plan.theme.defaultFogDensity,
+          lighting['time_of_day']?.toString() ?? plan.theme.defaultLightingMood,
+      'sun_elevation_deg': lighting['sun_elevation_deg'] is num
+          ? (lighting['sun_elevation_deg'] as num).toDouble()
+          : 28.0,
+      'fog_density': lighting['fog_density'] is num
+          ? (lighting['fog_density'] as num).toDouble()
+          : plan.theme.defaultFogDensity,
       'tone_mapping': plan.theme.defaultToneMapping,
       'shadows_enabled': true,
       'terrain': terrain,
@@ -203,40 +209,60 @@ class LokaraWorldBundleStore {
     if (!file.existsSync()) return null;
     try {
       final raw = await file.readAsString();
-      final j = jsonDecode(raw) as Map<String, dynamic>;
-      final story = (j['story'] as Map<String, dynamic>?) ?? const {};
-      final specs = (j['world_specs'] as Map<String, dynamic>?) ?? const {};
-      final els = ((j['minute_elements'] as List<dynamic>?) ?? const [])
-          .map((e) => e.toString())
-          .toList();
-      final rawSteps = (j['execution_steps'] as List<dynamic>?) ?? const [];
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return null;
+      final j = Map<String, dynamic>.from(decoded);
+      final rawStory = j['story'];
+      final Map<String, dynamic> story = rawStory is Map
+          ? Map<String, dynamic>.from(rawStory)
+          : const <String, dynamic>{};
+      final rawSpecs = j['world_specs'];
+      final Map<String, dynamic> specs = rawSpecs is Map
+          ? Map<String, dynamic>.from(rawSpecs)
+          : const <String, dynamic>{};
+      final rawEls = j['minute_elements'];
+      final els = rawEls is List
+          ? rawEls.map((e) => e.toString()).toList()
+          : const <String>[];
+      final rawSteps = j['execution_steps'];
       final steps = <LokaraWorldExecutionStep>[];
-      for (var i = 0; i < rawSteps.length; i++) {
-        final s = rawSteps[i];
-        if (s is Map<String, dynamic>) {
-          steps.add(LokaraWorldExecutionStep.fromJson(s, fallbackIndex: i + 1));
+      if (rawSteps is List) {
+        for (var i = 0; i < rawSteps.length; i++) {
+          final s = rawSteps[i];
+          if (s is Map) {
+            steps.add(
+              LokaraWorldExecutionStep.fromJson(
+                Map<String, dynamic>.from(s),
+                fallbackIndex: i + 1,
+              ),
+            );
+          }
         }
       }
       return LokaraWorldGenPlan(
-        worldId: (j['world_id'] as String?) ?? 'world',
-        worldName: (j['world_name'] as String?) ?? 'Untitled World',
-        theme: LokaraWorldTheme.fromId(j['theme'] as String?),
+        worldId: j['world_id']?.toString() ?? 'world',
+        worldName: j['world_name']?.toString() ?? 'Untitled World',
+        theme: LokaraWorldTheme.fromId(j['theme']?.toString()),
         storyTitle:
-            (story['title'] as String?) ??
-            (j['world_name'] as String?) ??
+            story['title']?.toString() ??
+            j['world_name']?.toString() ??
             'World Story',
-        logline: (story['logline'] as String?) ?? '',
-        fullNarrative: (story['full_narrative'] as String?) ?? '',
-        atmosphereNotes: (story['atmosphere_notes'] as String?) ?? '',
+        logline: story['logline']?.toString() ?? '',
+        fullNarrative: story['full_narrative']?.toString() ?? '',
+        atmosphereNotes: story['atmosphere_notes']?.toString() ?? '',
         worldSpecs: specs,
         minuteElements: els,
         executionSteps: steps,
-        storyModelId: (j['story_model_id'] as String?) ?? 'unknown',
+        storyModelId: j['story_model_id']?.toString() ?? 'unknown',
         rawJson: const JsonEncoder.withIndent('  ').convert(j),
-        approved: (j['approved'] as bool?) ?? false,
-        createdAtUtc: (j['created_at_utc'] as String?) ?? '',
-        tokensGenerated: ((j['tokens_generated'] as num?) ?? 0).toInt(),
-        storyElapsedMs: ((j['story_elapsed_ms'] as num?) ?? 0).toInt(),
+        approved: j['approved'] == true,
+        createdAtUtc: j['created_at_utc']?.toString() ?? '',
+        tokensGenerated: j['tokens_generated'] is num
+            ? (j['tokens_generated'] as num).toInt()
+            : 0,
+        storyElapsedMs: j['story_elapsed_ms'] is num
+            ? (j['story_elapsed_ms'] as num).toInt()
+            : 0,
       );
     } catch (_) {
       return null;

@@ -423,11 +423,9 @@ class LokaraWorkSessionManager extends ChangeNotifier {
       final nextTokens = ev.tokensGenerated > 0
           ? ev.tokensGenerated
           : ev.tokenIndex + 1;
-      final maxTok = ((session.payload['maxTokens'] as num?) ?? 768).toInt();
-      final p = (0.2 + (nextTokens / (maxTok > 0 ? maxTok : 768)) * 0.72).clamp(
-        0.2,
-        0.94,
-      );
+      final maxTok = ((session.payload['maxTokens'] as num?) ?? 1280).toInt();
+      final p = (0.2 + (nextTokens / (maxTok > 0 ? maxTok : 1280)) * 0.72)
+          .clamp(0.2, 0.94);
       final tps = ev.tokPerSec > 0 ? ev.tokPerSec : session.tokPerSec;
       _sessions[session.sessionId] = session.copyWith(
         status: LokaraWorkStatus.running,
@@ -450,7 +448,10 @@ class LokaraWorkSessionManager extends ChangeNotifier {
     }
 
     if (ev.type == 'completed') {
-      final out = (ev.outputText ?? session.streamedText).trim();
+      final nativeOut = ev.outputText?.trim() ?? '';
+      final out = nativeOut.isNotEmpty
+          ? nativeOut
+          : session.streamedText.trim();
       final nextTokens = ev.tokensGenerated > 0
           ? ev.tokensGenerated
           : session.tokensGenerated;

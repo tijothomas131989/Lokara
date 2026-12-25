@@ -265,7 +265,7 @@ class _WorldGeneratorPipelineScreenState
       if (_request != null) 'requestJson': _request!.toJson(),
       if (_plan != null) 'worldId': _plan!.worldId,
       if (_request != null) 'worldId': _request!.worldId,
-      'maxTokens': 768,
+      'maxTokens': 1280,
     };
     _sessions.upsertSession(
       LokaraWorkSession(
@@ -652,8 +652,8 @@ class _WorldGeneratorPipelineScreenState
         systemPrompt: LokaraWorldGenGrammar.storyArchitectSystemPrompt,
         userPrompt: compactPrompt,
         grammar: '',
-        maxTokens: 768,
-        contextTokens: 2048,
+        maxTokens: 1280,
+        contextTokens: 2560,
         temperature: 0.35,
       );
       final done = await completer.future;
@@ -714,6 +714,7 @@ class _WorldGeneratorPipelineScreenState
   }
 
   Future<void> _approveAndBuildWorld() async {
+    if (_runningTask) return;
     final current = _plan;
     if (current == null) return;
     final approved = current.copyWith(approved: true);
@@ -760,19 +761,21 @@ class _WorldGeneratorPipelineScreenState
         });
         final updatedPlan = _plan!.copyWith(executionSteps: List.from(steps));
         await LokaraWorldBundleStore.savePbrBundle(dataRoot, pid, updatedPlan);
-        final lighting =
-            (updatedPlan.worldSpecs['lighting'] as Map<String, dynamic>?) ??
-            const {};
+        final rawLighting = updatedPlan.worldSpecs['lighting'];
+        final Map<String, dynamic> lighting = rawLighting is Map
+            ? Map<String, dynamic>.from(rawLighting)
+            : const <String, dynamic>{};
         await LokaraPlatformChannels.applyWorldPbrBundle(
           themeId: updatedPlan.theme.id,
           environmentMood:
-              (lighting['time_of_day'] as String?) ??
+              lighting['time_of_day']?.toString() ??
               updatedPlan.theme.defaultLightingMood,
-          sunElevationDeg:
-              ((lighting['sun_elevation_deg'] as num?)?.toDouble()) ?? 28.0,
-          fogDensity:
-              ((lighting['fog_density'] as num?)?.toDouble()) ??
-              updatedPlan.theme.defaultFogDensity,
+          sunElevationDeg: lighting['sun_elevation_deg'] is num
+              ? (lighting['sun_elevation_deg'] as num).toDouble()
+              : 28.0,
+          fogDensity: lighting['fog_density'] is num
+              ? (lighting['fog_density'] as num).toDouble()
+              : updatedPlan.theme.defaultFogDensity,
           toneMapping: updatedPlan.theme.defaultToneMapping,
           shadowsEnabled: true,
         );
@@ -989,8 +992,8 @@ class _WorldGeneratorPipelineScreenState
           systemPrompt: 'You are a specialist 3D environment agent contributing one layer to an approved world. Respond strictly with valid JSON.',
           userPrompt: layerUserPrompt,
           grammar: '',
-          maxTokens: 640,
-          contextTokens: 2048,
+          maxTokens: 960,
+          contextTokens: 2560,
           temperature: 0.3,
         );
         final done = await comp.future;
@@ -1138,14 +1141,10 @@ class _WorldGeneratorPipelineScreenState
                       'Final review & PBR world handoff',
                   },
                   icon: Icons.public_rounded,
-                  onBack: _stage == _WorldGenStage.concept
+                  onBack: (_stage == _WorldGenStage.concept || _runningTask)
                       ? widget.onBack
                       : () {
-                          if (_runningTask) {
-                            LokaraAiRuntimeClient.cancelActive();
-                          }
                           setState(() {
-                            _runningTask = false;
                             _stage = _stage == _WorldGenStage.reviewPlan
                                 ? _WorldGenStage.concept
                                 : _WorldGenStage.reviewPlan;

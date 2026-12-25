@@ -5947,4 +5947,105 @@ void main() {
         .toList();
     expect(leftovers, isEmpty);
   });
+
+  test('LokaraWorldGenPlan.parseFromLlmOutput salvages truncated JSON and caps fallback_model_ids', () {
+    final mgr = LokaraModelManager();
+    final req = LokaraWorldGenRequest(
+      worldId: 'beach_79810',
+      worldName: 'Coastal Walk',
+      concept: 'Photorealistic beach at golden hour.',
+      theme: LokaraWorldTheme.photorealistic,
+      languageCode: 'en',
+      totalRamMb: 7435,
+      availRamMb: 3003,
+      qualityTier: 'Balanced',
+      roster: LokaraWorldGenRequest.buildRoster(mgr),
+      createdAtUtc: '2026-12-25T17:43:00Z',
+    );
+    // Exact truncation pattern from real-device screenshot (cut mid step 3 array).
+    const truncated = '''
+{
+  "world_name": "Coastal Walk",
+  "story": {
+    "title": "Barefoot Along the Tide",
+    "logline": "A quiet walk along damp basalt and golden surf.",
+    "full_narrative": "Golden light skims wet sand and swaying palms.",
+    "atmosphere_notes": "Warm coastal mist."
+  },
+  "world_specs": {
+    "terrain": {"profile": "Sandy beach with basalt headland"}
+  },
+  "minute_elements": ["sea foam", "wet footprints", {"name": "driftwood", "detail": "sun-bleached"}],
+  "execution_steps": [
+    {
+      "step_index": "1",
+      "layer_id": "terrain_layout",
+      "title": "Terrain Layout",
+      "assigned_model_id": "granite_4_0_h_1b",
+      "fallback_model_ids": ["minicpm5_1b", "gemma_3_1b_it", "qwen3_5_2b", "gemma_4_e2b", "phi_4_mini_3_8b"],
+      "prompt_payload": "Build coastal terrain.",
+      "depends_on": [],
+      "output_target": "layers/01.json",
+    },
+    {
+      "step_index": 2,
+      "layer_id": "story_script",
+      "title": "Beach Narrative",
+      "assigned_model_id": "minicpm5_1b",
+      "fallback_model_ids": "cyberrealistic_sd15",
+      "prompt_payload": {"focus": "coastal walk"},
+      "depends_on": "terrain_layout",
+      "output_target": "story"
+    },
+    {
+      "step_index": 3,
+      "layer_id": "phi_4_mini_3_8b",
+      "title": "Story, World Layout",
+      "assigned_model_id": "phi_4_mini_3_8b",
+      "fallback_model_ids": ["midas_v2_1_small"''';
+
+    final plan = LokaraWorldGenPlan.parseFromLlmOutput(
+      rawText: truncated,
+      request: req,
+      storyModelId: 'minicpm5_1b',
+      tokensGenerated: 768,
+      storyElapsedMs: 195000,
+    );
+    expect(plan.storyTitle, 'Barefoot Along the Tide');
+    expect(plan.minuteElements, contains('driftwood: sun-bleached'));
+    expect(plan.executionSteps.length, greaterThanOrEqualTo(3));
+    expect(plan.executionSteps.first.fallbackModelIds.length, 3);
+    expect(
+      plan.executionSteps.any(
+        (s) => s.assignedModelId == 'pbr_world_assembler',
+      ),
+      isTrue,
+    );
+  });
+
+  test('LokaraWorldGenPlan.parseFromLlmOutput handles plain-string story and world_specs', () {
+    final mgr = LokaraModelManager();
+    final req = LokaraWorldGenRequest(
+      worldId: 'plain_1',
+      worldName: 'Cliffside',
+      concept: 'Misty cliffside.',
+      theme: LokaraWorldTheme.realistic,
+      languageCode: 'en',
+      totalRamMb: 7435,
+      availRamMb: 3000,
+      qualityTier: 'Balanced',
+      roster: LokaraWorldGenRequest.buildRoster(mgr),
+      createdAtUtc: '2026-12-25T17:43:00Z',
+    );
+    const quirky =
+        '{"world_name":"Cliffside","story":"A wind-swept cliff at dusk.","world_specs":"Wet basalt, sea fog","minute_elements":"lichen, spray",}';
+    final plan = LokaraWorldGenPlan.parseFromLlmOutput(
+      rawText: quirky,
+      request: req,
+      storyModelId: 'minicpm5_1b',
+    );
+    expect(plan.fullNarrative, 'A wind-swept cliff at dusk.');
+    expect(plan.minuteElements, contains('lichen, spray'));
+    expect(plan.executionSteps.single.assignedModelId, 'pbr_world_assembler');
+  });
 }
