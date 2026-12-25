@@ -15,7 +15,7 @@ val hasReleaseKeystore = !releaseKeystorePath.isNullOrBlank() &&
 
 android {
     namespace = "com.lokara.studio"
-    compileSdk = 35
+    compileSdk = 37
     ndkVersion = flutter.ndkVersion
 
     compileOptions {
