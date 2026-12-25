@@ -253,6 +253,7 @@ class LokaraFilamentViewportPlugin(
                         "version" to gpuVersion,
                         "activeRenderer" to activeRendererBackend,
                         "activeGlbPath" to (activeGlbPath ?: ""),
+                        "filamentInitError" to LokaraFilamentPbrEngine.initError,
                         "vulkanSupported" to vulkanLevel,
                         "surfaceAttached" to (surfaceEntry != null),
                         "filamentAvailable" to LokaraFilamentPbrEngine.ensureNativeInit(),
@@ -691,6 +692,7 @@ class LokaraFilamentViewportPlugin(
                             fEngine.destroy()
                             filamentEngine = null
                             filamentMode = false
+                            activeGlbPath = null
                             activeRendererBackend = "gles30"
                             val err = LokaraFilamentPbrEngine.initError ?: "Failed to parse GLB asset"
                             val restored = createGlesContext()
@@ -709,6 +711,7 @@ class LokaraFilamentViewportPlugin(
                         fEngine.destroy()
                         filamentEngine = null
                         filamentMode = false
+                        activeGlbPath = null
                         activeRendererBackend = "gles30"
                         val err = LokaraFilamentPbrEngine.initError ?: "Filament engine attachSurface failed"
                         val restored = createGlesContext()

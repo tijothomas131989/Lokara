@@ -285,19 +285,47 @@ class LokaraFilamentPbrEngine {
     }
 
     fun loadGlbFromPath(glbPath: String): Boolean {
-        val loader = assetLoader ?: return false
-        val res = resourceLoader ?: return false
-        val scn = scene ?: return false
+        initError = null
+        val loader = assetLoader ?: run {
+            initError = "Filament AssetLoader not initialized"
+            return false
+        }
+        val res = resourceLoader ?: run {
+            initError = "Filament ResourceLoader not initialized"
+            return false
+        }
+        val scn = scene ?: run {
+            initError = "Filament Scene not initialized"
+            return false
+        }
         val file = File(glbPath)
-        if (!file.exists() || !file.canRead()) return false
+        if (!file.exists() || !file.canRead()) {
+            initError = "GLB file unreadable: $glbPath"
+            return false
+        }
         return try {
             clearAsset()
             val bytes = file.readBytes()
+            if (bytes.size < 20) {
+                initError = "GLB file too small (${bytes.size} bytes)"
+                return false
+            }
+            if (bytes[0] != 'g'.code.toByte() ||
+                bytes[1] != 'l'.code.toByte() ||
+                bytes[2] != 'T'.code.toByte() ||
+                bytes[3] != 'F'.code.toByte()
+            ) {
+                initError = "Invalid GLB header magic"
+                return false
+            }
             val buf = ByteBuffer.allocateDirect(bytes.size).apply {
                 put(bytes)
                 flip()
             }
-            val asset = loader.createAsset(buf) ?: return false
+            val asset = loader.createAsset(buf) ?: run {
+                initError = "Filament gltfio rejected GLB (${bytes.size} bytes)"
+                return false
+            }
             res.loadResources(asset)
             asset.releaseSourceData()
             scn.addEntities(asset.entities)

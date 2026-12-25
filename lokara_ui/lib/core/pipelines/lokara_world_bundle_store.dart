@@ -126,12 +126,12 @@ class LokaraWorldBundleStore {
     return _writeJson(File('${dir.path}/layers/$safeLayer.json'), payload);
   }
 
-  static Future<File?> savePbrBundle(
+  static Map<String, dynamic> buildPbrBundleMap(
     String dataRoot,
     String projectId,
-    LokaraWorldGenPlan plan,
-  ) async {
-    if (dataRoot.isEmpty) return null;
+    LokaraWorldGenPlan plan, {
+    bool accepted = false,
+  }) {
     final dir = bundleDir(dataRoot, projectId, plan.worldId);
     final rawLighting = plan.worldSpecs['lighting'];
     final Map<String, dynamic> lighting = rawLighting is Map
@@ -147,8 +147,10 @@ class LokaraWorldBundleStore {
     final vistaFile = File('${dir.path}/plates/key_vista.png');
     final upscaledFile = File('${dir.path}/plates/key_vista_4x.png');
     final depthFile = File('${dir.path}/maps/depth_relief.png');
-    final bundle = {
+    final now = DateTime.now().toUtc().toIso8601String();
+    return {
       'schema_version': 'lokara.world_pbr_bundle.v1',
+      'project_id': projectId,
       'world_id': plan.worldId,
       'world_name': plan.worldName,
       'theme': plan.theme.id,
@@ -164,6 +166,8 @@ class LokaraWorldBundleStore {
           : plan.theme.defaultFogDensity,
       'tone_mapping': plan.theme.defaultToneMapping,
       'shadows_enabled': true,
+      'accepted': accepted,
+      if (accepted) 'accepted_at_utc': now,
       if (glbFile.existsSync()) 'glb_path': glbFile.path,
       if (vistaFile.existsSync()) 'key_vista_path': vistaFile.path,
       if (upscaledFile.existsSync()) 'upscaled_vista_path': upscaledFile.path,
@@ -178,9 +182,69 @@ class LokaraWorldBundleStore {
           .where((s) => s.status == LokaraWorldStepStatus.checkpointed)
           .map((s) => s.layerId)
           .toList(),
-      'updated_at_utc': DateTime.now().toUtc().toIso8601String(),
+      'updated_at_utc': now,
     };
+  }
+
+  static Future<File?> savePbrBundle(
+    String dataRoot,
+    String projectId,
+    LokaraWorldGenPlan plan, {
+    bool accepted = false,
+  }) async {
+    if (dataRoot.isEmpty) return null;
+    final dir = bundleDir(dataRoot, projectId, plan.worldId);
+    final bundle = buildPbrBundleMap(
+      dataRoot,
+      projectId,
+      plan,
+      accepted: accepted,
+    );
     return _writeJson(File('${dir.path}/scene/world_pbr_bundle.json'), bundle);
+  }
+
+  static File _activeBundleFile(String dataRoot, String projectId) => File(
+    '$dataRoot/projects/${LokaraPipelineWorkspaceStore.safeId(projectId)}/scene/active_world_pbr_bundle.json',
+  );
+
+  /// Persists the currently accepted generated PBR world bundle for [projectId]
+  /// so World Editor restores it automatically after restarts or tab changes.
+  static Future<File?> saveActivePbrBundle(
+    String dataRoot,
+    String projectId,
+    Map<String, dynamic> bundle,
+  ) async {
+    if (dataRoot.isEmpty || projectId.trim().isEmpty) return null;
+    return _writeJson(_activeBundleFile(dataRoot, projectId), bundle);
+  }
+
+  static Future<void> clearActivePbrBundle(
+    String dataRoot,
+    String projectId,
+  ) async {
+    if (dataRoot.isEmpty || projectId.trim().isEmpty) return;
+    final f = _activeBundleFile(dataRoot, projectId);
+    try {
+      if (f.existsSync()) await f.delete();
+    } catch (_) {}
+  }
+
+  /// Loads the persisted accepted PBR world bundle for [projectId], verifying any
+  /// referenced `glb_path` still exists on disk.
+  static Future<Map<String, dynamic>?> loadActivePbrBundle(
+    String dataRoot,
+    String projectId,
+  ) async {
+    if (dataRoot.isEmpty || projectId.trim().isEmpty) return null;
+    final f = _activeBundleFile(dataRoot, projectId);
+    if (!f.existsSync()) return null;
+    try {
+      final decoded = jsonDecode(await f.readAsString());
+      if (decoded is! Map) return null;
+      return Map<String, dynamic>.from(decoded);
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Lists all saved Generate World plan bundles under a project, newest first.

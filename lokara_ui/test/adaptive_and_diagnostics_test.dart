@@ -6247,4 +6247,198 @@ void main() {
       isNull,
     );
   });
+
+  test('Legacy 1-step plan upgrades cleanly to 7-layer Rust GLB + Filament pipeline preserving story', () {
+    const legacy = LokaraWorldGenPlan(
+      worldId: 'beach_82310',
+      worldName: 'beach',
+      theme: LokaraWorldTheme.photorealistic,
+      storyTitle: 'Golden Cove',
+      logline: 'Waves rolling into a mossy sea valley.',
+      fullNarrative: 'A quiet coastal bay framed by basalt cliffs and palms.',
+      atmosphereNotes: 'Warm golden light over wet sand.',
+      worldSpecs: {
+        'terrain': {'profile': 'coastal_valley'},
+        'hydrology': {'type': 'sea_and_beach'},
+      },
+      minuteElements: ['Wet basalt boulders', 'Driftwood logs'],
+      executionSteps: [
+        LokaraWorldExecutionStep(
+          stepIndex: 1,
+          layerId: 'pbr_world_assembly',
+          title: 'Assemble PBR 3D World & Lighting',
+          assignedModelId: 'pbr_world_assembler',
+          fallbackModelIds: [],
+          promptPayload: '',
+          dependsOn: [],
+          outputTarget: 'worlds/beach_82310/scene/world_pbr_bundle.json',
+          status: LokaraWorldStepStatus.checkpointed,
+        ),
+      ],
+      storyModelId: 'granite_4_0_h_1b',
+      rawJson: '{}',
+      approved: true,
+      createdAtUtc: '2026-12-25T15:00:00Z',
+    );
+    expect(legacy.isLegacyOneStepPlan, isTrue);
+
+    final upgraded = legacy.upgradeLegacyPlanIfNeeded(
+      roster: const [
+        LokaraRosterModelEntry(
+          modelId: 'granite_4_0_h_1b',
+          name: 'Granite 4.0 H 1B',
+          primaryCategory: 'Story',
+          categories: ['Story', 'World'],
+          capabilities: ['story', 'world_layout'],
+          ramMb: 1200,
+          runtimeId: 'llama.cpp',
+          status: 'READY',
+          note: 'ready',
+        ),
+      ],
+    );
+    expect(upgraded.isLegacyOneStepPlan, isFalse);
+    expect(upgraded.storyTitle, 'Golden Cove');
+    expect(
+      upgraded.fullNarrative,
+      'A quiet coastal bay framed by basalt cliffs and palms.',
+    );
+    expect(upgraded.minuteElements, contains('Driftwood logs'));
+    expect(upgraded.approved, isFalse);
+    expect(
+      upgraded.executionSteps.any(
+        (s) => s.assignedModelId == 'rust_world_builder',
+      ),
+      isTrue,
+    );
+    expect(
+      upgraded.executionSteps.any(
+        (s) => s.assignedModelId == 'filament_vista_capture',
+      ),
+      isTrue,
+    );
+    expect(
+      upgraded.executionSteps.any(
+        (s) => s.assignedModelId == 'pbr_world_assembler',
+      ),
+      isTrue,
+    );
+    expect(upgraded.executionSteps.first.assignedModelId, 'granite_4_0_h_1b');
+  });
+
+  test('LokaraWorldBundleStore persists and restores active_world_pbr_bundle.json atomically', () async {
+    final tmp = await Directory.systemTemp.createTemp('lokara_active_bundle_');
+    try {
+      const bundle = <String, dynamic>{
+        'world_id': 'sea_valley_99',
+        'world_name': 'A Sea View Valley',
+        'theme': 'photorealistic',
+        'accepted': true,
+      };
+      await LokaraWorldBundleStore.saveActivePbrBundle(
+        tmp.path,
+        'proj_alpha',
+        bundle,
+      );
+      final loaded = await LokaraWorldBundleStore.loadActivePbrBundle(
+        tmp.path,
+        'proj_alpha',
+      );
+      expect(loaded, isNotNull);
+      expect(loaded!['world_name'], 'A Sea View Valley');
+      expect(loaded['accepted'], isTrue);
+
+      await LokaraWorldBundleStore.clearActivePbrBundle(tmp.path, 'proj_alpha');
+      expect(
+        await LokaraWorldBundleStore.loadActivePbrBundle(
+          tmp.path,
+          'proj_alpha',
+        ),
+        isNull,
+      );
+    } finally {
+      if (tmp.existsSync()) await tmp.delete(recursive: true);
+    }
+  });
+
+  testWidgets(
+    'WorldEditorScreen shows generated world name and missing-GLB warning instead of Mountain Valley Waterfall',
+    (tester) async {
+      final ctrl = LokaraStudioController();
+      ctrl.setActiveWorldPbrBundle({
+        'world_id': 'beach_82310',
+        'world_name': 'beach',
+        'theme': 'photorealistic',
+        'environment_mood': 'golden_hour',
+        'sun_elevation_deg': 28.0,
+        'fog_density': 0.16,
+        'tone_mapping': 'aces_filmic',
+        'shadows_enabled': true,
+      }, persist: false);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LokaraThemeFactory.buildThemeData(
+            family: LokaraThemeFamily.values.first,
+            mode: LokaraThemeMode.dark,
+          ),
+          home: Scaffold(body: WorldEditorScreen(controller: ctrl)),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      expect(find.textContaining('beach (GLB pending)'), findsOneWidget);
+      expect(
+        find.textContaining('No scene/world.glb file found'),
+        findsOneWidget,
+      );
+      expect(
+        find.textContaining('Mountain Valley Waterfall (Seed'),
+        findsNothing,
+      );
+    },
+  );
+
+  testWidgets(
+    'WorldGeneratorPipelineScreen Mark Reviewed and Accept clear READY TO REVIEW session',
+    (tester) async {
+      final ctrl = LokaraStudioController();
+      final session = LokaraWorkSession(
+        sessionId: 'world_legacy_1',
+        kind: LokaraPipelineKind.generateWorld,
+        projectId: ctrl.activeProject.projectId,
+        projectTitle: ctrl.activeProject.title,
+        title: 'beach',
+        stage: 'concept',
+        status: LokaraWorkStatus.readyToReview,
+        statusMessage: 'Ready to review',
+        progress: 1.0,
+        payload: {'worldId': 'beach_82310', 'worldName': 'beach'},
+        createdAtUtc: '2026-12-25T15:00:00Z',
+        updatedAtUtc: '2026-12-25T15:00:00Z',
+      );
+      ctrl.workSessionManager.upsertSession(session, immediate: true);
+      expect(ctrl.workSessionManager.activeSessions.length, 1);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: LokaraThemeFactory.buildThemeData(
+            family: LokaraThemeFamily.values.first,
+            mode: LokaraThemeMode.dark,
+          ),
+          home: Scaffold(
+            body: WorldGeneratorPipelineScreen(
+              controller: ctrl,
+              resumeSession: session,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      ctrl.workSessionManager.markCompleted('world_legacy_1');
+      expect(ctrl.workSessionManager.activeSessions, isEmpty);
+      await tester.pump();
+    },
+  );
 }

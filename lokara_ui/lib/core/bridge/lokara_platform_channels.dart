@@ -308,8 +308,8 @@ class LokaraPlatformChannels {
       );
     } on MissingPluginException {
       return null;
-    } on PlatformException {
-      return null;
+    } on PlatformException catch (e) {
+      return {'ok': false, 'error': e.message ?? e.code};
     }
   }
 

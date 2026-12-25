@@ -1407,16 +1407,20 @@ class _WorldGeneratorPipelineScreenState
         _stage = _WorldGenStage.finalReview;
       }
     });
+    final hasRealGlb =
+        activeGlbPath != null && File(activeGlbPath).existsSync();
     _saveDraftSession(
       status: _cancelRequested
           ? LokaraWorkStatus.draft
           : LokaraWorkStatus.readyToReview,
       message: _cancelRequested
           ? 'Build paused — completed layers saved.'
-          : '3D PBR World ready for review',
+          : (hasRealGlb
+                ? '3D PBR World (.glb) ready for review'
+                : 'Needs 3D build — world.glb not generated yet'),
       progress: _cancelRequested
           ? LokaraWorldBuildEtaEstimator.overallProgress(steps: steps)
-          : 1.0,
+          : (hasRealGlb ? 1.0 : 0.85),
       clearTaskId: true,
       immediate: true,
     );
@@ -2417,11 +2421,119 @@ class _WorldGeneratorPipelineScreenState
     );
   }
 
+  Future<void> _upgradeLegacyPlanAndBuild() async {
+    final current = _plan;
+    if (current == null || _runningTask) return;
+    final roster =
+        _request?.roster ?? LokaraWorldGenRequest.buildRoster(_models);
+    LokaraWorldGenPlan next;
+    if (current.isLegacyOneStepPlan) {
+      next = current.upgradeLegacyPlanIfNeeded(
+        roster: roster,
+        conceptFallback: _conceptCtrl.text.trim(),
+        totalRamMb: widget.controller.deviceTotalRamMb,
+        availRamMb: widget.controller.deviceAvailRamMb,
+        qualityTier: widget.controller.activeProject.qualityTier.label,
+      );
+    } else {
+      // Reset failed/skipped core 3D steps so world.glb & PBR assembly actually run.
+      final resetSteps = current.executionSteps.map((s) {
+        if ((s.assignedModelId == 'rust_world_builder' ||
+                s.assignedModelId == 'filament_vista_capture' ||
+                s.assignedModelId == 'pbr_world_assembler') &&
+            s.status != LokaraWorldStepStatus.pending) {
+          return s.copyWith(status: LokaraWorldStepStatus.pending, error: null);
+        }
+        return s;
+      }).toList();
+      next = current.copyWith(executionSteps: resetSteps, approved: false);
+    }
+    await LokaraWorldBundleStore.savePlan(
+      widget.controller.runtimeDataDir,
+      widget.controller.activeProject.projectId,
+      next,
+    );
+    if (!mounted) return;
+    setState(() {
+      _plan = next;
+      _builtGlbPath = null;
+      _builtVistaPath = null;
+      _builtUpscaledPath = null;
+      _builtDepthPath = null;
+    });
+    await _approveAndBuildWorld();
+  }
+
+  Future<void> _acceptAndOpenWorldEditor(LokaraWorldGenPlan plan) async {
+    final pid = widget.controller.activeProject.projectId;
+    final dataRoot = widget.controller.runtimeDataDir;
+    await LokaraWorldBundleStore.savePbrBundle(
+      dataRoot,
+      pid,
+      plan,
+      accepted: true,
+    );
+    final bundle = LokaraWorldBundleStore.buildPbrBundleMap(
+      dataRoot,
+      pid,
+      plan,
+      accepted: true,
+    );
+    if (_builtGlbPath != null && File(_builtGlbPath!).existsSync()) {
+      bundle['glb_path'] = _builtGlbPath;
+    }
+    widget.controller.setActiveWorldPbrBundle(bundle);
+    _sessions.markCompleted(_sessionId);
+    await _sessions.flushNow();
+    if (!mounted) return;
+    (widget.onOpenWorldEditor ?? widget.onBack)?.call();
+  }
+
+  Future<void> _markReviewedAndClose() async {
+    _sessions.markCompleted(_sessionId);
+    await _sessions.flushNow();
+    if (!mounted) return;
+    widget.onBack?.call();
+  }
+
+  void _resetForNewWorld() {
+    _stopBuildClock();
+    _loadSavedDrafts();
+    _restoring = true;
+    _nameCtrl.clear();
+    _conceptCtrl.clear();
+    _restoring = false;
+    setState(() {
+      _sessionId = 'world_${DateTime.now().millisecondsSinceEpoch}';
+      _request = null;
+      _plan = null;
+      _streamedText.clear();
+      _activeTaskId = '';
+      _activePhaseText = '';
+      _runtimeError = null;
+      _builtGlbPath = null;
+      _builtVistaPath = null;
+      _builtUpscaledPath = null;
+      _builtDepthPath = null;
+      _buildActiveStepIdx = -1;
+      _buildActiveStepFraction = 0.0;
+      _buildElapsedMs = 0;
+      _lastUnloadedModelId = null;
+      _buildTransitionLabel = null;
+      _runningTask = false;
+      _cancelRequested = false;
+      _stage = _WorldGenStage.concept;
+    });
+  }
+
   Widget _buildFinalReviewStage(BuildContext context) {
     final c = LokaraColors.of(context);
     final plan = _plan;
     if (plan == null) return const SizedBox.shrink();
 
+    final hasRealGlb =
+        _builtGlbPath != null && File(_builtGlbPath!).existsSync();
+    final isLegacyPlan = plan.isLegacyOneStepPlan;
     final doneCount = plan.executionSteps
         .where((s) => s.status == LokaraWorldStepStatus.checkpointed)
         .length;
@@ -2441,7 +2553,7 @@ class _WorldGeneratorPipelineScreenState
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        if (_builtGlbPath != null && File(_builtGlbPath!).existsSync()) ...[
+        if (hasRealGlb) ...[
           LokaraFilamentWorldPreviewCard(
             glbPath: _builtGlbPath!,
             theme: plan.theme,
@@ -2467,11 +2579,19 @@ class _WorldGeneratorPipelineScreenState
             children: [
               Row(
                 children: [
-                  Icon(Icons.verified_rounded, color: c.success, size: 22),
+                  Icon(
+                    hasRealGlb
+                        ? Icons.verified_rounded
+                        : Icons.warning_amber_rounded,
+                    color: hasRealGlb ? c.success : c.warning,
+                    size: 22,
+                  ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      '${plan.worldName} Ready for Review',
+                      hasRealGlb
+                          ? '${plan.worldName} Ready for Review'
+                          : '${plan.worldName} — 3D World Not Built Yet',
                       style: Theme.of(context).textTheme.titleMedium?.copyWith(
                         color: c.heading,
                         fontWeight: FontWeight.w800,
@@ -2491,11 +2611,29 @@ class _WorldGeneratorPipelineScreenState
                     context,
                     '$doneCount/${plan.executionSteps.length} layers built',
                   ),
+                  _metaChip(
+                    context,
+                    hasRealGlb ? 'world.glb ready' : 'world.glb missing',
+                  ),
                 ],
               ),
               const SizedBox(height: 8),
+              if (!hasRealGlb)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Text(
+                    isLegacyPlan
+                        ? 'This saved plan uses the older 1-step format with no Rust 3D world.glb mesh. Upgrade below to keep your generated story and build the real 7-layer Filament PBR world.'
+                        : 'No scene/world.glb file was found on disk for this world. Rebuild the 3D mesh before opening it in World Editor so you never see a placeholder terrain.',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: c.warning,
+                      fontWeight: FontWeight.w600,
+                      height: 1.35,
+                    ),
+                  ),
+                ),
               Text(
-                'Saved under worlds/${plan.worldId}/scene/world_pbr_bundle.json${_builtGlbPath != null ? ' + world.glb' : ''}',
+                'Saved under worlds/${plan.worldId}/scene/world_pbr_bundle.json${hasRealGlb ? ' + world.glb' : ''}',
                 style: Theme.of(context).textTheme.bodySmall
                     ?.copyWith(color: c.textMuted, fontSize: 10.6),
               ),
@@ -2510,34 +2648,39 @@ class _WorldGeneratorPipelineScreenState
           const SizedBox(height: 8),
         ],
         const SizedBox(height: 10),
-        LokaraBevelButton(
-          label: 'Accept & Open in World Editor',
-          icon: Icons.public_rounded,
-          minHeight: 50,
-          borderRadius: 18,
-          onPressed: () {
-            widget.controller.setActiveWorldPbrBundle({
-              'world_id': plan.worldId,
-              'world_name': plan.worldName,
-              'theme': plan.theme.id,
-              'rendering_profile': plan.theme.renderingProfile,
-              'environment_mood': envMood,
-              'sun_elevation_deg': sunEl,
-              'fog_density': fogDens,
-              'tone_mapping': plan.theme.defaultToneMapping,
-              'shadows_enabled': true,
-              if (_builtGlbPath != null) 'glb_path': _builtGlbPath,
-            });
-            (widget.onOpenWorldEditor ?? widget.onBack)?.call();
-          },
-        ),
+        if (hasRealGlb)
+          LokaraBevelButton(
+            label: 'Accept & Open in World Editor',
+            icon: Icons.public_rounded,
+            minHeight: 50,
+            borderRadius: 18,
+            onPressed: () => unawaited(_acceptAndOpenWorldEditor(plan)),
+          )
+        else ...[
+          LokaraBevelButton(
+            label: isLegacyPlan
+                ? 'Upgrade & Build 3D World (.glb)'
+                : 'Build 3D World (.glb)',
+            icon: Icons.view_in_ar_rounded,
+            minHeight: 50,
+            borderRadius: 18,
+            onPressed: () => unawaited(_upgradeLegacyPlanAndBuild()),
+          ),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: () => unawaited(_markReviewedAndClose()),
+            icon: const Icon(Icons.check_rounded, size: 16),
+            label: const Text('Mark Reviewed & Close'),
+          ),
+        ],
         const SizedBox(height: 8),
-        if (plan.executionSteps.any(
-          (s) =>
-              s.status == LokaraWorldStepStatus.pending ||
-              s.status == LokaraWorldStepStatus.failed ||
-              s.status == LokaraWorldStepStatus.skipped,
-        ))
+        if (hasRealGlb &&
+            plan.executionSteps.any(
+              (s) =>
+                  s.status == LokaraWorldStepStatus.pending ||
+                  s.status == LokaraWorldStepStatus.failed ||
+                  s.status == LokaraWorldStepStatus.skipped,
+            ))
           Padding(
             padding: const EdgeInsets.only(bottom: 8),
             child: OutlinedButton.icon(
@@ -2547,10 +2690,7 @@ class _WorldGeneratorPipelineScreenState
             ),
           ),
         OutlinedButton.icon(
-          onPressed: () {
-            _loadSavedDrafts();
-            setState(() => _stage = _WorldGenStage.concept);
-          },
+          onPressed: _resetForNewWorld,
           icon: const Icon(Icons.add_rounded, size: 16),
           label: const Text('Generate Another World'),
         ),

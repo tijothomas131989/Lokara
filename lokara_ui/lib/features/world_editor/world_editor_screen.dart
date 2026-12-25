@@ -259,12 +259,161 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
   String _gpuBadge = '';
   Timer? _telemetryTimer;
 
+  // Accepted Generate World (.glb + Filament 1.82.0 PBR) state
+  String? _activeGlbPath;
+  String? _activeGeneratedWorldName;
+  String? _activeGeneratedTheme;
+  String? _glbLoadError;
+  bool _glbMode = false;
+  int _appliedBundleRevision = -1;
+
   int get _effectiveSeed => widget.controller.activeProject.seed + _seedOffset;
 
   _SceneNodeAnchor get _selectedNode => _sceneNodes.firstWhere(
     (n) => n.id == _selectedNodeId,
     orElse: () => _sceneNodes.first,
   );
+
+  void _captureHandoffMetadata(Map<String, dynamic>? handoff) {
+    if (handoff == null) {
+      _activeGeneratedWorldName = null;
+      _activeGeneratedTheme = null;
+      _activeGlbPath = null;
+      _glbLoadError = null;
+      _glbMode = false;
+      return;
+    }
+    final name = handoff['world_name']?.toString().trim();
+    if (name != null && name.isNotEmpty) _activeGeneratedWorldName = name;
+    final theme = handoff['theme']?.toString().trim();
+    if (theme != null && theme.isNotEmpty) _activeGeneratedTheme = theme;
+    final glbPath = handoff['glb_path']?.toString().trim();
+    if (glbPath != null && glbPath.isNotEmpty && File(glbPath).existsSync()) {
+      _activeGlbPath = glbPath;
+      _glbMode = true;
+    } else {
+      _activeGlbPath = null;
+      _glbMode = false;
+    }
+    final mood = handoff['environment_mood'] as String?;
+    final sunEl = (handoff['sun_elevation_deg'] as num?)?.toDouble();
+    final fogD = (handoff['fog_density'] as num?)?.toDouble();
+    final tm = handoff['tone_mapping'] as String?;
+    final sh = handoff['shadows_enabled'] as bool?;
+    if (mood != null && mood.isNotEmpty) _environmentMood = mood;
+    if (sunEl != null) _sunElevationDeg = sunEl.clamp(8.0, 85.0);
+    if (fogD != null) _fogDensity = fogD.clamp(0.05, 0.55);
+    if (tm != null && tm.isNotEmpty) _toneMappingMode = tm;
+    if (sh != null) _shadowsEnabled = sh;
+    _fogEnabled = true;
+  }
+
+  void _onControllerChanged() {
+    if (!mounted) return;
+    final rev = widget.controller.activeWorldBundleRevision;
+    if (rev != _appliedBundleRevision) {
+      _appliedBundleRevision = rev;
+      unawaited(_applyHandoffBundle(widget.controller.activeWorldPbrBundle));
+    }
+  }
+
+  Future<void> _applyHandoffBundle(Map<String, dynamic>? handoff) async {
+    if (!mounted) return;
+    setState(() {
+      _captureHandoffMetadata(handoff);
+      _glbLoadError = null;
+    });
+    if (handoff == null) {
+      if (_textureId != null) {
+        await LokaraPlatformChannels.clearGlbAsset();
+      }
+      await _syncMeshForSeed(_effectiveSeed, forceUpload: true);
+      return;
+    }
+    final glbPath = _activeGlbPath;
+    if (glbPath == null || glbPath.isEmpty) {
+      setState(() {
+        _glbMode = false;
+        _glbLoadError =
+            'No scene/world.glb file found for "${_activeGeneratedWorldName ?? "world"}". Build the 3D mesh in Generate World first.';
+      });
+      await _syncMeshForSeed(_effectiveSeed, forceUpload: true);
+      return;
+    }
+    if (_textureId == null) {
+      if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+        final texId = await LokaraPlatformChannels.attachFilamentSurface(
+          width: _lastSurfaceWidth > 0 ? _lastSurfaceWidth : 1280,
+          height: _lastSurfaceHeight > 0 ? _lastSurfaceHeight : 720,
+        );
+        if (!mounted) return;
+        if (texId != null) {
+          setState(() {
+            _textureId = texId;
+            _surfacePaused = false;
+          });
+        }
+      }
+    }
+    if (_textureId == null) {
+      setState(() {
+        _glbLoadError = 'GLB exported to world.glb (open on Android arm64 for live Google Filament 1.82.0 PBR).';
+      });
+      return;
+    }
+    await LokaraPlatformChannels.applyWorldPbrBundle(
+      themeId: _activeGeneratedTheme ?? 'photorealistic',
+      environmentMood: _environmentMood,
+      sunElevationDeg: _sunElevationDeg,
+      fogDensity: _fogDensity,
+      toneMapping: _toneMappingMode,
+      shadowsEnabled: _shadowsEnabled,
+    );
+    final loaded = await LokaraPlatformChannels.loadGlbAssetDetailed(glbPath);
+    if (!mounted) return;
+    if (loaded != null && loaded['ok'] == true) {
+      final orbit = loaded['recommendedOrbit'];
+      if (orbit is Map) {
+        _yawRad = (orbit['yaw'] as num?)?.toDouble() ?? 0.58;
+        _pitchRad = ((orbit['pitch'] as num?)?.toDouble() ?? 0.38).clamp(
+          0.10,
+          1.42,
+        );
+        _distanceM = ((orbit['distance'] as num?)?.toDouble() ?? 72.0).clamp(
+          12.0,
+          160.0,
+        );
+        _targetX = (orbit['targetX'] as num?)?.toDouble() ?? 0.0;
+        _targetY = (orbit['targetY'] as num?)?.toDouble() ?? 3.5;
+        _targetZ = (orbit['targetZ'] as num?)?.toDouble() ?? 0.0;
+        await LokaraPlatformChannels.updateOrbit(
+          yawRad: _yawRad,
+          pitchRad: _pitchRad,
+          distanceMeters: _distanceM,
+          targetX: _targetX,
+          targetY: _targetY,
+          targetZ: _targetZ,
+        );
+      }
+      if (!mounted) return;
+      setState(() {
+        _glbMode = true;
+        _glbLoadError = null;
+        _gpuBadge =
+            'Filament 1.82.0 PBR • ${_activeGeneratedTheme ?? "photorealistic"}';
+      });
+      _startNativeTelemetryPolling();
+    } else {
+      final err =
+          loaded?['error']?.toString() ??
+          'Filament could not load scene/world.glb on this GPU.';
+      setState(() {
+        _glbMode = false;
+        _glbLoadError = 'Filament GLB load failed: $err';
+      });
+      await _syncMeshForSeed(_effectiveSeed, forceUpload: true);
+    }
+  }
 
   @override
   void initState() {
@@ -291,51 +440,12 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
         4;
     _gpuBadge =
         '3D Preview Rasterizer • $_meshVertices verts / $_meshTriangles tris';
-    final handoff = widget.controller.activeWorldPbrBundle;
-    if (handoff != null) {
-      final mood = handoff['environment_mood'] as String?;
-      final sunEl = (handoff['sun_elevation_deg'] as num?)?.toDouble();
-      final fogD = (handoff['fog_density'] as num?)?.toDouble();
-      final tm = handoff['tone_mapping'] as String?;
-      final sh = handoff['shadows_enabled'] as bool?;
-      if (mood != null && mood.isNotEmpty) _environmentMood = mood;
-      if (sunEl != null) _sunElevationDeg = sunEl.clamp(8.0, 85.0);
-      if (fogD != null) _fogDensity = fogD.clamp(0.05, 0.55);
-      if (tm != null && tm.isNotEmpty) _toneMappingMode = tm;
-      if (sh != null) _shadowsEnabled = sh;
-      _fogEnabled = true;
-    }
+    _appliedBundleRevision = widget.controller.activeWorldBundleRevision;
+    _captureHandoffMetadata(widget.controller.activeWorldPbrBundle);
+    widget.controller.addListener(_onControllerChanged);
     _restoreSavedWorldAndTerritories(silent: true);
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       await _attachAndSyncWorld();
-      if (handoff != null) {
-        final glbPath = handoff['glb_path'] as String?;
-        if (glbPath != null && glbPath.isNotEmpty) {
-          final loaded = await LokaraPlatformChannels.loadGlbAssetDetailed(
-            glbPath,
-          );
-          final orbit = loaded?['recommendedOrbit'];
-          if (orbit is Map) {
-            await LokaraPlatformChannels.updateOrbit(
-              yawRad: (orbit['yaw'] as num?)?.toDouble() ?? 0.58,
-              pitchRad: (orbit['pitch'] as num?)?.toDouble() ?? 0.38,
-              distanceMeters: ((orbit['distance'] as num?)?.toDouble() ?? 72.0)
-                  .clamp(12.0, 155.0),
-              targetX: (orbit['targetX'] as num?)?.toDouble() ?? 0.0,
-              targetY: (orbit['targetY'] as num?)?.toDouble() ?? 3.5,
-              targetZ: (orbit['targetZ'] as num?)?.toDouble() ?? 0.0,
-            );
-          }
-        }
-        await LokaraPlatformChannels.applyWorldPbrBundle(
-          themeId: (handoff['theme'] as String?) ?? 'photorealistic',
-          environmentMood: _environmentMood,
-          sunElevationDeg: _sunElevationDeg,
-          fogDensity: _fogDensity,
-          toneMapping: _toneMappingMode,
-          shadowsEnabled: _shadowsEnabled,
-        );
-      }
     });
   }
 
@@ -591,19 +701,24 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
   @override
   void didUpdateWidget(covariant WorldEditorScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (_uploadedSeed != _effectiveSeed) {
+    if (oldWidget.controller != widget.controller) {
+      oldWidget.controller.removeListener(_onControllerChanged);
+      widget.controller.addListener(_onControllerChanged);
+      _onControllerChanged();
+    } else if (!_glbMode && _uploadedSeed != _effectiveSeed) {
       _syncMeshForSeed(_effectiveSeed);
     }
   }
 
   @override
   void dispose() {
+    widget.controller.removeListener(_onControllerChanged);
     _telemetryTimer?.cancel();
     _waterAnimTimer?.cancel();
     _windAnimTimer?.cancel();
     _swFrameMs.dispose();
     if (_textureId != null) {
-      LokaraPlatformChannels.disposeFilamentSurface();
+      LokaraPlatformChannels.disposeFilamentSurface(textureId: _textureId);
     }
     super.dispose();
   }
@@ -611,6 +726,24 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
   Future<void> _attachAndSyncWorld() async {
     if (!mounted) return;
     final seed = _effectiveSeed;
+    var handoff = widget.controller.activeWorldPbrBundle;
+    handoff ??= await widget.controller.restoreActiveWorldPbrBundleForProject(
+      widget.controller.activeProject.projectId,
+    );
+    if (!mounted) return;
+    if (handoff != null) {
+      _appliedBundleRevision = widget.controller.activeWorldBundleRevision;
+      _captureHandoffMetadata(handoff);
+      final glbPath = _activeGlbPath;
+      if (glbPath != null && glbPath.isNotEmpty) {
+        await _applyHandoffBundle(handoff);
+        return;
+      }
+      setState(() {
+        _glbLoadError =
+            'No scene/world.glb file found for "${_activeGeneratedWorldName ?? "world"}". Build the 3D mesh in Generate World first.';
+      });
+    }
 
     if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
       final texId = await LokaraPlatformChannels.attachFilamentSurface(
@@ -643,17 +776,26 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       setState(() {
         _nativeFps = gpu.fps;
         _nativeFrameMs = gpu.frameTimeMs;
-        if (gpu.meshBytes > 0) _meshBytes = gpu.meshBytes;
+        if (!_glbMode && gpu.meshBytes > 0) _meshBytes = gpu.meshBytes;
         final fpsStr = _nativeFps > 0
             ? ' • ${_nativeFps.toStringAsFixed(0)} fps (${_nativeFrameMs.toStringAsFixed(1)} ms)'
             : '';
-        _gpuBadge =
-            '${gpu.renderer}$fpsStr • $_meshVertices verts / $_meshTriangles tris';
+        if (_glbMode) {
+          _gpuBadge = 'Filament 1.82.0 PBR • ${gpu.renderer}$fpsStr';
+        } else {
+          _gpuBadge =
+              '${gpu.renderer}$fpsStr • $_meshVertices verts / $_meshTriangles tris';
+        }
       });
     });
   }
 
-  Future<void> _syncMeshForSeed(int seed, {bool forceUpload = false}) async {
+  Future<void> _syncMeshForSeed(
+    int seed, {
+    bool forceUpload = false,
+    bool allowExitGlbMode = false,
+  }) async {
+    if (_glbMode && !allowExitGlbMode) return;
     if (!forceUpload && _uploadedSeed == seed && _previewMesh != null) {
       return;
     }
@@ -1096,10 +1238,10 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
     setState(() {
       if (yaw != null) _yawRad = yaw;
       if (pitch != null) _pitchRad = pitch.clamp(0.08, 1.42);
-      if (distance != null) _distanceM = distance.clamp(10.0, 90.0);
-      if (tx != null) _targetX = tx.clamp(-24.0, 24.0);
-      if (ty != null) _targetY = ty.clamp(0.0, 18.0);
-      if (tz != null) _targetZ = tz.clamp(-24.0, 24.0);
+      if (distance != null) _distanceM = distance.clamp(10.0, 160.0);
+      if (tx != null) _targetX = tx.clamp(-48.0, 48.0);
+      if (ty != null) _targetY = ty.clamp(0.0, 28.0);
+      if (tz != null) _targetZ = tz.clamp(-48.0, 48.0);
     });
     if (_textureId != null) {
       LokaraPlatformChannels.updateOrbit(
@@ -1185,7 +1327,11 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       );
       if (mounted && newTexId != null) {
         setState(() => _textureId = newTexId);
-        await _pushAllStateToNative();
+        if (_glbMode && _activeGlbPath != null) {
+          await _applyHandoffBundle(widget.controller.activeWorldPbrBundle);
+        } else {
+          await _pushAllStateToNative();
+        }
       }
     }
   }
@@ -1292,7 +1438,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
     final selectedNode = _selectedNode;
     final dpr = MediaQuery.devicePixelRatioOf(context);
 
-    if (_uploadedSeed != null && _uploadedSeed != _effectiveSeed) {
+    if (!_glbMode && _uploadedSeed != null && _uploadedSeed != _effectiveSeed) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _syncMeshForSeed(_effectiveSeed);
       });
@@ -1488,8 +1634,13 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                             final timing = _textureId == null && swMs > 0
                                 ? ' • ${swMs.toStringAsFixed(1)} ms/frame'
                                 : '';
+                            final titleLabel = _activeGeneratedWorldName != null
+                                ? (_glbMode
+                                      ? _activeGeneratedWorldName!
+                                      : '${_activeGeneratedWorldName!} (GLB pending)')
+                                : '${project.title} (Seed $_effectiveSeed)';
                             return Text(
-                              '${project.title} (Seed $_effectiveSeed) • $_gpuBadge$timing',
+                              '$titleLabel • $_gpuBadge$timing',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               textAlign: TextAlign.center,
@@ -1501,6 +1652,46 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
                       ),
                     ),
                   ),
+
+                  if (_glbLoadError != null)
+                    Positioned(
+                      top: 48,
+                      left: 14,
+                      right: 14,
+                      child: Center(
+                        child: LokaraCard(
+                          type: LokaraCardType.hudGlass,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 6,
+                          ),
+                          borderRadius: 12,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.warning_amber_rounded,
+                                size: 15,
+                                color: c.warning,
+                              ),
+                              const SizedBox(width: 6),
+                              Flexible(
+                                child: Text(
+                                  _glbLoadError!,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: Theme.of(ctx).textTheme.labelSmall
+                                      ?.copyWith(
+                                        color: c.warning,
+                                        fontSize: 10.5,
+                                      ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
 
                   // Developer Performance & Memory Overlay (6.3.12)
                   if (_showDevHud)

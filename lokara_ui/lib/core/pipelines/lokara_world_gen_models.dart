@@ -848,6 +848,45 @@ class LokaraWorldGenPlan {
     storyElapsedMs: storyElapsedMs,
   );
 
+  /// True for older saved plans generated before the 7-layer Rust `.glb` +
+  /// Google Filament PBR pipeline (e.g. a single `pbr_world_assembler` step).
+  bool get isLegacyOneStepPlan =>
+      executionSteps.isEmpty ||
+      !executionSteps.any((s) => s.assignedModelId == 'rust_world_builder');
+
+  /// Upgrades a legacy 1-step plan to the full 7-layer Rust `.glb` + Filament PBR
+  /// pipeline while preserving the user's existing story, world specs, and minute elements.
+  LokaraWorldGenPlan upgradeLegacyPlanIfNeeded({
+    required List<LokaraRosterModelEntry> roster,
+    String? conceptFallback,
+    int totalRamMb = 8192,
+    int availRamMb = 3072,
+    String qualityTier = 'Balanced',
+  }) {
+    if (!isLegacyOneStepPlan) return this;
+    final req = LokaraWorldGenRequest(
+      worldId: worldId,
+      worldName: worldName,
+      concept: (conceptFallback != null && conceptFallback.trim().isNotEmpty)
+          ? conceptFallback.trim()
+          : (logline.isNotEmpty ? logline : fullNarrative),
+      theme: theme,
+      languageCode: 'en',
+      totalRamMb: totalRamMb,
+      availRamMb: availRamMb,
+      qualityTier: qualityTier,
+      roster: roster,
+      createdAtUtc: createdAtUtc.isNotEmpty
+          ? createdAtUtc
+          : DateTime.now().toUtc().toIso8601String(),
+    );
+    final upgradedSteps = buildDefaultExecutionSteps(
+      req,
+      storyModelId: storyModelId,
+    );
+    return copyWith(executionSteps: upgradedSteps, approved: false);
+  }
+
   Map<String, dynamic> toJson() => {
     'schema_version': 'lokara.world_gen.plan.v1',
     'world_id': worldId,

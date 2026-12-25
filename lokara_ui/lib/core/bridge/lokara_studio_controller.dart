@@ -6,6 +6,7 @@ import 'dart:ui' show Locale;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../pipelines/lokara_world_bundle_store.dart';
 import '../pipelines/lokara_work_session_manager.dart';
 import 'lokara_app_settings.dart';
 import 'lokara_incident_log.dart';
@@ -400,9 +401,57 @@ class LokaraStudioController extends ChangeNotifier {
   String get runtimeDataDir => _runtimeDataDir;
   Map<String, dynamic>? _activeWorldPbrBundle;
   Map<String, dynamic>? get activeWorldPbrBundle => _activeWorldPbrBundle;
-  void setActiveWorldPbrBundle(Map<String, dynamic>? bundle) {
-    _activeWorldPbrBundle = bundle;
+  int _activeWorldBundleRevision = 0;
+  int get activeWorldBundleRevision => _activeWorldBundleRevision;
+
+  void setActiveWorldPbrBundle(
+    Map<String, dynamic>? bundle, {
+    bool persist = true,
+  }) {
+    _activeWorldPbrBundle = bundle == null
+        ? null
+        : Map<String, dynamic>.from(bundle);
+    _activeWorldBundleRevision += 1;
+    if (persist && _runtimeDataDir.isNotEmpty) {
+      final pid =
+          (_activeWorldPbrBundle?['project_id'] as String?) ??
+          activeProject.projectId;
+      if (_activeWorldPbrBundle == null) {
+        unawaited(
+          LokaraWorldBundleStore.clearActivePbrBundle(_runtimeDataDir, pid),
+        );
+      } else {
+        unawaited(
+          LokaraWorldBundleStore.saveActivePbrBundle(
+            _runtimeDataDir,
+            pid,
+            _activeWorldPbrBundle!,
+          ),
+        );
+      }
+    }
     notifyListeners();
+  }
+
+  Future<Map<String, dynamic>?> restoreActiveWorldPbrBundleForProject(
+    String projectId,
+  ) async {
+    if (_runtimeDataDir.isEmpty || projectId.trim().isEmpty) return null;
+    final loaded = await LokaraWorldBundleStore.loadActivePbrBundle(
+      _runtimeDataDir,
+      projectId,
+    );
+    if (loaded == null) return null;
+    final currentId = _activeWorldPbrBundle?['world_id'];
+    final currentProj = _activeWorldPbrBundle?['project_id'];
+    if (_activeWorldPbrBundle == null ||
+        currentProj != projectId ||
+        currentId != loaded['world_id']) {
+      _activeWorldPbrBundle = loaded;
+      _activeWorldBundleRevision += 1;
+      notifyListeners();
+    }
+    return loaded;
   }
 
   int get deviceTotalRamMb => _deviceTotalRamMb;
@@ -1200,6 +1249,7 @@ class LokaraStudioController extends ChangeNotifier {
       languageManager.managedRootPath = dataDir;
       languageManager.attachBackgroundEvents();
       unawaited(workSessionManager.configure(dataDir));
+      unawaited(restoreActiveWorldPbrBundleForProject(_activeProjectId));
       final pingRaw = bridge.tryPing();
       final pingDecoded = _decodeBridgeResponse(pingRaw);
       _nativePingBanner =
