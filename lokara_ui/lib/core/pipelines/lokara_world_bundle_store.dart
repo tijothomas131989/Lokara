@@ -89,7 +89,7 @@ class LokaraWorldBundleStore {
         projectId: projectId,
         title: plan.worldName,
         prompt: plan.logline.isNotEmpty ? plan.logline : plan.storyTitle,
-        seed: plan.worldId.hashCode.abs() % 99999 + 1,
+        seed: LokaraWorldGenPlan.stableSeedFromId(plan.worldId),
         layoutMode: plan.theme.title,
         terrainProfile: rawTerrain is Map
             ? (rawTerrain['profile']?.toString() ?? 'Photoreal Terrain')

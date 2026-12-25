@@ -41,6 +41,17 @@ pub struct WorldGlbRequest {
     pub water_level_m: Option<f32>,
     #[serde(default)]
     pub mountain_height_m: Option<f32>,
+    /// Optional approved Story LLM `world_specs` JSON driving elevation, biome, water, and props.
+    #[serde(default)]
+    pub world_specs: Option<serde_json::Value>,
+}
+
+fn sanitize_finite(v: f32, fallback: f32, min_v: f32, max_v: f32) -> f32 {
+    if v.is_finite() {
+        v.clamp(min_v, max_v)
+    } else {
+        fallback.clamp(min_v, max_v)
+    }
 }
 
 fn default_world_name() -> String {
@@ -342,7 +353,13 @@ pub fn export_world_glb(
 ) -> Result<WorldGlbExportResult, String> {
     let start = Instant::now();
     let theme = req.theme.trim().to_ascii_lowercase();
-    let concept_lc = format!("{} {}", req.world_name, req.concept).to_ascii_lowercase();
+    let specs_str = req
+        .world_specs
+        .as_ref()
+        .map(|v| v.to_string().to_ascii_lowercase())
+        .unwrap_or_default();
+    let concept_lc =
+        format!("{} {} {}", req.world_name, req.concept, specs_str).to_ascii_lowercase();
     let is_coastal = concept_lc.contains("sea")
         || concept_lc.contains("beach")
         || concept_lc.contains("ocean")
@@ -365,17 +382,44 @@ pub fn export_world_glb(
         || concept_lc.contains("tree")
         || concept_lc.contains("plant");
 
+    let spec_elev_m = req
+        .world_specs
+        .as_ref()
+        .and_then(|s| s.get("terrain"))
+        .and_then(|t| t.get("elevation_m"))
+        .and_then(|v| v.as_f64())
+        .map(|v| (v as f32 / 10.0).clamp(10.0, 38.0));
+    let spec_water_m = req
+        .world_specs
+        .as_ref()
+        .and_then(|s| s.get("hydrology"))
+        .and_then(|h| h.get("water_level_m"))
+        .and_then(|v| v.as_f64())
+        .map(|v| v as f32);
+
     let res = req
         .resolution
         .unwrap_or(if req.disallow_low_poly { 64 } else { 36 })
         .clamp(24, 96);
-    let size_m = req.size_m.unwrap_or(92.0).clamp(32.0, 180.0);
-    let mountain_h = req
-        .mountain_height_m
-        .unwrap_or(if is_coastal { 19.5 } else { 18.0 })
-        .clamp(6.0, 42.0);
-    let water_level = req.water_level_m.unwrap_or(0.0);
-    let has_water = !has_desert || concept_lc.contains("oasis") || concept_lc.contains("river");
+    let size_m = sanitize_finite(req.size_m.unwrap_or(92.0), 92.0, 32.0, 180.0);
+    let mountain_h = sanitize_finite(
+        req.mountain_height_m
+            .or(spec_elev_m)
+            .unwrap_or(if is_coastal { 19.5 } else { 18.0 }),
+        18.0,
+        6.0,
+        42.0,
+    );
+    let water_level = sanitize_finite(
+        req.water_level_m.or(spec_water_m).unwrap_or(0.0),
+        0.0,
+        -6.0,
+        12.0,
+    );
+    let has_water = !has_desert
+        || concept_lc.contains("oasis")
+        || concept_lc.contains("river")
+        || concept_lc.contains("lake");
 
     let materials = vec![
         GlbMaterial {
@@ -950,6 +994,7 @@ mod tests {
             size_m: Some(80.0),
             water_level_m: Some(0.0),
             mountain_height_m: Some(18.0),
+            world_specs: None,
         };
         let res = export_world_glb(&req, &out_path).expect("GLB export should succeed");
         assert!(out_path.exists());
@@ -974,6 +1019,38 @@ mod tests {
         assert!(parsed["meshes"].as_array().unwrap().len() >= 4);
         assert_eq!(&bytes[20 + json_len + 4..20 + json_len + 8], b"BIN\0");
 
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn sanitizes_nan_inputs_and_respects_world_specs_biome() {
+        let dir = std::env::temp_dir().join(format!(
+            "lokara_world_glb_nan_{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let out_path = dir.join("scene/world.glb");
+        let req = WorldGlbRequest {
+            world_name: "Quiet Cove".into(),
+            concept: "Lush misty hills".into(),
+            theme: "cinematic".into(),
+            disallow_low_poly: true,
+            seed: 42,
+            resolution: Some(28),
+            size_m: Some(f32::NAN),
+            water_level_m: Some(f32::INFINITY),
+            mountain_height_m: Some(f32::NEG_INFINITY),
+            world_specs: Some(json!({
+                "terrain": { "elevation_m": 220 },
+                "hydrology": { "type": "coastal bay", "water_level_m": 0.25 }
+            })),
+        };
+        let res = export_world_glb(&req, &out_path).expect("NaN inputs must be sanitized");
+        assert!(res.is_coastal);
+        assert!(res.has_water);
+        assert!(res.bytes_written > 1000);
         let _ = fs::remove_dir_all(&dir);
     }
 }

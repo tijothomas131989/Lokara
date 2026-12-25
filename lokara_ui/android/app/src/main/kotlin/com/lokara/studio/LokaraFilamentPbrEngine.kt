@@ -115,10 +115,10 @@ class LokaraFilamentPbrEngine {
                 vw.camera = cam
 
                 val sh = floatArrayOf(
-                    0.42f, 0.48f, 0.58f,
-                    0.22f, 0.26f, 0.34f,
-                    0.05f, 0.05f, 0.05f,
-                    0.04f, 0.04f, 0.05f,
+                    0.48f, 0.55f, 0.66f,
+                    0.26f, 0.30f, 0.38f,
+                    0.06f, 0.06f, 0.07f,
+                    0.05f, 0.05f, 0.06f,
                     0.0f, 0.0f, 0.0f,
                     0.0f, 0.0f, 0.0f,
                     0.0f, 0.0f, 0.0f,
@@ -127,12 +127,12 @@ class LokaraFilamentPbrEngine {
                 )
                 val ibl = IndirectLight.Builder()
                     .irradiance(3, sh)
-                    .intensity(36_000.0f)
+                    .intensity(42_000.0f)
                     .build(eng)
                 scn.indirectLight = ibl
 
                 val sky = Skybox.Builder()
-                    .color(0.18f, 0.28f, 0.42f, 1.0f)
+                    .color(0.28f, 0.44f, 0.66f, 1.0f)
                     .build(eng)
                 scn.skybox = sky
 
@@ -222,11 +222,11 @@ class LokaraFilamentPbrEngine {
         }
 
         val skyColor = when (environmentMood) {
-            "noon_clear" -> floatArrayOf(0.20f, 0.36f, 0.58f, 1.0f)
-            "dusk", "blue_hour" -> floatArrayOf(0.08f, 0.08f, 0.20f, 1.0f)
-            "cyber_night" -> floatArrayOf(0.03f, 0.05f, 0.11f, 1.0f)
-            "alpine_mist", "morning_mist" -> floatArrayOf(0.24f, 0.30f, 0.36f, 1.0f)
-            else -> floatArrayOf(0.11f, 0.14f, 0.22f, 1.0f)
+            "noon_clear" -> floatArrayOf(0.32f, 0.56f, 0.86f, 1.0f)
+            "dusk", "blue_hour" -> floatArrayOf(0.14f, 0.14f, 0.30f, 1.0f)
+            "cyber_night" -> floatArrayOf(0.04f, 0.07f, 0.15f, 1.0f)
+            "alpine_mist", "morning_mist" -> floatArrayOf(0.36f, 0.44f, 0.52f, 1.0f)
+            else -> floatArrayOf(0.28f, 0.40f, 0.56f, 1.0f)
         }
         skybox?.let { eng.destroySkybox(it) }
         skybox = Skybox.Builder().color(skyColor).build(eng)
@@ -234,10 +234,10 @@ class LokaraFilamentPbrEngine {
 
         val fog = View.FogOptions().apply {
             enabled = fogEnabled
-            density = (fogDensity * 0.045f).coerceIn(0.001f, 0.08f)
-            distance = 8.0f
-            maximumOpacity = 0.85f
-            heightFalloff = 0.18f
+            density = (fogDensity * 0.022f).coerceIn(0.001f, 0.04f)
+            distance = 18.0f
+            maximumOpacity = 0.72f
+            heightFalloff = 0.16f
             color = floatArrayOf(skyColor[0], skyColor[1], skyColor[2])
         }
         vw.fogOptions = fog
@@ -253,6 +253,35 @@ class LokaraFilamentPbrEngine {
             .toneMapper(tm)
             .build(eng)
         vw.colorGrading = colorGrading
+    }
+
+    /**
+     * Returns an auto-framed orbit camera derived from the loaded GLB's real bounding box
+     * so large 92m+ coastal/mountain worlds never clip inside terrain or trees on frame 1.
+     */
+    fun recommendedCameraFrame(): Map<String, Double>? {
+        val asset = activeAsset ?: return null
+        return try {
+            val box = asset.boundingBox
+            val cx = box.center[0].toDouble()
+            val cy = (box.center[1] * 0.55).toDouble()
+            val cz = box.center[2].toDouble()
+            val hx = box.halfExtent[0].toDouble()
+            val hy = box.halfExtent[1].toDouble()
+            val hz = box.halfExtent[2].toDouble()
+            val radius = kotlin.math.sqrt(hx * hx + hy * hy + hz * hz).coerceAtLeast(8.0)
+            val dist = (radius * 1.45).coerceIn(22.0, 118.0)
+            mapOf(
+                "targetX" to cx,
+                "targetY" to cy,
+                "targetZ" to cz,
+                "distance" to dist,
+                "yaw" to 0.58,
+                "pitch" to 0.38
+            )
+        } catch (_: Throwable) {
+            null
+        }
     }
 
     fun loadGlbFromPath(glbPath: String): Boolean {

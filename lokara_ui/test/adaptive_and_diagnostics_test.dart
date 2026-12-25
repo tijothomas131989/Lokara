@@ -14,6 +14,7 @@ import 'package:lokara_ui/core/bridge/lokara_studio_controller.dart';
 import 'package:lokara_ui/core/design_system/theme/lokara_theme_engine.dart';
 import 'package:lokara_ui/core/design_system/theme/lokara_theme_family.dart';
 import 'package:lokara_ui/core/design_system/widgets/lokara_feedback.dart';
+import 'package:lokara_ui/core/pipelines/lokara_ai_runtime_client.dart';
 import 'package:lokara_ui/core/pipelines/lokara_pipeline_models.dart';
 import 'package:lokara_ui/core/pipelines/lokara_pipeline_router.dart';
 import 'package:lokara_ui/core/pipelines/lokara_ongoing_work_banner.dart';
@@ -6208,5 +6209,42 @@ void main() {
     expect(midEta, isNotNull);
     expect(midEta!, greaterThan(10));
     expect(LokaraWorldBuildEtaEstimator.formatDuration(125), '02:05');
+  });
+
+  test('Root-cause regressions: stable FNV-1a seed, MNN probe defaults, empty roster & zero-step ETA clamping', () {
+    final s1 = LokaraWorldGenPlan.stableSeedFromId('sea_view_valley_01');
+    final s2 = LokaraWorldGenPlan.stableSeedFromId('sea_view_valley_01');
+    final s3 = LokaraWorldGenPlan.stableSeedFromId('alpine_ridge_02');
+    expect(s1, equals(s2));
+    expect(s1, inInclusiveRange(1, 99999));
+    expect(s1, isNot(equals(s3)));
+
+    final probe = LokaraAiRuntimeProbe.fromMap({
+      'llamaAvailable': true,
+      'onnxAvailable': true,
+      'filamentAvailable': true,
+      'busy': false,
+      'availRamMb': 3200,
+      'totalRamMb': 7435,
+      'processRssMb': 1100,
+      'mnnAvailable': false,
+      'mnnError': 'libMNN.so not bundled yet',
+    });
+    expect(probe.mnnAvailable, isFalse);
+    expect(probe.mnnError, contains('libMNN.so'));
+
+    expect(
+      LokaraCategoryModelResolver.offlineReadyByCategory(const []),
+      isEmpty,
+    );
+    expect(LokaraWorldBuildEtaEstimator.overallProgress(steps: const []), 0.0);
+    expect(
+      LokaraWorldBuildEtaEstimator.estimateRemainingSeconds(
+        steps: const [],
+        elapsedMs: 5000,
+        liveTokPerSec: 0.0,
+      ),
+      isNull,
+    );
   });
 }

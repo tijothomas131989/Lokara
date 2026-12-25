@@ -461,6 +461,29 @@ class MainActivity : FlutterActivity() {
                         result.error("UPSCALE_START_FAILED", t.message ?: "Unable to start upscale runtime service.", null)
                     }
                 }
+                "runMnnDiffusion" -> {
+                    val intent = Intent(this, LokaraInferenceService::class.java).apply {
+                        action = LokaraInferenceService.ACTION_RUN_MNN_DIFFUSION
+                        putExtra(LokaraInferenceService.EXTRA_TASK_ID, call.argument<String>("taskId") ?: "")
+                        putExtra(LokaraInferenceService.EXTRA_MODEL_ID, call.argument<String>("modelId") ?: "")
+                        putExtra(LokaraInferenceService.EXTRA_USER_PROMPT, call.argument<String>("prompt") ?: "")
+                        putExtra(LokaraInferenceService.EXTRA_OUTPUT_PATH, call.argument<String>("outputPath") ?: "")
+                        putExtra(LokaraInferenceService.EXTRA_STEPS, call.argument<Int>("steps") ?: 4)
+                    }
+                    try {
+                        LokaraInferenceService.startForegroundSafe(this, intent)
+                        result.success(true)
+                    } catch (t: Throwable) {
+                        result.error("MNN_START_FAILED", t.message ?: "Unable to start MNN runtime service.", null)
+                    }
+                }
+                "inspectMnnBundle" -> {
+                    val modelId = call.argument<String>("modelId") ?: ""
+                    Thread {
+                        val report = LokaraMnnRuntime.inspectBundleZip(this, modelId)
+                        runOnUiThread { result.success(report) }
+                    }.start()
+                }
                 "cancel" -> {
                     LokaraInferenceService.requestCancel()
                     result.success(true)

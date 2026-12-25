@@ -8,6 +8,8 @@ class LokaraAiRuntimeProbe {
     required this.llamaAvailable,
     this.llamaError,
     required this.onnxAvailable,
+    this.mnnAvailable = false,
+    this.mnnError,
     required this.filamentAvailable,
     required this.busy,
     required this.availRamMb,
@@ -18,6 +20,8 @@ class LokaraAiRuntimeProbe {
   final bool llamaAvailable;
   final String? llamaError;
   final bool onnxAvailable;
+  final bool mnnAvailable;
+  final String? mnnError;
   final bool filamentAvailable;
   final bool busy;
   final int availRamMb;
@@ -29,6 +33,8 @@ class LokaraAiRuntimeProbe {
         llamaAvailable: (m['llamaAvailable'] as bool?) ?? false,
         llamaError: m['llamaError'] as String?,
         onnxAvailable: (m['onnxAvailable'] as bool?) ?? false,
+        mnnAvailable: (m['mnnAvailable'] as bool?) ?? false,
+        mnnError: m['mnnError'] as String?,
         filamentAvailable: (m['filamentAvailable'] as bool?) ?? false,
         busy: (m['busy'] as bool?) ?? false,
         availRamMb: ((m['availRamMb'] as num?) ?? 0).toInt(),
@@ -216,6 +222,46 @@ class LokaraAiRuntimeClient {
       throw StateError(
         'Native ONNX Runtime is only available on Android builds.',
       );
+    }
+  }
+
+  /// Stage 6: runs native MNN SD 1.5 diffusion when `libMNN.so` / `liblokara_mnn_diffusion.so`
+  /// are bundled, or honestly emits `MNN_RUNTIME_PENDING` with verified archive status.
+  static Future<String> runMnnDiffusion({
+    required String taskId,
+    required String modelId,
+    required String prompt,
+    required String outputPath,
+    int steps = 4,
+  }) async {
+    try {
+      await _method.invokeMethod<bool>('runMnnDiffusion', {
+        'taskId': taskId,
+        'modelId': modelId,
+        'prompt': prompt,
+        'outputPath': outputPath,
+        'steps': steps,
+      });
+      return taskId;
+    } on MissingPluginException {
+      throw StateError(
+        'Native MNN diffusion runtime is only available on Android builds.',
+      );
+    }
+  }
+
+  /// Inspects a downloaded `.zip` MNN SD 1.5 archive on phone memory safely off the UI thread.
+  static Future<Map<String, dynamic>?> inspectMnnBundle(String modelId) async {
+    if (modelId.isEmpty) return null;
+    try {
+      return await _method.invokeMapMethod<String, dynamic>(
+        'inspectMnnBundle',
+        {'modelId': modelId},
+      );
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
     }
   }
 

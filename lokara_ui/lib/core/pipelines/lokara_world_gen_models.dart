@@ -1027,6 +1027,17 @@ class LokaraWorldGenPlan {
     );
   }
 
+  /// Deterministic cross-platform FNV-1a seed from [id] (unlike `String.hashCode`,
+  /// which is not guaranteed stable across Dart VM restarts or architectures).
+  static int stableSeedFromId(String id) {
+    var hash = 0x811c9dc5;
+    for (final unit in id.codeUnits) {
+      hash ^= unit;
+      hash = (hash * 0x01000193) & 0x7fffffff;
+    }
+    return (hash % 99999) + 1;
+  }
+
   /// Strips echoed JSON roster dumps / nested `execution_steps` arrays that
   /// compact 1B models occasionally repeat inside `story.full_narrative`.
   static String stripEchoedJsonNoise(String input) {

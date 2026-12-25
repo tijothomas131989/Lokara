@@ -61,10 +61,12 @@ class LokaraModelStorageBridge(private val activity: Activity) {
 
         private fun saveRegistryLocked(context: Context, root: JSONObject) {
             val f = registryFile(context)
-            val tmp = File(f.parentFile, "${f.name}.tmp")
+            val tmp = File(f.parentFile, "${f.name}.${System.nanoTime()}.tmp")
             tmp.writeText(root.toString())
-            if (f.exists()) f.delete()
-            tmp.renameTo(f)
+            if (!tmp.renameTo(f)) {
+                tmp.copyTo(f, overwrite = true)
+                tmp.delete()
+            }
         }
 
         fun recordModelLocation(

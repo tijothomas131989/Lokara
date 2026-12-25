@@ -168,7 +168,7 @@ class LokaraFilamentViewportPlugin(
             "setCameraOrbit" -> {
                 yawRad = call.argument<Double>("yaw") ?: yawRad
                 pitchRad = (call.argument<Double>("pitch") ?: pitchRad).coerceIn(0.08, 1.45)
-                distanceM = (call.argument<Double>("distance") ?: distanceM).coerceIn(6.0, 120.0)
+                distanceM = (call.argument<Double>("distance") ?: distanceM).coerceIn(6.0, 160.0)
                 fovDeg = ((call.argument<Double>("fovDeg"))?.toFloat() ?: fovDeg).coerceIn(24f, 75f)
                 targetX = (call.argument<Double>("targetX"))?.toFloat() ?: targetX
                 targetY = (call.argument<Double>("targetY"))?.toFloat() ?: targetY
@@ -321,7 +321,11 @@ class LokaraFilamentViewportPlugin(
                 pendingSnapshotResult = result
             }
             "disposeSurface" -> {
-                disposeSurfaceInternal()
+                val reqTexId = call.argument<Number>("textureId")?.toLong()
+                val curTexId = surfaceEntry?.id()
+                if (reqTexId == null || reqTexId == curTexId) {
+                    disposeSurfaceInternal()
+                }
                 result.success(true)
             }
             else -> result.notImplemented()
@@ -663,13 +667,23 @@ class LokaraFilamentViewportPlugin(
                             filamentLightingDirty = false
                             activeGlbPath = reqGlb
                             activeRendererBackend = "filament_1.82.0"
+                            val frame = fEngine.recommendedCameraFrame()
+                            if (frame != null) {
+                                targetX = (frame["targetX"] ?: 0.0).toFloat()
+                                targetY = (frame["targetY"] ?: 2.5).toFloat()
+                                targetZ = (frame["targetZ"] ?: 0.0).toFloat()
+                                distanceM = (frame["distance"] ?: distanceM).coerceIn(10.0, 160.0)
+                                yawRad = frame["yaw"] ?: yawRad
+                                pitchRad = (frame["pitch"] ?: pitchRad).coerceIn(0.10, 1.42)
+                            }
                             mainUiHandler.post {
                                 reqGlbCb.success(
                                     mapOf(
                                         "ok" to true,
                                         "path" to reqGlb,
                                         "activeRenderer" to "filament_1.82.0",
-                                        "filamentVersion" to "1.82.0"
+                                        "filamentVersion" to "1.82.0",
+                                        "recommendedOrbit" to frame
                                     )
                                 )
                             }

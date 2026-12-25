@@ -46,8 +46,12 @@ class LokaraFilamentWorldPreviewCardState
   String _rendererLabel = 'Initializing 3D...';
   String? _statusNote;
   double _yaw = 0.58;
-  double _pitch = 0.34;
-  double _distance = 62.0;
+  double _pitch = 0.38;
+  double _distance = 72.0;
+  double _targetX = 0.0;
+  double _targetY = 3.5;
+  double _targetZ = 0.0;
+  Completer<bool> _readyCompleter = Completer<bool>();
 
   @override
   void initState() {
@@ -68,13 +72,17 @@ class LokaraFilamentWorldPreviewCardState
       width: 960,
       height: 540,
     );
-    if (!mounted) return;
+    if (!mounted) {
+      if (!_readyCompleter.isCompleted) _readyCompleter.complete(false);
+      return;
+    }
     if (texId == null) {
       setState(() {
         _loading = false;
         _rendererLabel = 'Desktop Preview';
         _statusNote = '3D GLB exported — open on Android arm64 to view live Google Filament PBR.';
       });
+      if (!_readyCompleter.isCompleted) _readyCompleter.complete(false);
       widget.onAttached?.call();
       return;
     }
@@ -85,13 +93,10 @@ class LokaraFilamentWorldPreviewCardState
 
   Future<void> _reloadGlb() async {
     if (_textureId == null) return;
+    if (_readyCompleter.isCompleted) {
+      _readyCompleter = Completer<bool>();
+    }
     setState(() => _loading = true);
-    await LokaraPlatformChannels.updateOrbit(
-      yawRad: _yaw,
-      pitchRad: _pitch,
-      distanceMeters: _distance,
-      targetY: 3.5,
-    );
     await LokaraPlatformChannels.applyWorldPbrBundle(
       themeId: widget.theme.id,
       environmentMood: widget.environmentMood,
@@ -104,10 +109,37 @@ class LokaraFilamentWorldPreviewCardState
         widget.glbPath.isNotEmpty && File(widget.glbPath).existsSync();
     var ok = false;
     if (fileExists) {
-      ok = await LokaraPlatformChannels.loadGlbAsset(widget.glbPath);
+      final res = await LokaraPlatformChannels.loadGlbAssetDetailed(
+        widget.glbPath,
+      );
+      ok = res?['ok'] == true;
+      final orbit = res?['recommendedOrbit'];
+      if (orbit is Map) {
+        _targetX = (orbit['targetX'] as num?)?.toDouble() ?? _targetX;
+        _targetY = (orbit['targetY'] as num?)?.toDouble() ?? _targetY;
+        _targetZ = (orbit['targetZ'] as num?)?.toDouble() ?? _targetZ;
+        _distance = ((orbit['distance'] as num?)?.toDouble() ?? _distance)
+            .clamp(12.0, 155.0);
+        _yaw = (orbit['yaw'] as num?)?.toDouble() ?? _yaw;
+        _pitch = ((orbit['pitch'] as num?)?.toDouble() ?? _pitch).clamp(
+          0.10,
+          1.38,
+        );
+      }
     }
+    await LokaraPlatformChannels.updateOrbit(
+      yawRad: _yaw,
+      pitchRad: _pitch,
+      distanceMeters: _distance,
+      targetX: _targetX,
+      targetY: _targetY,
+      targetZ: _targetZ,
+    );
     final probe = await LokaraPlatformChannels.probeFilamentStatus();
-    if (!mounted) return;
+    if (!mounted) {
+      if (!_readyCompleter.isCompleted) _readyCompleter.complete(false);
+      return;
+    }
     final activeBackend = probe?['activeRenderer']?.toString() ?? 'gles30';
     setState(() {
       _loading = false;
@@ -116,40 +148,54 @@ class LokaraFilamentWorldPreviewCardState
           ? 'Filament 1.82.0 PBR'
           : 'GLES30 Fallback';
       _statusNote = ok
-          ? 'Drag to orbit · pinch or tap + / − to zoom'
+          ? 'Drag to orbit · tap + / − to zoom'
           : (fileExists
                 ? 'Filament fallback active — GPU could not attach GLB shader.'
                 : 'Waiting for world.glb export...');
     });
+    if (!_readyCompleter.isCompleted) _readyCompleter.complete(ok);
   }
 
-  /// Captures the currently rendered 3D world frame to [outputPath].
+  /// Waits for `world.glb` to finish loading (bounded to 6s), lets Filament render
+  /// warm-up frames, then captures the real establishing vista PNG to [outputPath].
   Future<bool> captureSnapshot(String outputPath) async {
-    if (_textureId == null) return false;
-    // Allow 3 frames for Filament shaders & shadows to warm up before readPixels.
-    await Future<void>.delayed(const Duration(milliseconds: 220));
+    try {
+      await _readyCompleter.future.timeout(
+        const Duration(seconds: 6),
+        onTimeout: () => false,
+      );
+    } catch (_) {}
+    if (_textureId == null || !mounted) return false;
+    // Allow shaders, PCF shadows & skybox to settle before readPixels.
+    await Future<void>.delayed(const Duration(milliseconds: 360));
     return LokaraPlatformChannels.captureViewportSnapshot(outputPath);
   }
 
   void _nudgeZoom(double delta) {
     setState(() {
-      _distance = (_distance + delta).clamp(18.0, 125.0);
+      _distance = (_distance + delta).clamp(14.0, 155.0);
     });
     unawaited(
       LokaraPlatformChannels.updateOrbit(
         yawRad: _yaw,
         pitchRad: _pitch,
         distanceMeters: _distance,
-        targetY: 3.5,
+        targetX: _targetX,
+        targetY: _targetY,
+        targetZ: _targetZ,
       ),
     );
   }
 
   @override
   void dispose() {
-    if (_textureId != null) {
-      unawaited(LokaraPlatformChannels.disposeFilamentSurface());
+    final ownedTex = _textureId;
+    if (ownedTex != null) {
+      unawaited(
+        LokaraPlatformChannels.disposeFilamentSurface(textureId: ownedTex),
+      );
     }
+    if (!_readyCompleter.isCompleted) _readyCompleter.complete(false);
     super.dispose();
   }
 
@@ -188,7 +234,9 @@ class LokaraFilamentWorldPreviewCardState
                             yawRad: _yaw,
                             pitchRad: _pitch,
                             distanceMeters: _distance,
-                            targetY: 3.5,
+                            targetX: _targetX,
+                            targetY: _targetY,
+                            targetZ: _targetZ,
                           ),
                         );
                       },

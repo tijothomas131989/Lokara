@@ -300,18 +300,22 @@ class LokaraPlatformChannels {
     }
   }
 
-  static Future<bool> loadGlbAsset(String path) async {
+  static Future<Map<String, dynamic>?> loadGlbAssetDetailed(String path) async {
     try {
-      final res = await _viewportChannel.invokeMapMethod<String, dynamic>(
+      return await _viewportChannel.invokeMapMethod<String, dynamic>(
         'loadGlbAsset',
         {'path': path},
       );
-      return res?['ok'] == true;
     } on MissingPluginException {
-      return false;
+      return null;
     } on PlatformException {
-      return false;
+      return null;
     }
+  }
+
+  static Future<bool> loadGlbAsset(String path) async {
+    final res = await loadGlbAssetDetailed(path);
+    return res?['ok'] == true;
   }
 
   static Future<bool> clearGlbAsset() async {
@@ -467,9 +471,12 @@ class LokaraPlatformChannels {
     }
   }
 
-  static Future<void> disposeFilamentSurface() async {
+  static Future<void> disposeFilamentSurface({int? textureId}) async {
     try {
-      await _viewportChannel.invokeMethod<void>('disposeSurface');
+      await _viewportChannel.invokeMethod<void>(
+        'disposeSurface',
+        textureId != null ? {'textureId': textureId} : null,
+      );
     } on MissingPluginException {
       // Safe no-op
     }

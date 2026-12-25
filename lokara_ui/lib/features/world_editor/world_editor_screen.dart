@@ -311,7 +311,21 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       if (handoff != null) {
         final glbPath = handoff['glb_path'] as String?;
         if (glbPath != null && glbPath.isNotEmpty) {
-          await LokaraPlatformChannels.loadGlbAsset(glbPath);
+          final loaded = await LokaraPlatformChannels.loadGlbAssetDetailed(
+            glbPath,
+          );
+          final orbit = loaded?['recommendedOrbit'];
+          if (orbit is Map) {
+            await LokaraPlatformChannels.updateOrbit(
+              yawRad: (orbit['yaw'] as num?)?.toDouble() ?? 0.58,
+              pitchRad: (orbit['pitch'] as num?)?.toDouble() ?? 0.38,
+              distanceMeters: ((orbit['distance'] as num?)?.toDouble() ?? 72.0)
+                  .clamp(12.0, 155.0),
+              targetX: (orbit['targetX'] as num?)?.toDouble() ?? 0.0,
+              targetY: (orbit['targetY'] as num?)?.toDouble() ?? 3.5,
+              targetZ: (orbit['targetZ'] as num?)?.toDouble() ?? 0.0,
+            );
+          }
         }
         await LokaraPlatformChannels.applyWorldPbrBundle(
           themeId: (handoff['theme'] as String?) ?? 'photorealistic',

@@ -553,6 +553,12 @@ class LokaraWorkSessionManager extends ChangeNotifier {
         nextError = 'Failed to save generated world plan: $e';
         nextMsg = nextError;
       }
+    } else if (session.kind == LokaraPipelineKind.generateWorld &&
+        session.stage == 'building') {
+      // Do NOT mark the whole 7-layer world build 100% finished when an individual
+      // layer task (world_spec / upscale / depth) completes — keep building active!
+      nextStatus = LokaraWorkStatus.running;
+      nextMsg = 'Layer checkpoint saved — continuing world build...';
     }
 
     _sessions[session.sessionId] = session.copyWith(

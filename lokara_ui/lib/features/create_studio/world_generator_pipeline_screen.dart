@@ -896,7 +896,8 @@ class _WorldGeneratorPipelineScreenState
               : approved.logline,
           'theme': approved.theme.id,
           'disallow_low_poly': approved.theme.disallowLowPoly,
-          'seed': approved.worldId.hashCode.abs() % 99999 + 1,
+          'seed': LokaraWorldGenPlan.stableSeedFromId(approved.worldId),
+          'world_specs': approved.worldSpecs,
         });
         final rawRes = LokaraNativeBridge.instance.tryExportWorldGlb(
           reqPayload,
@@ -917,6 +918,11 @@ class _WorldGeneratorPipelineScreenState
               final bytesKb = ((data['bytes_written'] as num?) ?? 0) ~/ 1024;
               activeGlbPath = outGlb;
               _builtGlbPath = outGlb;
+              // Fresh GLB invalidates any prior run's cached vista/upscale/depth PNGs.
+              lastVistaImagePath = null;
+              _builtVistaPath = null;
+              _builtUpscaledPath = null;
+              _builtDepthPath = null;
               steps[i] = step.copyWith(
                 status: LokaraWorldStepStatus.checkpointed,
                 usedModelId: 'rust_world_builder',
@@ -1034,7 +1040,7 @@ class _WorldGeneratorPipelineScreenState
           _plan = _plan!.copyWith(executionSteps: List.from(steps));
         });
         final pathRaw = LokaraNativeBridge.instance.tryRunCharacterPathDemo(
-          approved.worldId.hashCode.abs() % 99999 + 1,
+          LokaraWorldGenPlan.stableSeedFromId(approved.worldId),
         );
         final outPayload = <String, dynamic>{
           'layer_id': step.layerId,
@@ -2010,6 +2016,49 @@ class _WorldGeneratorPipelineScreenState
                 ),
             ],
           ),
+          if (choices.any(
+            (ch) =>
+                ch.key == 'image' && ch.isReady && ch.selectedModelId != null,
+          )) ...[
+            const SizedBox(height: 8),
+            InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () async {
+                final messenger = ScaffoldMessenger.of(context);
+                final imgChoice = choices.firstWhere((ch) => ch.key == 'image');
+                final report = await LokaraAiRuntimeClient.inspectMnnBundle(
+                  imgChoice.selectedModelId!,
+                );
+                if (!mounted) return;
+                final msg = report == null
+                    ? 'MNN archive inspection runs on Android arm64 builds.'
+                    : (report['ok'] == true
+                          ? '${imgChoice.selectedModelName}: '
+                                'text_encoder=${report['hasTextEncoder'] == true ? '✓' : '✗'}, '
+                                'unet=${report['hasUnet'] == true ? '✓' : '✗'}, '
+                                'vae=${report['hasVaeDecoder'] == true ? '✓' : '✗'} · '
+                                '${report['mnnRuntimeLoaded'] == true ? 'MNN Ready' : 'libMNN.so pending (using Filament 3D vista plate)'}'
+                          : 'Archive check: ${report['reason'] ?? report['status'] ?? 'unreadable'}');
+                messenger.showSnackBar(SnackBar(content: Text(msg)));
+              },
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Row(
+                  children: [
+                    Icon(Icons.info_outline_rounded, size: 13, color: c.info),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        'Stage 6 MNN SD 1.5 archive ready to inspect · Filament vista plate active until libMNN.so is bundled (tap to verify)',
+                        style: Theme.of(context).textTheme.labelSmall
+                            ?.copyWith(color: c.info, fontSize: 9.8),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
         ],
       ),
     );
@@ -2612,6 +2661,31 @@ class _WorldGeneratorPipelineScreenState
                     ?.copyWith(color: c.error, fontSize: 10.5),
               ),
             ),
+          if (editable && step.status == LokaraWorldStepStatus.failed) ...[
+            const SizedBox(height: 6),
+            TextButton.icon(
+              style: TextButton.styleFrom(
+                padding: EdgeInsets.zero,
+                visualDensity: VisualDensity.compact,
+              ),
+              icon: const Icon(Icons.replay_rounded, size: 15),
+              label: const Text('Retry This Layer'),
+              onPressed: () {
+                if (_plan == null || _runningTask) return;
+                final updated = List<LokaraWorldExecutionStep>.from(
+                  _plan!.executionSteps,
+                );
+                updated[index] = updated[index].copyWith(
+                  status: LokaraWorldStepStatus.pending,
+                  error: null,
+                );
+                setState(
+                  () => _plan = _plan!.copyWith(executionSteps: updated),
+                );
+                unawaited(_approveAndBuildWorld());
+              },
+            ),
+          ],
           if (editable && !isBuiltIn && !ready) ...[
             const SizedBox(height: 6),
             TextButton.icon(

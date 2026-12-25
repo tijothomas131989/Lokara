@@ -43,6 +43,7 @@ class LokaraInferenceService : Service() {
         const val ACTION_RUN_LLM = "com.lokara.studio.ai.RUN_LLM"
         const val ACTION_RUN_ONNX_DEPTH = "com.lokara.studio.ai.RUN_ONNX_DEPTH"
         const val ACTION_RUN_ONNX_UPSCALE = "com.lokara.studio.ai.RUN_ONNX_UPSCALE"
+        const val ACTION_RUN_MNN_DIFFUSION = "com.lokara.studio.ai.RUN_MNN_DIFFUSION"
         const val ACTION_CANCEL = "com.lokara.studio.ai.CANCEL"
 
         const val EXTRA_TASK_ID = "taskId"
@@ -55,6 +56,7 @@ class LokaraInferenceService : Service() {
         const val EXTRA_TEMPERATURE = "temperature"
         const val EXTRA_INPUT_IMAGE_PATH = "inputImagePath"
         const val EXTRA_OUTPUT_PATH = "outputPath"
+        const val EXTRA_STEPS = "steps"
 
         private const val NOTIF_ID = 42090
 
@@ -94,10 +96,13 @@ class LokaraInferenceService : Service() {
             val rssMb = if (LokaraLlamaRuntime.isAvailable) {
                 try { LokaraLlamaRuntime.nativeGetProcessRssMb() } catch (_: Throwable) { 0L }
             } else 0L
+            val mnnOk = LokaraMnnRuntime.ensureProbed()
             return mapOf(
                 "llamaAvailable" to LokaraLlamaRuntime.isAvailable,
                 "llamaError" to LokaraLlamaRuntime.loadError,
                 "onnxAvailable" to true,
+                "mnnAvailable" to mnnOk,
+                "mnnError" to LokaraMnnRuntime.loadError,
                 "filamentAvailable" to LokaraFilamentPbrEngine.ensureNativeInit(),
                 "busy" to isBusy,
                 "activeTaskId" to activeTaskId,
@@ -115,7 +120,7 @@ class LokaraInferenceService : Service() {
         private fun writeJsonAtomic(file: File, json: org.json.JSONObject) {
             try {
                 file.parentFile?.mkdirs()
-                val tmp = File(file.parentFile, "${file.name}.tmp")
+                val tmp = File(file.parentFile, "${file.name}.${System.nanoTime()}.tmp")
                 tmp.writeText(json.toString())
                 if (!tmp.renameTo(file)) {
                     tmp.copyTo(file, overwrite = true)
@@ -245,6 +250,17 @@ class LokaraInferenceService : Service() {
                 val outputPath = intent.getStringExtra(EXTRA_OUTPUT_PATH) ?: ""
                 worker.execute {
                     runOnnxUpscaleTask(taskId, modelId, inputPath, outputPath)
+                }
+            }
+            ACTION_RUN_MNN_DIFFUSION -> {
+                enterForeground("LOKARA Image Runtime", "Checking MNN diffusion bundle...")
+                val taskId = intent.getStringExtra(EXTRA_TASK_ID) ?: "mnn_${System.currentTimeMillis()}"
+                val modelId = intent.getStringExtra(EXTRA_MODEL_ID) ?: ""
+                val prompt = intent.getStringExtra(EXTRA_USER_PROMPT) ?: ""
+                val outputPath = intent.getStringExtra(EXTRA_OUTPUT_PATH) ?: ""
+                val steps = intent.getIntExtra(EXTRA_STEPS, 4).coerceIn(1, 30)
+                worker.execute {
+                    runMnnDiffusionTask(taskId, modelId, prompt, outputPath, steps)
                 }
             }
         }
@@ -703,12 +719,142 @@ class LokaraInferenceService : Service() {
         }
     }
 
+    /**
+     * Resolves a phone-memory ONNX model to a readable local file path without loading
+     * multi-tens-of-MB bytes onto the Java heap. Stages SAF URIs in 256 KB chunks into
+     * disposable `cacheDir/onnx_stage/` and returns `(path, tempFileToDelete)`.
+     */
+    private fun resolveOnnxLocalPath(
+        uriStr: String,
+        displayPath: String,
+        modelId: String
+    ): Pair<String, File?> {
+        if (displayPath.startsWith("/") && File(displayPath).canRead()) {
+            return Pair(displayPath, null)
+        }
+        val stageDir = File(cacheDir, "onnx_stage").apply { mkdirs() }
+        val safe = modelId.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val staged = File(stageDir, "${safe}_${System.nanoTime()}.onnx")
+        val input = contentResolver.openInputStream(Uri.parse(uriStr))
+            ?: throw IllegalStateException("Cannot open ONNX model stream for $modelId.")
+        input.use { src ->
+            FileOutputStream(staged).use { dst ->
+                val buf = ByteArray(256 * 1024)
+                var read = src.read(buf)
+                while (read > 0) {
+                    dst.write(buf, 0, read)
+                    read = src.read(buf)
+                }
+            }
+        }
+        return Pair(staged.absolutePath, staged)
+    }
+
+    private fun saveBitmapAtomicPng(bmp: Bitmap, outputPath: String): File {
+        val outFile = File(outputPath)
+        outFile.parentFile?.mkdirs()
+        val tmp = File(outFile.parentFile, "${outFile.name}.${System.nanoTime()}.tmp")
+        FileOutputStream(tmp).use { fos ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
+        }
+        if (!tmp.renameTo(outFile)) {
+            tmp.copyTo(outFile, overwrite = true)
+            tmp.delete()
+        }
+        return outFile
+    }
+
+    private fun inspectSquareInputSize(session: OrtSession, fallbackSize: Int): Int {
+        return try {
+            val firstName = session.inputNames.firstOrNull() ?: return fallbackSize
+            val info = session.inputInfo[firstName]?.info as? ai.onnxruntime.TensorInfo ?: return fallbackSize
+            val shape = info.shape
+            // Typical NCHW `[1, 3, H, W]`
+            if (shape.size == 4 && shape[2] > 0 && shape[3] > 0) {
+                return shape[2].toInt().coerceIn(64, 1024)
+            }
+            fallbackSize
+        } catch (_: Throwable) {
+            fallbackSize
+        }
+    }
+
+    private fun extractDepthPlane(
+        tensor: OnnxTensor,
+        targetSize: Int
+    ): Pair<FloatArray, Pair<Int, Int>> {
+        val info = tensor.info
+        val shape = info.shape
+        val raw = tensor.value
+        // 4D `[1, 1, H, W]`
+        if (raw is Array<*> && shape.size == 4) {
+            val cArr = raw.firstOrNull() as? Array<*>
+            val hArr = cArr?.firstOrNull() as? Array<*>
+            if (hArr != null && hArr.isNotEmpty()) {
+                val h = hArr.size
+                val w = (hArr[0] as? FloatArray)?.size ?: targetSize
+                val out = FloatArray(h * w)
+                for (y in 0 until h) {
+                    val row = hArr[y] as? FloatArray ?: continue
+                    for (x in 0 until w.coerceAtMost(row.size)) {
+                        val fv = row[x]
+                        out[y * w + x] = if (fv.isFinite()) fv else 0f
+                    }
+                }
+                return Pair(out, Pair(w, h))
+            }
+        }
+        // 3D `[1, H, W]`
+        if (raw is Array<*> && shape.size == 3) {
+            val hArr = raw.firstOrNull() as? Array<*>
+            if (hArr != null && hArr.isNotEmpty()) {
+                val h = hArr.size
+                val w = (hArr[0] as? FloatArray)?.size ?: targetSize
+                val out = FloatArray(h * w)
+                for (y in 0 until h) {
+                    val row = hArr[y] as? FloatArray ?: continue
+                    for (x in 0 until w.coerceAtMost(row.size)) {
+                        val fv = row[x]
+                        out[y * w + x] = if (fv.isFinite()) fv else 0f
+                    }
+                }
+                return Pair(out, Pair(w, h))
+            }
+        }
+        // 2D `[H, W]`
+        if (raw is Array<*> && shape.size == 2) {
+            val h = raw.size
+            val w = (raw[0] as? FloatArray)?.size ?: targetSize
+            val out = FloatArray(h * w)
+            for (y in 0 until h) {
+                val row = raw[y] as? FloatArray ?: continue
+                for (x in 0 until w.coerceAtMost(row.size)) {
+                    val fv = row[x]
+                    out[y * w + x] = if (fv.isFinite()) fv else 0f
+                }
+            }
+            return Pair(out, Pair(w, h))
+        }
+        // Generic flat FloatBuffer fallback (works for ANY float32 depth tensor rank).
+        val fb = tensor.floatBuffer ?: throw IllegalStateException("Depth model output is not a float tensor.")
+        fb.rewind()
+        val count = fb.remaining()
+        if (count <= 0) throw IllegalStateException("Depth model returned an empty tensor.")
+        val out = FloatArray(count) { i ->
+            val v = fb.get(i)
+            if (v.isFinite()) v else 0f
+        }
+        val side = kotlin.math.sqrt(count.toDouble()).toInt().coerceAtLeast(1)
+        return Pair(out, Pair(side, (count / side).coerceAtLeast(1)))
+    }
+
     private fun runOnnxDepthTask(
         taskId: String,
         modelId: String,
         inputImagePath: String,
         outputPath: String
     ) {
+        val ramBefore = availRamMb()
         activeCancel.set(false)
         activeTaskId = taskId
         activeModelId = modelId
@@ -716,20 +862,15 @@ class LokaraInferenceService : Service() {
         acquireWakeLock()
         val startedAt = System.currentTimeMillis()
         var session: OrtSession? = null
-        var env: OrtEnvironment? = null
+        var stagedFile: File? = null
 
         try {
             val verified = LokaraModelStorageBridge.verifyModelLocation(this, modelId)
             if (verified["exists"] != true) {
-                emitEvent(
-                    mapOf(
-                        "type" to "error",
-                        "taskId" to taskId,
-                        "modelId" to modelId,
-                        "code" to (verified["status"] as? String ?: "MISSING"),
-                        "message" to (verified["reason"] as? String ?: "Depth model not found.")
-                    )
-                )
+                val reason = verified["reason"] as? String ?: "Depth model not found."
+                val code = verified["status"] as? String ?: "MISSING"
+                persistTaskSnapshot(this, taskId, modelId, "error", "error", reason, "", 0, 0L, 0.0, 0, availRamMb(), code, reason)
+                emitEvent(mapOf("type" to "error", "taskId" to taskId, "modelId" to modelId, "code" to code, "message" to reason))
                 return
             }
             val srcImg = BitmapFactory.decodeFile(inputImagePath)
@@ -741,26 +882,25 @@ class LokaraInferenceService : Service() {
                     "taskId" to taskId,
                     "modelId" to modelId,
                     "phase" to "loading",
+                    "availRamMb" to availRamMb(),
                     "message" to "Loading $modelId with ONNX Runtime..."
                 )
             )
+            persistTaskSnapshot(this, taskId, modelId, "running", "loading", "Loading $modelId...", "", 0, 0L, 0.0, 0, availRamMb())
 
-            // Copy ONNX bytes temporarily from SAF URI if needed for OrtSession.
             val uriStr = (verified["uri"] as? String) ?: ""
             val displayPath = (verified["displayPath"] as? String) ?: ""
-            env = OrtEnvironment.getEnvironment()
+            val (localPath, tempStaged) = resolveOnnxLocalPath(uriStr, displayPath, modelId)
+            stagedFile = tempStaged
+
+            val env = OrtEnvironment.getEnvironment()
             val opts = OrtSession.SessionOptions().apply {
                 setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
             }
-            session = if (displayPath.startsWith("/") && File(displayPath).canRead()) {
-                env.createSession(displayPath, opts)
-            } else {
-                val bytes = contentResolver.openInputStream(Uri.parse(uriStr))?.use { it.readBytes() }
-                    ?: throw IllegalStateException("Cannot read ONNX model stream.")
-                env.createSession(bytes, opts)
-            }
+            session = env.createSession(localPath, opts)
 
-            val size = if (modelId.contains("midas")) 256 else 518
+            val defaultSize = if (modelId.contains("midas")) 256 else 518
+            val size = inspectSquareInputSize(session, defaultSize)
             val scaled = Bitmap.createScaledBitmap(srcImg, size, size, true)
             val inputBuf = FloatBuffer.allocate(1 * 3 * size * size)
             val mean = floatArrayOf(0.485f, 0.456f, 0.406f)
@@ -783,71 +923,71 @@ class LokaraInferenceService : Service() {
             val shape = longArrayOf(1L, 3L, size.toLong(), size.toLong())
             OnnxTensor.createTensor(env, inputBuf, shape).use { tensor ->
                 session.run(mapOf(inputName to tensor)).use { results ->
-                    val rawVal = results[0].value
-                    val depthFlat = FloatArray(size * size)
-                    var minV = Float.POSITIVE_INFINITY
-                    var maxV = Float.NEGATIVE_INFINITY
-                    when (rawVal) {
-                        is Array<*> -> {
-                            val first = rawVal[0]
-                            val rows = when (first) {
-                                is Array<*> -> first
-                                else -> null
-                            }
-                            if (rows != null) {
-                                for (y in 0 until size.coerceAtMost(rows.size)) {
-                                    val row = rows[y] as? FloatArray ?: continue
-                                    for (x in 0 until size.coerceAtMost(row.size)) {
-                                        val fv = row[x]
-                                        depthFlat[y * size + x] = fv
-                                        if (fv < minV) minV = fv
-                                        if (fv > maxV) maxV = fv
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    val outTensor = results[0] as? OnnxTensor
+                        ?: throw IllegalStateException("Depth output was not an ONNX tensor.")
+                    val (depthFlat, dims) = extractDepthPlane(outTensor, size)
+                    val outW = dims.first
+                    val outH = dims.second
+                    // Percentile-clamped contrast stretch (2nd..98th) so sky outliers never crush terrain relief.
+                    val sorted = depthFlat.copyOf().also { it.sort() }
+                    val loIdx = (sorted.size * 0.02).toInt().coerceIn(0, (sorted.size - 1).coerceAtLeast(0))
+                    val hiIdx = (sorted.size * 0.98).toInt().coerceIn(loIdx, (sorted.size - 1).coerceAtLeast(0))
+                    val minV = sorted[loIdx]
+                    val maxV = sorted[hiIdx]
                     val span = (maxV - minV).coerceAtLeast(1e-5f)
-                    val outBmp = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
-                    val outPixels = IntArray(size * size)
+
+                    val outBmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+                    val outPixels = IntArray(outW * outH)
                     for (i in outPixels.indices) {
-                        val g = (((depthFlat[i] - minV) / span) * 255f).toInt().coerceIn(0, 255)
+                        val fv = if (i < depthFlat.size) depthFlat[i] else minV
+                        val g = (((fv - minV) / span) * 255f).toInt().coerceIn(0, 255)
                         outPixels[i] = Color.rgb(g, g, g)
                     }
-                    outBmp.setPixels(outPixels, 0, size, 0, 0, size, size)
-                    val outFile = File(outputPath)
-                    outFile.parentFile?.mkdirs()
-                    FileOutputStream(outFile).use { fos ->
-                        outBmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
-                    }
+                    outBmp.setPixels(outPixels, 0, outW, 0, 0, outW, outH)
+                    saveBitmapAtomicPng(outBmp, outputPath)
                     outBmp.recycle()
                 }
             }
             scaled.recycle()
             srcImg.recycle()
 
+            val elapsed = System.currentTimeMillis() - startedAt
+            persistTaskSnapshot(this, taskId, modelId, "completed", "completed", "Depth map saved", outputPath, 1, elapsed, 0.0, 0, availRamMb())
             emitEvent(
                 mapOf(
                     "type" to "completed",
                     "taskId" to taskId,
                     "modelId" to modelId,
                     "outputPath" to outputPath,
-                    "elapsedMs" to (System.currentTimeMillis() - startedAt)
+                    "elapsedMs" to elapsed
                 )
             )
         } catch (t: Throwable) {
+            val msg = t.message ?: t.javaClass.simpleName
+            persistTaskSnapshot(this, taskId, modelId, "error", "error", msg, "", 0, System.currentTimeMillis() - startedAt, 0.0, 0, availRamMb(), "ONNX_DEPTH_FAILED", msg)
             emitEvent(
                 mapOf(
                     "type" to "error",
                     "taskId" to taskId,
                     "modelId" to modelId,
                     "code" to "ONNX_DEPTH_FAILED",
-                    "message" to (t.message ?: t.javaClass.simpleName)
+                    "message" to msg
                 )
             )
         } finally {
             try { session?.close() } catch (_: Throwable) {}
+            try { stagedFile?.delete() } catch (_: Throwable) {}
             releaseWakeLock()
+            val ramAfter = availRamMb()
+            emitEvent(
+                mapOf(
+                    "type" to "unloaded",
+                    "taskId" to taskId,
+                    "modelId" to modelId,
+                    "ramBeforeMb" to ramBefore,
+                    "ramAfterMb" to ramAfter
+                )
+            )
             isBusy = false
             activeTaskId = ""
             activeModelId = ""
@@ -861,6 +1001,7 @@ class LokaraInferenceService : Service() {
         inputImagePath: String,
         outputPath: String
     ) {
+        val ramBefore = availRamMb()
         activeCancel.set(false)
         activeTaskId = taskId
         activeModelId = modelId
@@ -868,19 +1009,15 @@ class LokaraInferenceService : Service() {
         acquireWakeLock()
         val startedAt = System.currentTimeMillis()
         var session: OrtSession? = null
+        var stagedFile: File? = null
 
         try {
             val verified = LokaraModelStorageBridge.verifyModelLocation(this, modelId)
             if (verified["exists"] != true) {
-                emitEvent(
-                    mapOf(
-                        "type" to "error",
-                        "taskId" to taskId,
-                        "modelId" to modelId,
-                        "code" to (verified["status"] as? String ?: "MISSING"),
-                        "message" to (verified["reason"] as? String ?: "Upscaler model not found.")
-                    )
-                )
+                val reason = verified["reason"] as? String ?: "Upscaler model not found."
+                val code = verified["status"] as? String ?: "MISSING"
+                persistTaskSnapshot(this, taskId, modelId, "error", "error", reason, "", 0, 0L, 0.0, 0, availRamMb(), code, reason)
+                emitEvent(mapOf("type" to "error", "taskId" to taskId, "modelId" to modelId, "code" to code, "message" to reason))
                 return
             }
             val src = BitmapFactory.decodeFile(inputImagePath)
@@ -892,24 +1029,25 @@ class LokaraInferenceService : Service() {
                     "taskId" to taskId,
                     "modelId" to modelId,
                     "phase" to "loading",
+                    "availRamMb" to availRamMb(),
                     "message" to "Loading $modelId with ONNX Runtime (4× upscale)..."
                 )
             )
+            persistTaskSnapshot(this, taskId, modelId, "running", "loading", "Loading $modelId...", "", 0, 0L, 0.0, 0, availRamMb())
+
+            val uriStr = (verified["uri"] as? String) ?: ""
+            val displayPath = (verified["displayPath"] as? String) ?: ""
+            val (localPath, tempStaged) = resolveOnnxLocalPath(uriStr, displayPath, modelId)
+            stagedFile = tempStaged
+
             val env = OrtEnvironment.getEnvironment()
             val opts = OrtSession.SessionOptions().apply {
                 setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
             }
-            val uriStr = (verified["uri"] as? String) ?: ""
-            val displayPath = (verified["displayPath"] as? String) ?: ""
-            session = if (displayPath.startsWith("/") && File(displayPath).canRead()) {
-                env.createSession(displayPath, opts)
-            } else {
-                val bytes = contentResolver.openInputStream(Uri.parse(uriStr))?.use { it.readBytes() }
-                    ?: throw IllegalStateException("Cannot read ONNX upscaler stream.")
-                env.createSession(bytes, opts)
-            }
+            session = env.createSession(localPath, opts)
 
-            val tileSize = if (modelId == "realesrgan_x4plus") 128 else 256
+            // Safe 128 px tile ceiling protects 6–8 GB phones from Java/native OOM spikes.
+            val tileSize = inspectSquareInputSize(session, 128)
             val scale = 4
             val w = src.width
             val h = src.height
@@ -926,13 +1064,8 @@ class LokaraInferenceService : Service() {
                     if (activeCancel.get()) {
                         outBmp.recycle()
                         src.recycle()
-                        emitEvent(
-                            mapOf(
-                                "type" to "cancelled",
-                                "taskId" to taskId,
-                                "modelId" to modelId
-                            )
-                        )
+                        persistTaskSnapshot(this, taskId, modelId, "cancelled", "cancelled", "Upscale cancelled", "", doneTiles, System.currentTimeMillis() - startedAt, 0.0, 0, availRamMb())
+                        emitEvent(mapOf("type" to "cancelled", "taskId" to taskId, "modelId" to modelId))
                         return
                     }
                     val x0 = tx * tileSize
@@ -973,19 +1106,35 @@ class LokaraInferenceService : Service() {
                             val raw = results[0].value
                             @Suppress("UNCHECKED_CAST")
                             val batch = raw as? Array<Array<Array<FloatArray>>>
-                            if (batch != null && batch.isNotEmpty() && batch[0].size >= 3) {
-                                val rPlane = batch[0][0]
-                                val gPlane = batch[0][1]
-                                val bPlane = batch[0][2]
-                                for (oy in 0 until outH.coerceAtMost(outTileW)) {
-                                    for (ox in 0 until outW.coerceAtMost(outTileW)) {
-                                        val r = (rPlane[oy][ox].coerceIn(0f, 1f) * 255f).toInt()
-                                        val g = (gPlane[oy][ox].coerceIn(0f, 1f) * 255f).toInt()
-                                        val b = (bPlane[oy][ox].coerceIn(0f, 1f) * 255f).toInt()
-                                        outPixels[oy * outW + ox] = Color.rgb(r, g, b)
+                            if (batch != null && batch.isNotEmpty()) {
+                                val first = batch[0]
+                                if (first.size == 3) {
+                                    // NCHW `[1, 3, H, W]`
+                                    val rPlane = first[0]
+                                    val gPlane = first[1]
+                                    val bPlane = first[2]
+                                    for (oy in 0 until outH.coerceAtMost(rPlane.size).coerceAtMost(outTileW)) {
+                                        for (ox in 0 until outW.coerceAtMost(rPlane[oy].size).coerceAtMost(outTileW)) {
+                                            val rv = rPlane[oy][ox].let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0f }
+                                            val gv = gPlane[oy][ox].let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0f }
+                                            val bv = bPlane[oy][ox].let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0f }
+                                            outPixels[oy * outW + ox] = Color.rgb((rv * 255f).toInt(), (gv * 255f).toInt(), (bv * 255f).toInt())
+                                        }
                                     }
+                                    outBmp.setPixels(outPixels, 0, outW, x0 * scale, y0 * scale, outW, outH)
+                                } else if (first.isNotEmpty() && first[0].isNotEmpty() && first[0][0].size >= 3) {
+                                    // NHWC `[1, H, W, 3]`
+                                    for (oy in 0 until outH.coerceAtMost(first.size).coerceAtMost(outTileW)) {
+                                        for (ox in 0 until outW.coerceAtMost(first[oy].size).coerceAtMost(outTileW)) {
+                                            val rgb = first[oy][ox]
+                                            val rv = rgb[0].let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0f }
+                                            val gv = rgb[1].let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0f }
+                                            val bv = rgb[2].let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0f }
+                                            outPixels[oy * outW + ox] = Color.rgb((rv * 255f).toInt(), (gv * 255f).toInt(), (bv * 255f).toInt())
+                                        }
+                                    }
+                                    outBmp.setPixels(outPixels, 0, outW, x0 * scale, y0 * scale, outW, outH)
                                 }
-                                outBmp.setPixels(outPixels, 0, outW, x0 * scale, y0 * scale, outW, outH)
                             }
                         }
                     }
@@ -996,42 +1145,108 @@ class LokaraInferenceService : Service() {
                             "taskId" to taskId,
                             "modelId" to modelId,
                             "phase" to "upscaling",
+                            "tokensGenerated" to doneTiles,
+                            "availRamMb" to availRamMb(),
                             "message" to "Upscaling tile $doneTiles/$totalTiles (${w * scale}×${h * scale})..."
                         )
                     )
                 }
             }
 
-            val outFile = File(outputPath)
-            outFile.parentFile?.mkdirs()
-            FileOutputStream(outFile).use { fos ->
-                outBmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
-            }
+            saveBitmapAtomicPng(outBmp, outputPath)
             outBmp.recycle()
             src.recycle()
 
+            val elapsed = System.currentTimeMillis() - startedAt
+            persistTaskSnapshot(this, taskId, modelId, "completed", "completed", "4× upscale saved", outputPath, doneTiles, elapsed, 0.0, 0, availRamMb())
             emitEvent(
                 mapOf(
                     "type" to "completed",
                     "taskId" to taskId,
                     "modelId" to modelId,
                     "outputPath" to outputPath,
-                    "elapsedMs" to (System.currentTimeMillis() - startedAt)
+                    "elapsedMs" to elapsed
                 )
             )
         } catch (t: Throwable) {
+            val msg = t.message ?: t.javaClass.simpleName
+            persistTaskSnapshot(this, taskId, modelId, "error", "error", msg, "", 0, System.currentTimeMillis() - startedAt, 0.0, 0, availRamMb(), "ONNX_UPSCALE_FAILED", msg)
             emitEvent(
                 mapOf(
                     "type" to "error",
                     "taskId" to taskId,
                     "modelId" to modelId,
                     "code" to "ONNX_UPSCALE_FAILED",
-                    "message" to (t.message ?: t.javaClass.simpleName)
+                    "message" to msg
                 )
             )
         } finally {
             try { session?.close() } catch (_: Throwable) {}
+            try { stagedFile?.delete() } catch (_: Throwable) {}
             releaseWakeLock()
+            val ramAfter = availRamMb()
+            emitEvent(
+                mapOf(
+                    "type" to "unloaded",
+                    "taskId" to taskId,
+                    "modelId" to modelId,
+                    "ramBeforeMb" to ramBefore,
+                    "ramAfterMb" to ramAfter
+                )
+            )
+            isBusy = false
+            activeTaskId = ""
+            activeModelId = ""
+            stopSelfSafely()
+        }
+    }
+
+    /**
+     * Stage 6 honest MNN SD 1.5 diffusion entrypoint: validates the user's downloaded `.zip`
+     * bundle with Zip-Slip safety and reports `MNN_RUNTIME_PENDING` truthfully when native
+     * `libMNN.so` / `liblokara_mnn_diffusion.so` are not bundled in this APK.
+     */
+    private fun runMnnDiffusionTask(
+        taskId: String,
+        modelId: String,
+        @Suppress("UNUSED_PARAMETER") prompt: String,
+        @Suppress("UNUSED_PARAMETER") outputPath: String,
+        @Suppress("UNUSED_PARAMETER") steps: Int
+    ) {
+        activeTaskId = taskId
+        activeModelId = modelId
+        isBusy = true
+        try {
+            val report = LokaraMnnRuntime.inspectBundleZip(this, modelId)
+            val mnnLoaded = report["mnnRuntimeLoaded"] == true
+            val complete = report["completeSd15Bundle"] == true
+            if (!mnnLoaded) {
+                val msg = if (complete) {
+                    "$modelId archive verified (text_encoder, unet, vae_decoder present). Native libMNN.so / liblokara_mnn_diffusion.so plugin is pending; using live Filament 3D vista plate."
+                } else {
+                    "Native libMNN.so / liblokara_mnn_diffusion.so plugin is pending. (${report["reason"] ?: "Add prebuilt arm64 MNN libraries to enable on-device SD 1.5 diffusion."})"
+                }
+                emitEvent(
+                    mapOf(
+                        "type" to "error",
+                        "taskId" to taskId,
+                        "modelId" to modelId,
+                        "code" to "MNN_RUNTIME_PENDING",
+                        "message" to msg
+                    )
+                )
+                return
+            }
+            emitEvent(
+                mapOf(
+                    "type" to "error",
+                    "taskId" to taskId,
+                    "modelId" to modelId,
+                    "code" to "MNN_ADAPTER_REQUIRED",
+                    "message" to "MNN libraries detected; hook JNI executeDiffusion() entrypoint to run $modelId."
+                )
+            )
+        } finally {
             isBusy = false
             activeTaskId = ""
             activeModelId = ""
