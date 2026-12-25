@@ -33,11 +33,35 @@ class LokaraPipelineRouter {
   LokaraPipelineRouter._();
 
   static const Map<String, List<String>> slotPriority = {
-    'story_outline': ['gemma_4_e2b', 'phi_4_mini_3_8b', 'qwen3_5_2b'],
+    'story_outline': [
+      'minicpm5_1b',
+      'gemma_3_1b_it',
+      'gemma_4_e2b',
+      'phi_4_mini_3_8b',
+      'granite_4_0_h_1b',
+      'qwen3_5_2b',
+    ],
     'indic_translate': ['indictrans2_distilled_200m', 'gemma_4_e2b'],
-    'world_layout': ['granite_4_1_3b', 'smollm3_3b', 'qwen3_5_2b'],
-    'character_design': ['ministral_3_3b', 'gemma_4_e2b', 'qwen3_5_2b'],
-    'shot_list': ['granite_4_1_3b', 'phi_4_mini_3_8b', 'qwen3_5_2b'],
+    'world_layout': [
+      'granite_4_0_h_1b',
+      'granite_4_1_3b',
+      'minicpm5_1b',
+      'smollm3_3b',
+      'qwen3_5_2b',
+    ],
+    'character_design': [
+      'minicpm5_1b',
+      'gemma_3_1b_it',
+      'ministral_3_3b',
+      'gemma_4_e2b',
+      'qwen3_5_2b',
+    ],
+    'shot_list': [
+      'granite_4_0_h_1b',
+      'granite_4_1_3b',
+      'phi_4_mini_3_8b',
+      'qwen3_5_2b',
+    ],
     'vision_read': ['gemma_4_e2b', 'ministral_3_3b', 'smolvlm2_500m'],
     'depth_map': [
       'depth_anything_v2_small',

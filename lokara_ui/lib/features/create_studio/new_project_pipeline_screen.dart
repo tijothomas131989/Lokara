@@ -7,18 +7,21 @@ import '../../core/design_system/theme/lokara_color_tokens.dart';
 import '../../core/design_system/widgets/lokara_concept_primitives.dart';
 import '../../core/pipelines/lokara_pipeline_models.dart';
 import '../../core/pipelines/lokara_pipeline_widgets.dart';
+import '../../core/pipelines/lokara_work_session_manager.dart';
 
 /// Pipeline 1 — New Project (`project.json` + atomic workspace directories).
 class NewProjectPipelineScreen extends StatefulWidget {
   const NewProjectPipelineScreen({
     super.key,
     required this.controller,
+    this.resumeSession,
     this.onBack,
     this.onFinished,
     this.onOpenModelHub,
   });
 
   final LokaraStudioController controller;
+  final LokaraWorkSession? resumeSession;
   final VoidCallback? onBack;
   final VoidCallback? onFinished;
   final VoidCallback? onOpenModelHub;
@@ -40,8 +43,13 @@ class _NewProjectPipelineScreenState extends State<NewProjectPipelineScreen> {
   bool _seedCharacters = true;
   bool _seedScenes = true;
   bool _saving = false;
+  late String _sessionId;
+  bool _restoring = false;
 
   static const _stepLabels = ['Identity', 'Profile', 'Structure', 'Create'];
+
+  LokaraWorkSessionManager get _sessions =>
+      widget.controller.workSessionManager;
 
   @override
   void initState() {
@@ -51,10 +59,64 @@ class _NewProjectPipelineScreenState extends State<NewProjectPipelineScreen> {
       'Advanced' => LokaraQualityTier.advanced,
       _ => LokaraQualityTier.balanced,
     };
+    final existing =
+        widget.resumeSession ??
+        _sessions.latestForKind(LokaraPipelineKind.newProject);
+    _sessionId =
+        existing?.sessionId ??
+        'new_project_${DateTime.now().millisecondsSinceEpoch}';
+    if (existing != null) {
+      _restoring = true;
+      final p = existing.payload;
+      _titleCtrl.text = (p['title'] as String?) ?? '';
+      _notesCtrl.text = (p['notes'] as String?) ?? '';
+      _format = (p['format'] as String?) ?? _format;
+      _template = (p['template'] as String?) ?? _template;
+      _step = (int.tryParse(existing.stage) ?? 0).clamp(0, 3);
+      _restoring = false;
+    }
+    _titleCtrl.addListener(_persistDraft);
+    _notesCtrl.addListener(_persistDraft);
+  }
+
+  void _persistDraft() {
+    if (_restoring || _saving) return;
+    if (_titleCtrl.text.trim().isEmpty &&
+        _notesCtrl.text.trim().isEmpty &&
+        _step == 0) {
+      return;
+    }
+    final active = widget.controller.activeProject;
+    final now = DateTime.now().toUtc().toIso8601String();
+    final existing = _sessions.sessionById(_sessionId);
+    _sessions.upsertSession(
+      LokaraWorkSession(
+        sessionId: _sessionId,
+        kind: LokaraPipelineKind.newProject,
+        projectId: active.projectId,
+        projectTitle: active.title,
+        title: _titleCtrl.text.trim().isEmpty
+            ? 'New $_format'
+            : _titleCtrl.text.trim(),
+        stage: _step.toString(),
+        status: LokaraWorkStatus.draft,
+        statusMessage: 'Draft saved · step ${_step + 1}/${_stepLabels.length}',
+        progress: (_step + 1) / _stepLabels.length,
+        payload: {
+          'title': _titleCtrl.text.trim(),
+          'notes': _notesCtrl.text.trim(),
+          'format': _format,
+          'template': _template,
+        },
+        createdAtUtc: existing?.createdAtUtc ?? now,
+        updatedAtUtc: now,
+      ),
+    );
   }
 
   @override
   void dispose() {
+    _persistDraft();
     _titleCtrl.dispose();
     _notesCtrl.dispose();
     super.dispose();
@@ -83,6 +145,7 @@ class _NewProjectPipelineScreenState extends State<NewProjectPipelineScreen> {
         qualityTier: _quality.label,
         template: _template,
       );
+      _sessions.markCompleted(_sessionId);
       if (!mounted) return;
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         SnackBar(

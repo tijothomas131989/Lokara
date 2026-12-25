@@ -52,6 +52,7 @@ class LokaraAiRuntimeEvent {
     this.tokenIndex = 0,
     this.tokensGenerated = 0,
     this.elapsedMs = 0,
+    this.tokPerSec = 0.0,
     this.rssMb = 0,
     this.peakRssMb = 0,
     this.availRamMb = 0,
@@ -71,6 +72,7 @@ class LokaraAiRuntimeEvent {
   final int tokenIndex;
   final int tokensGenerated;
   final int elapsedMs;
+  final double tokPerSec;
   final int rssMb;
   final int peakRssMb;
   final int availRamMb;
@@ -91,6 +93,7 @@ class LokaraAiRuntimeEvent {
         tokenIndex: ((m['tokenIndex'] as num?) ?? 0).toInt(),
         tokensGenerated: ((m['tokensGenerated'] as num?) ?? 0).toInt(),
         elapsedMs: ((m['elapsedMs'] as num?) ?? 0).toInt(),
+        tokPerSec: ((m['tokPerSec'] as num?) ?? 0.0).toDouble(),
         rssMb: ((m['rssMb'] as num?) ?? 0).toInt(),
         peakRssMb: ((m['peakRssMb'] as num?) ?? 0).toInt(),
         availRamMb: ((m['availRamMb'] as num?) ?? 0).toInt(),
@@ -221,6 +224,36 @@ class LokaraAiRuntimeClient {
       await _method.invokeMethod<bool>('cancel');
     } on MissingPluginException {
       // No-op on non-Android host
+    }
+  }
+
+  /// Queries Android `LokaraInferenceService`'s atomic disk checkpoint for the latest task.
+  static Future<Map<String, dynamic>?> getActiveTaskState() async {
+    try {
+      final raw = await _method.invokeMapMethod<String, dynamic>(
+        'getActiveTaskState',
+      );
+      return raw;
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  /// Queries Android `LokaraInferenceService`'s atomic disk checkpoint for a specific [taskId].
+  static Future<Map<String, dynamic>?> getTaskState(String taskId) async {
+    if (taskId.isEmpty) return null;
+    try {
+      final raw = await _method.invokeMapMethod<String, dynamic>(
+        'getTaskState',
+        {'taskId': taskId},
+      );
+      return raw;
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
     }
   }
 }

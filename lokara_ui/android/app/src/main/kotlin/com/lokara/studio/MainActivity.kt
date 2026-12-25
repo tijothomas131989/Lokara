@@ -465,6 +465,13 @@ class MainActivity : FlutterActivity() {
                     LokaraInferenceService.requestCancel()
                     result.success(true)
                 }
+                "getActiveTaskState" -> {
+                    result.success(LokaraInferenceService.getActiveTaskState(this))
+                }
+                "getTaskState" -> {
+                    val tid = call.argument<String>("taskId") ?: ""
+                    result.success(if (tid.isEmpty()) null else LokaraInferenceService.getTaskState(this, tid))
+                }
                 else -> result.notImplemented()
             }
         }

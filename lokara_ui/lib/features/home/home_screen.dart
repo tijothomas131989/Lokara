@@ -5,6 +5,8 @@ import '../../core/bridge/lokara_studio_controller.dart';
 import '../../core/design_system/layout/window_size_class.dart';
 import '../../core/design_system/theme/lokara_color_tokens.dart';
 import '../../core/design_system/widgets/lokara_concept_primitives.dart';
+import '../../core/pipelines/lokara_ongoing_work_banner.dart';
+import '../../core/pipelines/lokara_work_session_manager.dart';
 
 /// Redesigned LOKARA Home page implementing `Main.dc.html` from the concept
 /// archive with 100% live [LokaraColorTokens] support across all 20 themes
@@ -21,6 +23,7 @@ class LokaraConceptHomeScreen extends StatelessWidget {
     required this.onOpenLibrary,
     required this.onOpenSettings,
     required this.onOpenDiagnostics,
+    this.onResumeWorkSession,
   });
 
   final LokaraStudioController controller;
@@ -32,6 +35,7 @@ class LokaraConceptHomeScreen extends StatelessWidget {
   final VoidCallback onOpenLibrary;
   final VoidCallback onOpenSettings;
   final VoidCallback onOpenDiagnostics;
+  final ValueChanged<LokaraWorkSession>? onResumeWorkSession;
 
   void _showNotificationsSheet(BuildContext context, List<_HomeAlert> alerts) {
     final c = LokaraColors.of(context);
@@ -250,6 +254,12 @@ class LokaraConceptHomeScreen extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              if (onResumeWorkSession != null)
+                LokaraOngoingWorkSection(
+                  manager: controller.workSessionManager,
+                  onResumeSession: onResumeWorkSession!,
+                  heading: 'Continue Working',
+                ),
               // QUICK ACTIONS
               LokaraSectionTitleBar(
                 title: 'Quick Actions',

@@ -10,6 +10,7 @@ import '../../core/design_system/widgets/lokara_concept_primitives.dart';
 import '../../core/pipelines/lokara_pipeline_models.dart';
 import '../../core/pipelines/lokara_pipeline_router.dart';
 import '../../core/pipelines/lokara_pipeline_widgets.dart';
+import '../../core/pipelines/lokara_work_session_manager.dart';
 
 /// Pipeline 3 — New Scene (staging, cast blocking, camera shots, audio cues & physics check).
 class ScenePipelineScreen extends StatefulWidget {
@@ -17,6 +18,7 @@ class ScenePipelineScreen extends StatefulWidget {
     super.key,
     required this.controller,
     this.initialBeat,
+    this.resumeSession,
     this.onBack,
     this.onOpenModelHub,
     this.onOpenWorldEditor,
@@ -25,6 +27,7 @@ class ScenePipelineScreen extends StatefulWidget {
 
   final LokaraStudioController controller;
   final LokaraStoryBeat? initialBeat;
+  final LokaraWorkSession? resumeSession;
   final VoidCallback? onBack;
   final VoidCallback? onOpenModelHub;
   final VoidCallback? onOpenWorldEditor;
@@ -43,8 +46,14 @@ class _ScenePipelineScreenState extends State<ScenePipelineScreen> {
   String _weather = 'Clear';
   LokaraSceneArtifact? _saved;
   bool _busy = false;
+  late String _sessionId;
+  bool _restoring = false;
+  bool _savedFinal = false;
 
   static const _stepLabels = ['Staging', 'Shots', 'Audio', 'Save'];
+
+  LokaraWorkSessionManager get _sessions =>
+      widget.controller.workSessionManager;
 
   @override
   void initState() {
@@ -61,10 +70,66 @@ class _ScenePipelineScreenState extends State<ScenePipelineScreen> {
           ? b.characters.join(', ')
           : 'Traveller, Deer',
     );
+    final existing =
+        widget.resumeSession ??
+        (b == null
+            ? _sessions.latestForKind(
+                LokaraPipelineKind.newScene,
+                projectId: widget.controller.activeProject.projectId,
+              )
+            : null);
+    _sessionId =
+        existing?.sessionId ?? 'scene_${DateTime.now().millisecondsSinceEpoch}';
+    if (existing != null) {
+      _restoring = true;
+      final p = existing.payload;
+      _titleCtrl.text = (p['title'] as String?) ?? _titleCtrl.text;
+      _locationCtrl.text = (p['location'] as String?) ?? _locationCtrl.text;
+      _castCtrl.text = (p['cast'] as String?) ?? _castCtrl.text;
+      _lighting = (p['lighting'] as String?) ?? _lighting;
+      _weather = (p['weather'] as String?) ?? _weather;
+      _step = (int.tryParse(existing.stage) ?? 0).clamp(0, 3);
+      _restoring = false;
+    }
+    _titleCtrl.addListener(_persistDraft);
+    _locationCtrl.addListener(_persistDraft);
+    _castCtrl.addListener(_persistDraft);
+  }
+
+  void _persistDraft() {
+    if (_restoring || _savedFinal || _busy) return;
+    final active = widget.controller.activeProject;
+    final now = DateTime.now().toUtc().toIso8601String();
+    final existing = _sessions.sessionById(_sessionId);
+    _sessions.upsertSession(
+      LokaraWorkSession(
+        sessionId: _sessionId,
+        kind: LokaraPipelineKind.newScene,
+        projectId: active.projectId,
+        projectTitle: active.title,
+        title: _titleCtrl.text.trim().isEmpty
+            ? 'Untitled Scene'
+            : _titleCtrl.text.trim(),
+        stage: _step.toString(),
+        status: LokaraWorkStatus.draft,
+        statusMessage: 'Draft saved · step ${_step + 1}/${_stepLabels.length}',
+        progress: (_step + 1) / _stepLabels.length,
+        payload: {
+          'title': _titleCtrl.text.trim(),
+          'location': _locationCtrl.text.trim(),
+          'cast': _castCtrl.text.trim(),
+          'lighting': _lighting,
+          'weather': _weather,
+        },
+        createdAtUtc: existing?.createdAtUtc ?? now,
+        updatedAtUtc: now,
+      ),
+    );
   }
 
   @override
   void dispose() {
+    if (!_savedFinal && _step > 0) _persistDraft();
     _titleCtrl.dispose();
     _locationCtrl.dispose();
     _castCtrl.dispose();
@@ -152,6 +217,8 @@ class _ScenePipelineScreenState extends State<ScenePipelineScreen> {
         widget.controller.runtimeDataDir,
         artifact,
       );
+      _savedFinal = true;
+      _sessions.markCompleted(_sessionId);
       if (!mounted) return;
       setState(() {
         _saved = artifact;

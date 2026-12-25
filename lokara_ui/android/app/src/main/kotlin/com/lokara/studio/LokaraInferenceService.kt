@@ -109,6 +109,91 @@ class LokaraInferenceService : Service() {
             )
         }
 
+        private fun recoveryDir(context: Context): File =
+            File(context.filesDir, "lokara_data/recovery/ai_tasks").apply { mkdirs() }
+
+        private fun writeJsonAtomic(file: File, json: org.json.JSONObject) {
+            try {
+                file.parentFile?.mkdirs()
+                val tmp = File(file.parentFile, "${file.name}.tmp")
+                tmp.writeText(json.toString())
+                if (!tmp.renameTo(file)) {
+                    tmp.copyTo(file, overwrite = true)
+                    tmp.delete()
+                }
+            } catch (_: Throwable) {}
+        }
+
+        private fun persistTaskSnapshot(
+            context: Context,
+            taskId: String,
+            modelId: String,
+            status: String,
+            phase: String,
+            message: String,
+            outputText: String,
+            tokensGenerated: Int,
+            elapsedMs: Long,
+            tokPerSec: Double,
+            peakRssMb: Int,
+            availRamMb: Int,
+            errorCode: String? = null,
+            errorMessage: String? = null
+        ) {
+            val obj = org.json.JSONObject().apply {
+                put("taskId", taskId)
+                put("modelId", modelId)
+                put("status", status)
+                put("phase", phase)
+                put("message", message)
+                put("outputText", outputText)
+                put("tokensGenerated", tokensGenerated)
+                put("elapsedMs", elapsedMs)
+                put("tokPerSec", tokPerSec)
+                put("peakRssMb", peakRssMb)
+                put("availRamMb", availRamMb)
+                if (errorCode != null) put("errorCode", errorCode)
+                if (errorMessage != null) put("errorMessage", errorMessage)
+                put("updatedAtMs", System.currentTimeMillis())
+            }
+            val dir = recoveryDir(context)
+            writeJsonAtomic(File(dir, "${taskId.replace(Regex("[^a-zA-Z0-9._-]"), "_")}.json"), obj)
+            writeJsonAtomic(File(dir, "active_task.json"), obj)
+        }
+
+        private fun readTaskFile(file: File): Map<String, Any?>? {
+            if (!file.exists()) return null
+            return try {
+                val j = org.json.JSONObject(file.readText())
+                mapOf(
+                    "taskId" to j.optString("taskId", ""),
+                    "modelId" to j.optString("modelId", ""),
+                    "status" to j.optString("status", ""),
+                    "phase" to j.optString("phase", ""),
+                    "message" to j.optString("message", ""),
+                    "outputText" to j.optString("outputText", ""),
+                    "tokensGenerated" to j.optInt("tokensGenerated", 0),
+                    "elapsedMs" to j.optLong("elapsedMs", 0L),
+                    "tokPerSec" to j.optDouble("tokPerSec", 0.0),
+                    "peakRssMb" to j.optInt("peakRssMb", 0),
+                    "availRamMb" to j.optInt("availRamMb", 0),
+                    "errorCode" to j.optString("errorCode", "").ifEmpty { null },
+                    "errorMessage" to j.optString("errorMessage", "").ifEmpty { null },
+                    "updatedAtMs" to j.optLong("updatedAtMs", 0L)
+                )
+            } catch (_: Throwable) {
+                null
+            }
+        }
+
+        fun getActiveTaskState(context: Context): Map<String, Any?>? =
+            readTaskFile(File(recoveryDir(context), "active_task.json"))
+
+        fun getTaskState(context: Context, taskId: String): Map<String, Any?>? {
+            val safe = taskId.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            return readTaskFile(File(recoveryDir(context), "$safe.json"))
+        }
+
         private fun emitEvent(payload: Map<String, Any?>) {
             mainHandler.post {
                 try {
@@ -281,7 +366,25 @@ class LokaraInferenceService : Service() {
 
             val uriStr = (verified["uri"] as? String) ?: ""
             val displayPath = (verified["displayPath"] as? String) ?: ""
-            val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 6)
+            // Cap at 4 threads on Android ARM CPUs: on big.LITTLE SoCs (e.g. 4x A78 + 4x A55),
+            // spawning 6 threads pulls in slow efficiency cores and stalls every barrier.
+            val threads = Runtime.getRuntime().availableProcessors().coerceIn(2, 4)
+            var lastPersistAtMs = 0L
+
+            persistTaskSnapshot(
+                context = this,
+                taskId = taskId,
+                modelId = modelId,
+                status = "running",
+                phase = "loading",
+                message = "Loading $modelId into RAM (zero-copy, $threads threads)...",
+                outputText = "",
+                tokensGenerated = 0,
+                elapsedMs = 0L,
+                tokPerSec = 0.0,
+                peakRssMb = 0,
+                availRamMb = availRamMb()
+            )
 
             emitEvent(
                 mapOf(
@@ -312,13 +415,30 @@ class LokaraInferenceService : Service() {
             }
 
             if (handle == 0L) {
+                val errMsg = "llama.cpp failed to load $modelId. Verify file is a valid GGUF and RAM headroom is sufficient."
+                persistTaskSnapshot(
+                    context = this,
+                    taskId = taskId,
+                    modelId = modelId,
+                    status = "error",
+                    phase = "error",
+                    message = errMsg,
+                    outputText = "",
+                    tokensGenerated = 0,
+                    elapsedMs = System.currentTimeMillis() - startedAt,
+                    tokPerSec = 0.0,
+                    peakRssMb = peakRssMb.toInt(),
+                    availRamMb = availRamMb(),
+                    errorCode = "LOAD_FAILED",
+                    errorMessage = errMsg
+                )
                 emitEvent(
                     mapOf(
                         "type" to "error",
                         "taskId" to taskId,
                         "modelId" to modelId,
                         "code" to "LOAD_FAILED",
-                        "message" to "llama.cpp failed to load $modelId. Verify file is a valid GGUF and RAM headroom is sufficient."
+                        "message" to errMsg
                     )
                 )
                 return
@@ -326,6 +446,7 @@ class LokaraInferenceService : Service() {
 
             activeHandle.set(handle)
             peakRssMb = LokaraLlamaRuntime.nativeGetProcessRssMb()
+            val decodeStartAt = System.currentTimeMillis()
 
             emitEvent(
                 mapOf(
@@ -335,7 +456,7 @@ class LokaraInferenceService : Service() {
                     "phase" to "generating",
                     "availRamMb" to availRamMb(),
                     "rssMb" to peakRssMb.toInt(),
-                    "message" to "Generating with $modelId..."
+                    "message" to "Generating with $modelId ($threads threads)..."
                 )
             )
             enterForeground("LOKARA AI Runtime", "Generating with $modelId...")
@@ -351,9 +472,29 @@ class LokaraInferenceService : Service() {
                     override fun onToken(piece: String, tokenIndex: Int) {
                         output.append(piece)
                         tokenCount = tokenIndex + 1
+                        val now = System.currentTimeMillis()
+                        val elapsed = (now - decodeStartAt).coerceAtLeast(1L)
+                        val tps = (tokenCount * 1000.0) / elapsed.toDouble()
                         if (tokenIndex % 24 == 0) {
                             val r = LokaraLlamaRuntime.nativeGetProcessRssMb()
                             if (r > peakRssMb) peakRssMb = r
+                        }
+                        if (now - lastPersistAtMs >= 1800L || tokenIndex == 0) {
+                            lastPersistAtMs = now
+                            persistTaskSnapshot(
+                                context = this@LokaraInferenceService,
+                                taskId = taskId,
+                                modelId = modelId,
+                                status = "running",
+                                phase = "generating",
+                                message = "Generating with $modelId (${String.format("%.1f", tps)} tok/s)",
+                                outputText = output.toString(),
+                                tokensGenerated = tokenCount,
+                                elapsedMs = now - startedAt,
+                                tokPerSec = tps,
+                                peakRssMb = peakRssMb.toInt(),
+                                availRamMb = availRamMb()
+                            )
                         }
                         emitEvent(
                             mapOf(
@@ -361,6 +502,9 @@ class LokaraInferenceService : Service() {
                                 "taskId" to taskId,
                                 "modelId" to modelId,
                                 "tokenIndex" to tokenIndex,
+                                "tokensGenerated" to tokenCount,
+                                "elapsedMs" to (now - startedAt),
+                                "tokPerSec" to tps,
                                 "text" to piece,
                                 "rssMb" to peakRssMb.toInt()
                             )
@@ -370,6 +514,24 @@ class LokaraInferenceService : Service() {
                     override fun onProgress(message: String) {
                         val r = try { LokaraLlamaRuntime.nativeGetProcessRssMb() } catch (_: Throwable) { peakRssMb }
                         if (r > peakRssMb) peakRssMb = r
+                        val now = System.currentTimeMillis()
+                        if (now - lastPersistAtMs >= 1500L) {
+                            lastPersistAtMs = now
+                            persistTaskSnapshot(
+                                context = this@LokaraInferenceService,
+                                taskId = taskId,
+                                modelId = modelId,
+                                status = "running",
+                                phase = "prefilling",
+                                message = message,
+                                outputText = output.toString(),
+                                tokensGenerated = tokenCount,
+                                elapsedMs = now - startedAt,
+                                tokPerSec = 0.0,
+                                peakRssMb = peakRssMb.toInt(),
+                                availRamMb = availRamMb()
+                            )
+                        }
                         emitEvent(
                             mapOf(
                                 "type" to "phase",
@@ -386,29 +548,66 @@ class LokaraInferenceService : Service() {
             )
 
             val elapsedMs = System.currentTimeMillis() - startedAt
+            val finalTps = if (elapsedMs > 0 && tokenCount > 0) {
+                (tokenCount * 1000.0) / elapsedMs.toDouble()
+            } else 0.0
             when (rc) {
-                0 -> emitEvent(
-                    mapOf(
-                        "type" to "completed",
-                        "taskId" to taskId,
-                        "modelId" to modelId,
-                        "outputText" to output.toString(),
-                        "tokensGenerated" to tokenCount,
-                        "elapsedMs" to elapsedMs,
-                        "peakRssMb" to peakRssMb.toInt(),
-                        "ramBeforeMb" to ramBefore
+                0 -> {
+                    persistTaskSnapshot(
+                        context = this,
+                        taskId = taskId,
+                        modelId = modelId,
+                        status = "completed",
+                        phase = "completed",
+                        message = "Completed ($tokenCount tokens, ${String.format("%.1f", finalTps)} tok/s)",
+                        outputText = output.toString(),
+                        tokensGenerated = tokenCount,
+                        elapsedMs = elapsedMs,
+                        tokPerSec = finalTps,
+                        peakRssMb = peakRssMb.toInt(),
+                        availRamMb = availRamMb()
                     )
-                )
-                1 -> emitEvent(
-                    mapOf(
-                        "type" to "cancelled",
-                        "taskId" to taskId,
-                        "modelId" to modelId,
-                        "outputText" to output.toString(),
-                        "tokensGenerated" to tokenCount,
-                        "elapsedMs" to elapsedMs
+                    emitEvent(
+                        mapOf(
+                            "type" to "completed",
+                            "taskId" to taskId,
+                            "modelId" to modelId,
+                            "outputText" to output.toString(),
+                            "tokensGenerated" to tokenCount,
+                            "elapsedMs" to elapsedMs,
+                            "tokPerSec" to finalTps,
+                            "peakRssMb" to peakRssMb.toInt(),
+                            "ramBeforeMb" to ramBefore
+                        )
                     )
-                )
+                }
+                1 -> {
+                    persistTaskSnapshot(
+                        context = this,
+                        taskId = taskId,
+                        modelId = modelId,
+                        status = "cancelled",
+                        phase = "cancelled",
+                        message = "Cancelled by user ($tokenCount tokens saved)",
+                        outputText = output.toString(),
+                        tokensGenerated = tokenCount,
+                        elapsedMs = elapsedMs,
+                        tokPerSec = finalTps,
+                        peakRssMb = peakRssMb.toInt(),
+                        availRamMb = availRamMb()
+                    )
+                    emitEvent(
+                        mapOf(
+                            "type" to "cancelled",
+                            "taskId" to taskId,
+                            "modelId" to modelId,
+                            "outputText" to output.toString(),
+                            "tokensGenerated" to tokenCount,
+                            "elapsedMs" to elapsedMs,
+                            "tokPerSec" to finalTps
+                        )
+                    )
+                }
                 else -> {
                     val detail = try { LokaraLlamaRuntime.nativeGetLastError() } catch (_: Throwable) { "" }
                     val msg = if (detail.isNotBlank()) {
@@ -416,6 +615,22 @@ class LokaraInferenceService : Service() {
                     } else {
                         "llama.cpp generation stopped with code $rc."
                     }
+                    persistTaskSnapshot(
+                        context = this,
+                        taskId = taskId,
+                        modelId = modelId,
+                        status = "error",
+                        phase = "error",
+                        message = msg,
+                        outputText = output.toString(),
+                        tokensGenerated = tokenCount,
+                        elapsedMs = elapsedMs,
+                        tokPerSec = finalTps,
+                        peakRssMb = peakRssMb.toInt(),
+                        availRamMb = availRamMb(),
+                        errorCode = "INFERENCE_FAILED_$rc",
+                        errorMessage = msg
+                    )
                     emitEvent(
                         mapOf(
                             "type" to "error",
@@ -428,13 +643,30 @@ class LokaraInferenceService : Service() {
                 }
             }
         } catch (t: Throwable) {
+            val msg = t.message ?: t.javaClass.simpleName
+            persistTaskSnapshot(
+                context = this,
+                taskId = taskId,
+                modelId = modelId,
+                status = "error",
+                phase = "error",
+                message = msg,
+                outputText = output.toString(),
+                tokensGenerated = tokenCount,
+                elapsedMs = System.currentTimeMillis() - startedAt,
+                tokPerSec = 0.0,
+                peakRssMb = peakRssMb.toInt(),
+                availRamMb = availRamMb(),
+                errorCode = "RUNTIME_EXCEPTION",
+                errorMessage = msg
+            )
             emitEvent(
                 mapOf(
                     "type" to "error",
                     "taskId" to taskId,
                     "modelId" to modelId,
                     "code" to "RUNTIME_EXCEPTION",
-                    "message" to (t.message ?: t.javaClass.simpleName)
+                    "message" to msg
                 )
             )
         } finally {

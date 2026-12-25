@@ -6,6 +6,8 @@ import '../../core/design_system/layout/window_size_class.dart';
 import '../../core/design_system/theme/lokara_color_tokens.dart';
 import '../../core/design_system/theme/lokara_gradients.dart';
 import '../../core/design_system/widgets/lokara_concept_primitives.dart';
+import '../../core/pipelines/lokara_ongoing_work_banner.dart';
+import '../../core/pipelines/lokara_work_session_manager.dart';
 
 /// Redesigned LOKARA Studio Hub implementing `Studio.dc.html` from the concept
 /// archive with 100% live [LokaraColorTokens] support across all 20 themes
@@ -25,6 +27,7 @@ class StudioProductionScreen extends StatefulWidget {
     this.onOpenTimelineEditor,
     this.onOpenLightingStudio,
     this.onOpenRenderStudio,
+    this.onResumeWorkSession,
   });
 
   final LokaraStudioController controller;
@@ -38,6 +41,7 @@ class StudioProductionScreen extends StatefulWidget {
   final VoidCallback? onOpenTimelineEditor;
   final VoidCallback? onOpenLightingStudio;
   final VoidCallback? onOpenRenderStudio;
+  final ValueChanged<LokaraWorkSession>? onResumeWorkSession;
 
   @override
   State<StudioProductionScreen> createState() => _StudioProductionScreenState();
@@ -367,6 +371,12 @@ class _StudioProductionScreenState extends State<StudioProductionScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (widget.onResumeWorkSession != null)
+                      LokaraOngoingWorkSection(
+                        manager: widget.controller.workSessionManager,
+                        onResumeSession: widget.onResumeWorkSession!,
+                        heading: 'Running & Saved Drafts',
+                      ),
                     // CONTINUE SESSION
                     LokaraSectionTitleBar(
                       title: 'Continue Session',

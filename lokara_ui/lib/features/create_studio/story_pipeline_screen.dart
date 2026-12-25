@@ -8,6 +8,7 @@ import '../../core/design_system/widgets/lokara_concept_primitives.dart';
 import '../../core/pipelines/lokara_pipeline_models.dart';
 import '../../core/pipelines/lokara_pipeline_router.dart';
 import '../../core/pipelines/lokara_pipeline_widgets.dart';
+import '../../core/pipelines/lokara_work_session_manager.dart';
 
 /// Pipeline 2 — New Story (decoupled completely from World Logic rules editor!).
 /// Saves `story/story.json` + `story/script.md` and can promote any beat into New Scene.
@@ -15,12 +16,14 @@ class StoryPipelineScreen extends StatefulWidget {
   const StoryPipelineScreen({
     super.key,
     required this.controller,
+    this.resumeSession,
     this.onBack,
     this.onOpenModelHub,
     this.onPromoteToScene,
   });
 
   final LokaraStudioController controller;
+  final LokaraWorkSession? resumeSession;
   final VoidCallback? onBack;
   final VoidCallback? onOpenModelHub;
   final ValueChanged<LokaraStoryBeat>? onPromoteToScene;
@@ -40,13 +43,72 @@ class _StoryPipelineScreenState extends State<StoryPipelineScreen> {
   String _length = '3 min';
   LokaraStoryArtifact? _generated;
   bool _busy = false;
+  late String _sessionId;
+  bool _restoring = false;
+  bool _savedFinal = false;
 
   static const _stepLabels = ['Premise', 'Outline', 'Beats', 'Save'];
+
+  LokaraWorkSessionManager get _sessions =>
+      widget.controller.workSessionManager;
 
   @override
   void initState() {
     super.initState();
-    _loadExistingStory();
+    final existing =
+        widget.resumeSession ??
+        _sessions.latestForKind(
+          LokaraPipelineKind.newStory,
+          projectId: widget.controller.activeProject.projectId,
+        );
+    _sessionId =
+        existing?.sessionId ?? 'story_${DateTime.now().millisecondsSinceEpoch}';
+    if (existing != null) {
+      _restoring = true;
+      final p = existing.payload;
+      _titleCtrl.text = (p['title'] as String?) ?? _titleCtrl.text;
+      _premiseCtrl.text = (p['premise'] as String?) ?? _premiseCtrl.text;
+      _genre = (p['genre'] as String?) ?? _genre;
+      _mood = (p['mood'] as String?) ?? _mood;
+      _length = (p['length'] as String?) ?? _length;
+      _step = (int.tryParse(existing.stage) ?? 0).clamp(0, 3);
+      _restoring = false;
+    } else {
+      _loadExistingStory();
+    }
+    _titleCtrl.addListener(_persistDraft);
+    _premiseCtrl.addListener(_persistDraft);
+  }
+
+  void _persistDraft() {
+    if (_restoring || _savedFinal || _busy) return;
+    final active = widget.controller.activeProject;
+    final now = DateTime.now().toUtc().toIso8601String();
+    final existing = _sessions.sessionById(_sessionId);
+    _sessions.upsertSession(
+      LokaraWorkSession(
+        sessionId: _sessionId,
+        kind: LokaraPipelineKind.newStory,
+        projectId: active.projectId,
+        projectTitle: active.title,
+        title: _titleCtrl.text.trim().isEmpty
+            ? 'Untitled Story'
+            : _titleCtrl.text.trim(),
+        stage: _step.toString(),
+        status: LokaraWorkStatus.draft,
+        statusMessage: 'Draft saved · step ${_step + 1}/${_stepLabels.length}',
+        progress: (_step + 1) / _stepLabels.length,
+        payload: {
+          'title': _titleCtrl.text.trim(),
+          'premise': _premiseCtrl.text.trim(),
+          'genre': _genre,
+          'mood': _mood,
+          'length': _length,
+        },
+        createdAtUtc: existing?.createdAtUtc ?? now,
+        updatedAtUtc: now,
+      ),
+    );
   }
 
   Future<void> _loadExistingStory() async {
@@ -55,6 +117,7 @@ class _StoryPipelineScreenState extends State<StoryPipelineScreen> {
       widget.controller.activeProject.projectId,
     );
     if (!mounted || existing == null) return;
+    _restoring = true;
     setState(() {
       _titleCtrl.text = existing.title;
       _premiseCtrl.text = existing.premise;
@@ -63,10 +126,12 @@ class _StoryPipelineScreenState extends State<StoryPipelineScreen> {
       _length = existing.targetLength;
       _generated = existing;
     });
+    _restoring = false;
   }
 
   @override
   void dispose() {
+    if (!_savedFinal && _step > 0) _persistDraft();
     _titleCtrl.dispose();
     _premiseCtrl.dispose();
     super.dispose();
@@ -134,6 +199,7 @@ class _StoryPipelineScreenState extends State<StoryPipelineScreen> {
       );
       _step = 1;
     });
+    _persistDraft();
   }
 
   Future<void> _saveStory() async {
@@ -145,6 +211,8 @@ class _StoryPipelineScreenState extends State<StoryPipelineScreen> {
         widget.controller.runtimeDataDir,
         story,
       );
+      _savedFinal = true;
+      _sessions.markCompleted(_sessionId);
       if (!mounted) return;
       ScaffoldMessenger.maybeOf(context)?.showSnackBar(
         SnackBar(

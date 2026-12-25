@@ -6,6 +6,7 @@ import 'dart:ui' show Locale;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 
+import '../pipelines/lokara_work_session_manager.dart';
 import 'lokara_app_settings.dart';
 import 'lokara_incident_log.dart';
 import 'lokara_language_catalog.dart';
@@ -25,6 +26,8 @@ import 'report_exporter.dart';
 class LokaraStudioController extends ChangeNotifier {
   final LokaraModelManager modelManager = LokaraModelManager();
   final LokaraLanguageManager languageManager = LokaraLanguageManager();
+  final LokaraWorkSessionManager workSessionManager =
+      LokaraWorkSessionManager();
 
   final List<LokaraProjectSummary> _projects = [
     const LokaraProjectSummary(
@@ -1196,6 +1199,7 @@ class LokaraStudioController extends ChangeNotifier {
       modelManager.syncFromRustBridge();
       languageManager.managedRootPath = dataDir;
       languageManager.attachBackgroundEvents();
+      unawaited(workSessionManager.configure(dataDir));
       final pingRaw = bridge.tryPing();
       final pingDecoded = _decodeBridgeResponse(pingRaw);
       _nativePingBanner =
@@ -4036,7 +4040,7 @@ explanation: "$safeExpl"
             : LokaraSubsystemStatus.healthy,
         severity: LokaraSeverity.low,
         summary:
-            '13 categories · 29 unique models (${modelManager.installedIds.length} ready, '
+            '13 categories · 32 unique models (${modelManager.installedIds.length} ready, '
             '${modelManager.modelLocations.values.where((l) => l.needsRelink).length} need relink, '
             '1 source-only: Anny); zero-copy phone-memory storage & SHA-256 verification wired.',
         latencyMs: 1,

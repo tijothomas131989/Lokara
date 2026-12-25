@@ -13,6 +13,7 @@ import '../../core/pipelines/lokara_ai_runtime_client.dart';
 import '../../core/pipelines/lokara_pipeline_models.dart';
 import '../../core/pipelines/lokara_world_bundle_store.dart';
 import '../../core/pipelines/lokara_world_gen_models.dart';
+import '../../core/pipelines/lokara_work_session_manager.dart';
 
 enum _WorldGenStage {
   concept,
@@ -23,14 +24,16 @@ enum _WorldGenStage {
 }
 
 /// Real end-to-end **Generate World** pipeline backed by Android `llama.cpp v1.2.0`
-/// (zero-copy SAF GGUF loading + GBNF grammar JSON output), ONNX Runtime `1.32.0`,
-/// atomic checkpoints under `projects/<id>/worlds/<worldId>/`, and the PBR viewport.
+/// (zero-copy SAF GGUF loading + fast CPU sampling), ONNX Runtime `1.32.0`,
+/// atomic checkpoints under `projects/<id>/worlds/<worldId>/`, persistent
+/// background recovery via [LokaraWorkSessionManager], and the PBR viewport.
 ///
 /// Flow:
 /// 1. Concept Entry: World Name, Concept description, **6 Theme Cards** (`Photorealistic` default), `Start`.
-/// 2. Convert input + **29-model original roster** into JSON prompt.
+/// 2. Convert input + **32-model original roster** into compact JSON prompt.
 /// 3. Check Story LLM `READY` on phone memory (else prompt Download / Import / Use Another Model).
-/// 4. Stream real story + world bible + element-to-model allocation schema from `llama.cpp`.
+/// 4. Stream real story + world bible + element-to-model allocation schema from `llama.cpp`
+///    (runs persistently in background — leaving the page never cancels or loses output!).
 /// 5. **User Read & Approve Gate** (swap/download/skip any model, inspect raw JSON, regenerate).
 /// 6. **Sequential Layer-by-Layer Builder** (`max 1 resident model`, atomic checkpoint after each layer).
 /// 7. **Final User Review Gate** (provenance audit + open assembled PBR world in World Editor).
@@ -38,12 +41,14 @@ class WorldGeneratorPipelineScreen extends StatefulWidget {
   const WorldGeneratorPipelineScreen({
     super.key,
     required this.controller,
+    this.resumeSession,
     this.onBack,
     this.onOpenModelHub,
     this.onOpenWorldEditor,
   });
 
   final LokaraStudioController controller;
+  final LokaraWorkSession? resumeSession;
   final VoidCallback? onBack;
   final VoidCallback? onOpenModelHub;
   final VoidCallback? onOpenWorldEditor;
@@ -69,14 +74,22 @@ class _WorldGeneratorPipelineScreenState
   String? _runtimeError;
   int _liveRssMb = 0;
   int _liveAvailRamMb = 0;
+  int _liveTokens = 0;
+  int _liveElapsedMs = 0;
+  double _liveTokPerSec = 0.0;
   bool _runningTask = false;
   bool _cancelRequested = false;
 
   StreamSubscription<LokaraAiRuntimeEvent>? _runtimeSub;
   Completer<LokaraAiRuntimeEvent>? _activeTaskCompleter;
   String _activeTaskId = '';
+  late String _sessionId;
+  bool _restoring = false;
 
   static const _preferredStoryModels = [
+    'minicpm5_1b',
+    'gemma_3_1b_it',
+    'granite_4_0_h_1b',
     'gemma_4_e2b',
     'phi_4_mini_3_8b',
     'qwen3_5_2b',
@@ -86,14 +99,200 @@ class _WorldGeneratorPipelineScreenState
   ];
 
   LokaraModelManager get _models => widget.controller.modelManager;
+  LokaraWorkSessionManager get _sessions =>
+      widget.controller.workSessionManager;
   List<LokaraWorldGenPlan> _savedDrafts = const [];
 
   @override
   void initState() {
     super.initState();
+    final existing =
+        widget.resumeSession ??
+        _sessions.latestForKind(
+          LokaraPipelineKind.generateWorld,
+          projectId: widget.controller.activeProject.projectId,
+        );
+    _sessionId =
+        existing?.sessionId ?? 'world_${DateTime.now().millisecondsSinceEpoch}';
     _runtimeSub = LokaraAiRuntimeClient.events().listen(_onRuntimeEvent);
+    _sessions.addListener(_onSessionsChanged);
+    _nameCtrl.addListener(_onDraftInputChanged);
+    _conceptCtrl.addListener(_onDraftInputChanged);
     _pickDefaultReadyStoryModel();
+    if (existing != null) {
+      _restoreFromSession(existing);
+    }
     _loadSavedDrafts();
+  }
+
+  void _onDraftInputChanged() {
+    if (_restoring || _stage != _WorldGenStage.concept) return;
+    final name = _nameCtrl.text.trim();
+    final concept = _conceptCtrl.text.trim();
+    if (name.isEmpty && concept.isEmpty) return;
+    _saveDraftSession(status: LokaraWorkStatus.draft, message: 'Draft saved');
+  }
+
+  void _restoreFromSession(LokaraWorkSession s) {
+    _restoring = true;
+    final p = s.payload;
+    _nameCtrl.text = (p['worldName'] as String?) ?? '';
+    _conceptCtrl.text = (p['concept'] as String?) ?? '';
+    _theme = LokaraWorldTheme.fromId(p['theme'] as String?);
+    if (p['storyModelId'] is String &&
+        (p['storyModelId'] as String).isNotEmpty) {
+      _selectedStoryModelId = p['storyModelId'] as String;
+    }
+    if (p['requestJson'] is Map) {
+      _request = LokaraWorldGenRequest.fromJson(
+        Map<String, dynamic>.from(p['requestJson'] as Map),
+      );
+    }
+    _streamedText
+      ..clear()
+      ..write(s.streamedText);
+    _activeTaskId = s.activeTaskId ?? '';
+    _activePhaseText = s.statusMessage;
+    _liveTokens = s.tokensGenerated;
+    _liveElapsedMs = s.elapsedMs;
+    _liveTokPerSec = s.tokPerSec;
+    _liveRssMb = s.rssMb;
+    _runtimeError = s.error;
+    _runningTask = s.status == LokaraWorkStatus.running;
+    _stage = switch (s.stage) {
+      'generatingStory' => _WorldGenStage.generatingStory,
+      'reviewPlan' => _WorldGenStage.reviewPlan,
+      'building' => _WorldGenStage.building,
+      'finalReview' => _WorldGenStage.finalReview,
+      _ => _WorldGenStage.concept,
+    };
+    _restoring = false;
+
+    final worldId = (p['worldId'] as String?) ?? _request?.worldId;
+    if (worldId != null && worldId.isNotEmpty) {
+      unawaited(_loadPlanIntoState(worldId, s.projectId));
+    }
+  }
+
+  Future<void> _loadPlanIntoState(String worldId, String projectId) async {
+    final loaded = await LokaraWorldBundleStore.loadPlan(
+      widget.controller.runtimeDataDir,
+      projectId,
+      worldId,
+    );
+    if (!mounted || loaded == null) return;
+    setState(() {
+      _plan = loaded;
+      if (_stage == _WorldGenStage.generatingStory && !_runningTask) {
+        _stage = loaded.approved
+            ? _WorldGenStage.building
+            : _WorldGenStage.reviewPlan;
+      }
+    });
+  }
+
+  void _onSessionsChanged() {
+    if (!mounted) return;
+    final s = _sessions.sessionById(_sessionId);
+    if (s == null) return;
+    // Sync background completions / progress even if we navigated away & came back!
+    if (_stage == _WorldGenStage.generatingStory) {
+      if (s.status == LokaraWorkStatus.readyToReview &&
+          s.stage == 'reviewPlan') {
+        final worldId = s.payload['worldId'] as String?;
+        setState(() {
+          _runningTask = false;
+          _activePhaseText = s.statusMessage;
+          _liveTokens = s.tokensGenerated;
+          _liveElapsedMs = s.elapsedMs;
+          _liveTokPerSec = s.tokPerSec;
+          _liveRssMb = s.rssMb;
+          _runtimeError = null;
+          _stage = _WorldGenStage.reviewPlan;
+        });
+        if (worldId != null && worldId.isNotEmpty) {
+          unawaited(_loadPlanIntoState(worldId, s.projectId));
+        }
+      } else if (s.status == LokaraWorkStatus.error) {
+        setState(() {
+          _runningTask = false;
+          _runtimeError = s.error ?? s.statusMessage;
+        });
+      } else if (s.status == LokaraWorkStatus.draft && _runningTask) {
+        setState(() {
+          _runningTask = false;
+          _activePhaseText = s.statusMessage;
+        });
+      } else if (s.status == LokaraWorkStatus.running &&
+          _activeTaskCompleter == null) {
+        setState(() {
+          _activePhaseText = s.statusMessage;
+          _liveTokens = s.tokensGenerated;
+          _liveElapsedMs = s.elapsedMs;
+          _liveTokPerSec = s.tokPerSec;
+          _liveRssMb = s.rssMb;
+          if (s.streamedText.length > _streamedText.length) {
+            _streamedText
+              ..clear()
+              ..write(s.streamedText);
+          }
+        });
+      }
+    }
+  }
+
+  void _saveDraftSession({
+    required LokaraWorkStatus status,
+    required String message,
+    String? taskId,
+    bool clearTaskId = false,
+    String? modelId,
+    double progress = 0.0,
+    bool immediate = false,
+  }) {
+    final activeProj = widget.controller.activeProject;
+    final title = _nameCtrl.text.trim().isNotEmpty
+        ? _nameCtrl.text.trim()
+        : 'Untitled World';
+    final now = DateTime.now().toUtc().toIso8601String();
+    final existing = _sessions.sessionById(_sessionId);
+    final payload = <String, dynamic>{
+      ...(existing?.payload ?? const <String, dynamic>{}),
+      'worldName': _nameCtrl.text.trim(),
+      'concept': _conceptCtrl.text.trim(),
+      'theme': _theme.id,
+      'storyModelId': modelId ?? _selectedStoryModelId,
+      if (_request != null) 'requestJson': _request!.toJson(),
+      if (_plan != null) 'worldId': _plan!.worldId,
+      if (_request != null) 'worldId': _request!.worldId,
+      'maxTokens': 768,
+    };
+    _sessions.upsertSession(
+      LokaraWorkSession(
+        sessionId: _sessionId,
+        kind: LokaraPipelineKind.generateWorld,
+        projectId: activeProj.projectId,
+        projectTitle: activeProj.title,
+        title: title,
+        stage: _stage.name,
+        status: status,
+        statusMessage: message,
+        progress: progress,
+        activeTaskId: clearTaskId ? null : (taskId ?? existing?.activeTaskId),
+        activeModelId:
+            modelId ?? existing?.activeModelId ?? _selectedStoryModelId,
+        tokensGenerated: _liveTokens,
+        elapsedMs: _liveElapsedMs,
+        tokPerSec: _liveTokPerSec,
+        rssMb: _liveRssMb,
+        streamedText: _streamedText.toString(),
+        error: _runtimeError,
+        payload: payload,
+        createdAtUtc: existing?.createdAtUtc ?? now,
+        updatedAtUtc: now,
+      ),
+      immediate: immediate,
+    );
   }
 
   Future<void> _loadSavedDrafts() async {
@@ -107,6 +306,9 @@ class _WorldGeneratorPipelineScreenState
 
   @override
   void dispose() {
+    // IMPORTANT: Never cancel active background inference on navigation!
+    // LokaraWorkSessionManager keeps listening and persists the finished plan.
+    _sessions.removeListener(_onSessionsChanged);
     _runtimeSub?.cancel();
     _nameCtrl.dispose();
     _conceptCtrl.dispose();
@@ -135,6 +337,9 @@ class _WorldGeneratorPipelineScreenState
       if (ev.text != null) {
         _streamedText.write(ev.text);
       }
+      if (ev.tokensGenerated > 0) _liveTokens = ev.tokensGenerated;
+      if (ev.elapsedMs > 0) _liveElapsedMs = ev.elapsedMs;
+      if (ev.tokPerSec > 0) _liveTokPerSec = ev.tokPerSec;
       if (ev.rssMb > 0) _liveRssMb = ev.rssMb;
       if (ev.tokenIndex % 4 == 0) {
         setState(() {});
@@ -143,6 +348,9 @@ class _WorldGeneratorPipelineScreenState
         ev.type == 'cancelled' ||
         ev.type == 'error') {
       if (ev.peakRssMb > 0) _liveRssMb = ev.peakRssMb;
+      if (ev.tokPerSec > 0) _liveTokPerSec = ev.tokPerSec;
+      if (ev.elapsedMs > 0) _liveElapsedMs = ev.elapsedMs;
+      if (ev.tokensGenerated > 0) _liveTokens = ev.tokensGenerated;
       if (_activeTaskCompleter != null && !_activeTaskCompleter!.isCompleted) {
         _activeTaskCompleter!.complete(ev);
       }
@@ -378,26 +586,47 @@ class _WorldGeneratorPipelineScreenState
       _plan = null;
       _runtimeError = null;
       _streamedText.clear();
+      _liveTokens = 0;
+      _liveElapsedMs = 0;
+      _liveTokPerSec = 0.0;
       _activePhaseText = 'Probing native llama.cpp runtime...';
       _runningTask = true;
       _cancelRequested = false;
       _stage = _WorldGenStage.generatingStory;
     });
+    _saveDraftSession(
+      status: LokaraWorkStatus.running,
+      message: 'Probing native llama.cpp runtime...',
+      modelId: storyModelId,
+      progress: 0.05,
+      immediate: true,
+    );
 
     // 3. Probe real native Android llama.cpp runtime (ZERO fake fallback output!).
     final probe = await LokaraAiRuntimeClient.probe();
     if (!mounted) return;
     if (probe == null || !probe.llamaAvailable) {
+      final errMsg = probe == null
+          ? 'Native AI runtime is unavailable on this host. Run this APK on an arm64-v8a Android device to execute llama.cpp.'
+          : 'Native liblokara_llama.so failed to load: ${probe.llamaError ?? 'unknown error'}.';
       setState(() {
         _runningTask = false;
-        _runtimeError = probe == null
-            ? 'Native AI runtime is unavailable on this host. Run this APK on an arm64-v8a Android device to execute llama.cpp.'
-            : 'Native liblokara_llama.so failed to load: ${probe.llamaError ?? 'unknown error'}.';
+        _runtimeError = errMsg;
       });
+      _saveDraftSession(
+        status: LokaraWorkStatus.error,
+        message: errMsg,
+        modelId: storyModelId,
+        clearTaskId: true,
+        immediate: true,
+      );
       return;
     }
 
-    // 4. Launch real foreground llama.cpp inference with GBNF JSON grammar!
+    // 4. Launch real foreground llama.cpp inference in fast CPU mode!
+    // Uses grammar='' so Qwen3.5 (248,320 vocab) never stalls checking GBNF regex
+    // against a quarter-million tokens per step; LokaraWorldGenPlan.parseFromLlmOutput
+    // safely extracts JSON from raw or markdown-fenced output.
     final taskId = 'story_${DateTime.now().millisecondsSinceEpoch}';
     final completer = Completer<LokaraAiRuntimeEvent>();
     setState(() {
@@ -406,6 +635,14 @@ class _WorldGeneratorPipelineScreenState
       _liveAvailRamMb = probe.availRamMb;
       _liveRssMb = probe.processRssMb;
     });
+    _saveDraftSession(
+      status: LokaraWorkStatus.running,
+      message: 'Loading $storyModelId into RAM...',
+      taskId: taskId,
+      modelId: storyModelId,
+      progress: 0.08,
+      immediate: true,
+    );
 
     try {
       final compactPrompt = request.toLlmPromptJson();
@@ -414,18 +651,20 @@ class _WorldGeneratorPipelineScreenState
         modelId: storyModelId,
         systemPrompt: LokaraWorldGenGrammar.storyArchitectSystemPrompt,
         userPrompt: compactPrompt,
-        grammar: LokaraWorldGenGrammar.jsonObjectGbnf,
-        maxTokens: 1600,
-        contextTokens: 4096,
+        grammar: '',
+        maxTokens: 768,
+        contextTokens: 2048,
         temperature: 0.35,
       );
       final done = await completer.future;
       if (!mounted) return;
+      _activeTaskCompleter = null;
 
       if (done.type == 'cancelled') {
         setState(() {
           _runningTask = false;
-          _runtimeError = 'Generation cancelled by user.';
+          _runtimeError =
+              'Generation paused. Your draft is saved to resume anytime.';
         });
         return;
       }
@@ -456,12 +695,28 @@ class _WorldGeneratorPipelineScreenState
         _runningTask = false;
         _stage = _WorldGenStage.reviewPlan;
       });
+      _saveDraftSession(
+        status: LokaraWorkStatus.readyToReview,
+        message: 'World story & plan ready — review & approve',
+        clearTaskId: true,
+        modelId: storyModelId,
+        progress: 1.0,
+        immediate: true,
+      );
     } catch (e) {
       if (!mounted) return;
+      _activeTaskCompleter = null;
       setState(() {
         _runningTask = false;
         _runtimeError = e.toString();
       });
+      _saveDraftSession(
+        status: LokaraWorkStatus.error,
+        message: e.toString(),
+        clearTaskId: true,
+        modelId: storyModelId,
+        immediate: true,
+      );
     }
   }
 
@@ -740,9 +995,9 @@ class _WorldGeneratorPipelineScreenState
           modelId: targetId,
           systemPrompt: 'You are a specialist 3D environment agent contributing one layer to an approved world. Respond strictly with valid JSON.',
           userPrompt: layerUserPrompt,
-          grammar: LokaraWorldGenGrammar.jsonObjectGbnf,
-          maxTokens: 1024,
-          contextTokens: 4096,
+          grammar: '',
+          maxTokens: 640,
+          contextTokens: 2048,
           temperature: 0.3,
         );
         final done = await comp.future;
@@ -1199,11 +1454,31 @@ class _WorldGeneratorPipelineScreenState
                 runSpacing: 6,
                 children: [
                   _metaChip(context, 'Theme: ${_theme.title}'),
+                  if (_liveTokens > 0)
+                    _metaChip(context, 'Tokens: $_liveTokens'),
+                  if (_liveTokPerSec > 0)
+                    _metaChip(
+                      context,
+                      'Speed: ${_liveTokPerSec.toStringAsFixed(1)} tok/s',
+                    ),
+                  if (_liveElapsedMs > 0)
+                    _metaChip(
+                      context,
+                      'Elapsed: ${(_liveElapsedMs / 1000).round()}s',
+                    ),
                   if (_liveAvailRamMb > 0)
                     _metaChip(context, 'Free RAM: $_liveAvailRamMb MB'),
                   if (_liveRssMb > 0) _metaChip(context, 'RSS: $_liveRssMb MB'),
                 ],
               ),
+              if (_runningTask) ...[
+                const SizedBox(height: 8),
+                Text(
+                  'Runs in background — you can go back anytime & continue from Home, Projects, or Studio.',
+                  style: Theme.of(context).textTheme.labelSmall
+                      ?.copyWith(color: c.textSecondary),
+                ),
+              ],
               if (_runtimeError != null) ...[
                 const SizedBox(height: 10),
                 Text(

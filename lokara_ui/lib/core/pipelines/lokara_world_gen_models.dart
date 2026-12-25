@@ -144,6 +144,20 @@ class LokaraRosterModelEntry {
     'status': status,
     'note': note,
   };
+
+  factory LokaraRosterModelEntry.fromJson(Map<String, dynamic> j) =>
+      LokaraRosterModelEntry(
+        modelId: (j['model_id'] as String?) ?? '',
+        name: (j['name'] as String?) ?? '',
+        primaryCategory: (j['category'] as String?) ?? 'Story',
+        capabilities: ((j['capabilities'] as List<dynamic>?) ?? const [])
+            .map((e) => e.toString())
+            .toList(),
+        ramMb: ((j['ram_mb'] as num?) ?? 1024).toInt(),
+        runtimeId: (j['runtime'] as String?) ?? 'llama.cpp',
+        status: (j['status'] as String?) ?? 'NOT_DOWNLOADED',
+        note: (j['note'] as String?) ?? '',
+      );
 }
 
 /// Structured request JSON sent from the Generate World screen to the loaded Story LLM.
@@ -198,15 +212,45 @@ class LokaraWorldGenRequest {
         'Then emit an ordered execution_steps array assigning every world-creation layer (terrain/hydrology layout, micro materials/flora/props, lighting/atmosphere, optional photoreal plate & depth map, and final PBR scene assembly) strictly to model_id values from available_model_roster.',
   };
 
+  factory LokaraWorldGenRequest.fromJson(Map<String, dynamic> j) {
+    final user = (j['user_input'] as Map<String, dynamic>?) ?? const {};
+    final budget = (j['device_budget'] as Map<String, dynamic>?) ?? const {};
+    final rawRoster =
+        (j['available_model_roster'] as List<dynamic>?) ?? const [];
+    return LokaraWorldGenRequest(
+      worldId: (j['world_id'] as String?) ?? 'world_draft',
+      worldName: (user['world_name'] as String?) ?? 'Untitled World',
+      concept: (user['concept'] as String?) ?? '',
+      theme: LokaraWorldTheme.fromId(user['theme'] as String?),
+      languageCode: (user['language'] as String?) ?? 'en',
+      totalRamMb: ((budget['total_ram_mb'] as num?) ?? 8192).toInt(),
+      availRamMb: ((budget['available_ram_mb'] as num?) ?? 3072).toInt(),
+      qualityTier: (budget['quality_tier'] as String?) ?? 'Balanced',
+      roster: rawRoster
+          .whereType<Map<dynamic, dynamic>>()
+          .map(
+            (e) =>
+                LokaraRosterModelEntry.fromJson(Map<String, dynamic>.from(e)),
+          )
+          .toList(),
+      createdAtUtc:
+          (j['created_at_utc'] as String?) ??
+          DateTime.now().toUtc().toIso8601String(),
+    );
+  }
+
   String toPrettyJson() => const JsonEncoder.withIndent('  ').convert(toJson());
 
   /// Compact, token-budgeted JSON sent directly to on-device `llama.cpp` models.
   ///
-  /// Keeps prompt under ~450–650 tokens (10× smaller than pretty-printed 29-model
-  /// audit JSON) so 4096-ctx mobile LLMs never hit context overflow (`-3`) and
-  /// prefill fast on phone CPUs while leaving ~1600+ tokens for rich output.
+  /// Keeps prompt under ~450–650 tokens (10× smaller than pretty-printed
+  /// audit JSON) so mobile LLMs never hit context overflow (`-3`) and
+  /// prefill fast on phone CPUs while leaving room for rich output.
   String toLlmPromptJson() {
     const worldRelevantIds = {
+      'minicpm5_1b',
+      'gemma_3_1b_it',
+      'granite_4_0_h_1b',
       'qwen3_5_2b',
       'gemma_4_e2b',
       'granite_4_1_3b',
@@ -230,7 +274,7 @@ class LokaraWorldGenRequest {
       if (r.status == 'READY' || worldRelevantIds.contains(r.modelId)) {
         compactModels.add([
           r.modelId,
-          r.capabilities.take(3).join(','),
+          r.capabilities.take(2).join(','),
           r.status,
         ]);
       }
@@ -257,7 +301,7 @@ class LokaraWorldGenRequest {
     });
   }
 
-  /// Builds the exact honest roster straight from [LokaraModelManager]'s 29 original models.
+  /// Builds the exact honest roster straight from [LokaraModelManager]'s catalog models.
   static List<LokaraRosterModelEntry> buildRoster(LokaraModelManager manager) {
     final out = <LokaraRosterModelEntry>[];
     for (final m in manager.catalog) {
@@ -313,6 +357,26 @@ class LokaraWorldGenRequest {
 
   static List<String> _capabilitiesFor(LokaraModelMetadata m) =>
       switch (m.modelId) {
+        'minicpm5_1b' => [
+          'story',
+          'world_layout',
+          'character_design',
+          'shot_list',
+          'fast_mobile_story',
+        ],
+        'gemma_3_1b_it' => [
+          'story',
+          'narration_script',
+          'dialogue',
+          'multilingual',
+          'fast_mobile_story',
+        ],
+        'granite_4_0_h_1b' => [
+          'structured_world_layout',
+          'story',
+          'shot_list',
+          'fast_mobile_json',
+        ],
         'gemma_4_e2b' => [
           'story',
           'world_bible',

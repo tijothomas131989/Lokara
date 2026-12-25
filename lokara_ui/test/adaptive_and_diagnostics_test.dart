@@ -16,8 +16,10 @@ import 'package:lokara_ui/core/design_system/theme/lokara_theme_family.dart';
 import 'package:lokara_ui/core/design_system/widgets/lokara_feedback.dart';
 import 'package:lokara_ui/core/pipelines/lokara_pipeline_models.dart';
 import 'package:lokara_ui/core/pipelines/lokara_pipeline_router.dart';
+import 'package:lokara_ui/core/pipelines/lokara_ongoing_work_banner.dart';
 import 'package:lokara_ui/core/pipelines/lokara_world_bundle_store.dart';
 import 'package:lokara_ui/core/pipelines/lokara_world_gen_models.dart';
+import 'package:lokara_ui/core/pipelines/lokara_work_session_manager.dart';
 import 'package:lokara_ui/features/create_studio/character_pipeline_screen.dart';
 import 'package:lokara_ui/features/create_studio/create_studio_screen.dart';
 import 'package:lokara_ui/features/create_studio/environment_pipeline_screen.dart';
@@ -4430,7 +4432,7 @@ void main() {
         'Link File',
         'Auto-Setup',
         'Plan',
-        'All Models (29)',
+        'All Models (32)',
         'Qwen3.5 2B',
         'Gemma 4 E2B',
         'Granite 4.1 3B',
@@ -5126,9 +5128,21 @@ void main() {
 
   test('Zero-duplicate 13-category model catalog integrity and phone-memory location model', () {
     const catalog = LokaraModelManager.exactConceptCatalog21;
-    expect(catalog.length, 29);
+    expect(catalog.length, 32);
     final ids = catalog.map((m) => m.modelId).toSet();
-    expect(ids.length, 29);
+    expect(ids.length, 32);
+
+    // 3 newly added verified <1 GB fast story/world models
+    for (final fastId in const [
+      'minicpm5_1b',
+      'gemma_3_1b_it',
+      'granite_4_0_h_1b',
+    ]) {
+      expect(ids.contains(fastId), isTrue, reason: fastId);
+      final meta = catalog.firstWhere((m) => m.modelId == fastId);
+      expect(meta.hasVerifiedPin, isTrue, reason: '$fastId pin');
+      expect(meta.downloadSizeMb, lessThan(1024), reason: '$fastId < 1 GB');
+    }
 
     // Only one Qwen kept (Qwen3.5 2B); dropped legacy duplicates absent
     final qwenIds = ids.where((id) => id.contains('qwen')).toList();
@@ -5605,7 +5619,7 @@ void main() {
     },
   );
 
-  test('Generate World JSON prompt includes all 29 original models, theme rules, and honest statuses', () {
+  test('Generate World JSON prompt includes all 32 catalog models, theme rules, and honest statuses', () {
     expect(LokaraWorldTheme.values.length, 6);
     expect(LokaraWorldTheme.photorealistic.disallowLowPoly, isTrue);
     expect(LokaraWorldTheme.cartoon.disallowLowPoly, isFalse);
@@ -5784,6 +5798,103 @@ void main() {
         expect(find.text(card), findsOneWidget);
       }
       expect(find.text('Start'), findsOneWidget);
+    },
+  );
+
+  test('LokaraWorkSessionManager persists running/draft sessions atomically across restart', () async {
+    final tmp = await Directory.systemTemp.createTemp('lokara_recovery_test');
+    addTearDown(() async {
+      if (tmp.existsSync()) await tmp.delete(recursive: true);
+    });
+
+    final mgr1 = LokaraWorkSessionManager();
+    await mgr1.configure(tmp.path);
+    mgr1.upsertSession(
+      const LokaraWorkSession(
+        sessionId: 'world_sess_1',
+        kind: LokaraPipelineKind.generateWorld,
+        projectId: 'p1',
+        projectTitle: 'Coastline',
+        title: 'Sea View Valley',
+        stage: 'generatingStory',
+        status: LokaraWorkStatus.running,
+        statusMessage: 'Generating · 120 tok · 4.2 tok/s',
+        progress: 0.45,
+        activeTaskId: 'story_123',
+        activeModelId: 'minicpm5_1b',
+        tokensGenerated: 120,
+        elapsedMs: 28000,
+        tokPerSec: 4.2,
+        streamedText: '{"story":{"title":"Sea View Valley"',
+        payload: {'worldName': 'Sea View Valley', 'theme': 'photorealistic'},
+        createdAtUtc: '2026-12-25T10:00:00Z',
+        updatedAtUtc: '2026-12-25T10:00:28Z',
+      ),
+      immediate: true,
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+
+    // Simulate closing and reopening app with fresh manager reading disk.
+    final mgr2 = LokaraWorkSessionManager();
+    await mgr2.configure(tmp.path);
+    expect(mgr2.activeSessions.length, 1);
+    final restored = mgr2.activeSessions.single;
+    expect(restored.sessionId, 'world_sess_1');
+    expect(restored.title, 'Sea View Valley');
+    expect(restored.activeModelId, 'minicpm5_1b');
+    expect(restored.tokensGenerated, 120);
+    expect(restored.streamedText, contains('Sea View Valley'));
+
+    mgr2.markCompleted('world_sess_1');
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(mgr2.activeSessions, isEmpty);
+    mgr1.dispose();
+    mgr2.dispose();
+  });
+
+  testWidgets(
+    'LokaraOngoingWorkSection renders running and draft cards and triggers resume callback',
+    (tester) async {
+      final mgr = LokaraWorkSessionManager();
+      addTearDown(mgr.dispose);
+      mgr.upsertSession(
+        const LokaraWorkSession(
+          sessionId: 'char_1',
+          kind: LokaraPipelineKind.createCharacter,
+          projectId: 'p1',
+          projectTitle: 'Main',
+          title: 'Captain Asha',
+          stage: '2',
+          status: LokaraWorkStatus.draft,
+          statusMessage: 'Draft saved · step 3/5',
+          progress: 0.6,
+          createdAtUtc: '2026-12-25T10:00:00Z',
+          updatedAtUtc: '2026-12-25T10:01:00Z',
+        ),
+      );
+      LokaraWorkSession? resumed;
+      final theme = LokaraThemeFactory.buildThemeData(
+        family: LokaraThemeFamily.values.first,
+        mode: LokaraThemeMode.dark,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: Scaffold(
+            body: LokaraOngoingWorkSection(
+              manager: mgr,
+              onResumeSession: (s) => resumed = s,
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Continue Working'), findsOneWidget);
+      expect(find.text('Captain Asha'), findsOneWidget);
+      expect(find.text('Resume'), findsOneWidget);
+      await tester.tap(find.text('Resume'));
+      await tester.pump();
+      expect(resumed?.sessionId, 'char_1');
     },
   );
 }

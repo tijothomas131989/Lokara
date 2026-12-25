@@ -11,6 +11,7 @@ import '../../core/design_system/widgets/lokara_concept_primitives.dart';
 import '../../core/pipelines/lokara_pipeline_models.dart';
 import '../../core/pipelines/lokara_pipeline_router.dart';
 import '../../core/pipelines/lokara_pipeline_widgets.dart';
+import '../../core/pipelines/lokara_work_session_manager.dart';
 
 /// Pipeline 5 — Create Character & Animation (identity, rig preset, optional cut-out/portrait,
 /// voice preview, motion pack -> hands off directly into CharacterStudioScreen).
@@ -18,12 +19,14 @@ class CharacterPipelineScreen extends StatefulWidget {
   const CharacterPipelineScreen({
     super.key,
     required this.controller,
+    this.resumeSession,
     this.onBack,
     this.onOpenModelHub,
     this.onOpenCharacterStudio,
   });
 
   final LokaraStudioController controller;
+  final LokaraWorkSession? resumeSession;
   final VoidCallback? onBack;
   final VoidCallback? onOpenModelHub;
   final VoidCallback? onOpenCharacterStudio;
@@ -50,11 +53,84 @@ class _CharacterPipelineScreenState extends State<CharacterPipelineScreen> {
   final Set<String> _animations = {'Idle', 'Walk', 'Speak', 'Look Around'};
   LokaraCharacterArtifact? _saved;
   bool _busy = false;
+  late String _sessionId;
+  bool _restoring = false;
+  bool _savedFinal = false;
 
   static const _stepLabels = ['Identity', 'Rig', 'Voice', 'Motion', 'Save'];
 
+  LokaraWorkSessionManager get _sessions =>
+      widget.controller.workSessionManager;
+
+  @override
+  void initState() {
+    super.initState();
+    final existing =
+        widget.resumeSession ??
+        _sessions.latestForKind(
+          LokaraPipelineKind.createCharacter,
+          projectId: widget.controller.activeProject.projectId,
+        );
+    _sessionId =
+        existing?.sessionId ?? 'char_${DateTime.now().millisecondsSinceEpoch}';
+    if (existing != null) {
+      _restoring = true;
+      final p = existing.payload;
+      _nameCtrl.text = (p['name'] as String?) ?? _nameCtrl.text;
+      _roleCtrl.text = (p['role'] as String?) ?? _roleCtrl.text;
+      _traitsCtrl.text = (p['traits'] as String?) ?? _traitsCtrl.text;
+      _outfitCtrl.text = (p['outfit'] as String?) ?? _outfitCtrl.text;
+      _lineCtrl.text = (p['line'] as String?) ?? _lineCtrl.text;
+      _ageGroup = (p['ageGroup'] as String?) ?? _ageGroup;
+      _heightCm = ((p['heightCm'] as num?) ?? _heightCm).toInt();
+      _buildType = (p['buildType'] as String?) ?? _buildType;
+      _step = (int.tryParse(existing.stage) ?? 0).clamp(0, 4);
+      _restoring = false;
+    }
+    _nameCtrl.addListener(_persistDraft);
+    _roleCtrl.addListener(_persistDraft);
+    _traitsCtrl.addListener(_persistDraft);
+    _outfitCtrl.addListener(_persistDraft);
+    _lineCtrl.addListener(_persistDraft);
+  }
+
+  void _persistDraft() {
+    if (_restoring || _savedFinal || _busy) return;
+    final active = widget.controller.activeProject;
+    final now = DateTime.now().toUtc().toIso8601String();
+    final existing = _sessions.sessionById(_sessionId);
+    _sessions.upsertSession(
+      LokaraWorkSession(
+        sessionId: _sessionId,
+        kind: LokaraPipelineKind.createCharacter,
+        projectId: active.projectId,
+        projectTitle: active.title,
+        title: _nameCtrl.text.trim().isEmpty
+            ? 'New Character'
+            : _nameCtrl.text.trim(),
+        stage: _step.toString(),
+        status: LokaraWorkStatus.draft,
+        statusMessage: 'Draft saved · step ${_step + 1}/${_stepLabels.length}',
+        progress: (_step + 1) / _stepLabels.length,
+        payload: {
+          'name': _nameCtrl.text.trim(),
+          'role': _roleCtrl.text.trim(),
+          'traits': _traitsCtrl.text.trim(),
+          'outfit': _outfitCtrl.text.trim(),
+          'line': _lineCtrl.text.trim(),
+          'ageGroup': _ageGroup,
+          'heightCm': _heightCm,
+          'buildType': _buildType,
+        },
+        createdAtUtc: existing?.createdAtUtc ?? now,
+        updatedAtUtc: now,
+      ),
+    );
+  }
+
   @override
   void dispose() {
+    if (!_savedFinal && _step > 0) _persistDraft();
     _nameCtrl.dispose();
     _roleCtrl.dispose();
     _traitsCtrl.dispose();
@@ -117,6 +193,8 @@ class _CharacterPipelineScreenState extends State<CharacterPipelineScreen> {
         widget.controller.runtimeDataDir,
         artifact,
       );
+      _savedFinal = true;
+      _sessions.markCompleted(_sessionId);
       if (!mounted) return;
       setState(() {
         _saved = artifact;

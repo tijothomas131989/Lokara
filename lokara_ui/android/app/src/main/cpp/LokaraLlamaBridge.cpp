@@ -342,7 +342,11 @@ Java_com_lokara_studio_LokaraLlamaRuntime_nativeGenerate(
         return -3;
     }
 
-    // Build sampler chain with optional GBNF grammar for guaranteed valid JSON.
+    // Build sampler chain.
+    // When GBNF grammar is empty (fast CPU draft mode), skip the expensive per-token
+    // full-vocab grammar scan (Qwen3.5 has 248,320 tokens) and apply top_k(40) first.
+    // When grammar is explicitly requested (strict JSON retry), apply grammar before
+    // top_k so valid JSON tokens are never accidentally pruned.
     auto sparams = llama_sampler_chain_default_params();
     llama_sampler * smpl = llama_sampler_chain_init(sparams);
     if (!grammar.empty()) {
@@ -353,6 +357,7 @@ Java_com_lokara_studio_LokaraLlamaRuntime_nativeGenerate(
             LOGE("Warning: failed to initialize GBNF grammar; falling back to unconstrained sampling");
         }
     }
+    llama_sampler_chain_add(smpl, llama_sampler_init_top_k(40));
     llama_sampler_chain_add(smpl, llama_sampler_init_top_p(0.92f, 1));
     llama_sampler_chain_add(smpl, llama_sampler_init_temp(temperature > 0.0f ? temperature : 0.35f));
     llama_sampler_chain_add(smpl, llama_sampler_init_dist(LLAMA_DEFAULT_SEED));

@@ -10,6 +10,8 @@ import '../../core/design_system/widgets/lokara_cards.dart';
 import '../../core/design_system/widgets/lokara_concept_primitives.dart';
 import '../../core/design_system/widgets/lokara_feedback.dart';
 import '../../core/l10n/lokara_strings.dart';
+import '../../core/pipelines/lokara_ongoing_work_banner.dart';
+import '../../core/pipelines/lokara_work_session_manager.dart';
 
 enum _ProjectMenuAction {
   inspectStructure,
@@ -34,6 +36,7 @@ class ProjectsHomeScreen extends StatefulWidget {
     this.onOpenStudio,
     this.onOpenSettings,
     this.onOpenDiagnostics,
+    this.onResumeWorkSession,
   });
 
   final LokaraStudioController controller;
@@ -43,6 +46,7 @@ class ProjectsHomeScreen extends StatefulWidget {
   final VoidCallback? onOpenStudio;
   final VoidCallback? onOpenSettings;
   final VoidCallback? onOpenDiagnostics;
+  final ValueChanged<LokaraWorkSession>? onResumeWorkSession;
 
   @override
   State<ProjectsHomeScreen> createState() => _ProjectsHomeScreenState();
@@ -255,6 +259,12 @@ class _ProjectsHomeScreenState extends State<ProjectsHomeScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (widget.onResumeWorkSession != null)
+                      LokaraOngoingWorkSection(
+                        manager: controller.workSessionManager,
+                        onResumeSession: widget.onResumeWorkSession!,
+                        heading: 'Ongoing & Saved Work',
+                      ),
                     if (controller.lastBridgeError != null) ...[
                       LokaraErrorView(
                         title: s.runtimeErrorTitle,

@@ -42,6 +42,7 @@ import '../features/studio_hub/studio_hub_screens.dart';
 import '../features/studio_hub/timeline_editor_screen.dart';
 import '../features/world_editor/world_editor_screen.dart';
 import '../features/world_logic/agents_logic_screen.dart';
+import '../core/pipelines/lokara_work_session_manager.dart';
 import '../features/world_logic/world_logic_screen.dart';
 
 class LokaraApp extends StatefulWidget {
@@ -60,6 +61,7 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
   bool _viewingAgentsLogic = false;
   String? _createSubpage;
   LokaraStoryBeat? _promotedBeat;
+  LokaraWorkSession? _activeResumeSession;
   String? _studioSubpage;
   String? _settingsSubpage;
   final List<int> _tabHistory = <int>[];
@@ -137,7 +139,30 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
     if (state == AppLifecycleState.resumed) {
       _studioController.modelManager.syncModelLocationsFromAndroid();
       _studioController.modelManager.syncActiveBackgroundJobs();
+      _studioController.workSessionManager.reconcileWithNativeRuntime();
     }
+  }
+
+  void _resumeWorkSession(LokaraWorkSession session) {
+    if (_studioController.activeProject.projectId != session.projectId) {
+      for (final p in _studioController.projects) {
+        if (p.projectId == session.projectId) {
+          _studioController.selectProject(p.projectId);
+          break;
+        }
+      }
+    }
+    setState(() {
+      _selectedIndex = 2;
+      _viewingProjectDetail = false;
+      _viewingAgentsLogic = false;
+      _studioSubpage = null;
+      _settingsSubpage = null;
+      _viewportFullscreen = false;
+      _promotedBeat = null;
+      _activeResumeSession = session;
+      _createSubpage = session.kind.routeKey;
+    });
   }
 
   @override
@@ -159,6 +184,7 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
       _viewingAgentsLogic = false;
       _createSubpage = null;
       _promotedBeat = null;
+      _activeResumeSession = null;
       _studioSubpage = null;
       _settingsSubpage = null;
       _viewportFullscreen = false;
@@ -406,6 +432,7 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
                     onOpenLibrary: () => _selectTab(4),
                     onOpenSettings: () => _selectTab(7),
                     onOpenDiagnostics: _openDiagnostics,
+                    onResumeWorkSession: _resumeWorkSession,
                   ),
                   1 =>
                     _viewingProjectDetail
@@ -483,16 +510,22 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
                             onOpenStudio: () => _selectTab(3),
                             onOpenSettings: () => _selectTab(7),
                             onOpenDiagnostics: _openDiagnostics,
+                            onResumeWorkSession: _resumeWorkSession,
                           ),
                   2 => switch (_createSubpage) {
                     'new_project' => NewProjectPipelineScreen(
                       controller: _studioController,
-                      onBack: () => setState(() => _createSubpage = null),
+                      resumeSession: _activeResumeSession,
+                      onBack: () => setState(() {
+                        _activeResumeSession = null;
+                        _createSubpage = null;
+                      }),
                       onOpenModelHub: () => setState(() {
                         _selectedIndex = 7;
                         _settingsSubpage = 'model_hub';
                       }),
                       onFinished: () => setState(() {
+                        _activeResumeSession = null;
                         _createSubpage = null;
                         _selectedIndex = 1;
                         _viewingProjectDetail = true;
@@ -500,12 +533,17 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
                     ),
                     'new_story' => StoryPipelineScreen(
                       controller: _studioController,
-                      onBack: () => setState(() => _createSubpage = null),
+                      resumeSession: _activeResumeSession,
+                      onBack: () => setState(() {
+                        _activeResumeSession = null;
+                        _createSubpage = null;
+                      }),
                       onOpenModelHub: () => setState(() {
                         _selectedIndex = 7;
                         _settingsSubpage = 'model_hub';
                       }),
                       onPromoteToScene: (beat) => setState(() {
+                        _activeResumeSession = null;
                         _promotedBeat = beat;
                         _createSubpage = 'new_scene';
                       }),
@@ -513,8 +551,10 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
                     'new_scene' => ScenePipelineScreen(
                       controller: _studioController,
                       initialBeat: _promotedBeat,
+                      resumeSession: _activeResumeSession,
                       onBack: () => setState(() {
                         _promotedBeat = null;
+                        _activeResumeSession = null;
                         _createSubpage = null;
                       }),
                       onOpenModelHub: () => setState(() {
@@ -529,7 +569,11 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
                     ),
                     'generate_world' => WorldGeneratorPipelineScreen(
                       controller: _studioController,
-                      onBack: () => setState(() => _createSubpage = null),
+                      resumeSession: _activeResumeSession,
+                      onBack: () => setState(() {
+                        _activeResumeSession = null;
+                        _createSubpage = null;
+                      }),
                       onOpenModelHub: () => setState(() {
                         _selectedIndex = 7;
                         _settingsSubpage = 'model_hub';
@@ -538,7 +582,11 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
                     ),
                     'create_character' => CharacterPipelineScreen(
                       controller: _studioController,
-                      onBack: () => setState(() => _createSubpage = null),
+                      resumeSession: _activeResumeSession,
+                      onBack: () => setState(() {
+                        _activeResumeSession = null;
+                        _createSubpage = null;
+                      }),
                       onOpenModelHub: () => setState(() {
                         _selectedIndex = 7;
                         _settingsSubpage = 'model_hub';
@@ -550,7 +598,11 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
                     ),
                     'create_environment' => EnvironmentPipelineScreen(
                       controller: _studioController,
-                      onBack: () => setState(() => _createSubpage = null),
+                      resumeSession: _activeResumeSession,
+                      onBack: () => setState(() {
+                        _activeResumeSession = null;
+                        _createSubpage = null;
+                      }),
                       onOpenModelHub: () => setState(() {
                         _selectedIndex = 7;
                         _settingsSubpage = 'model_hub';
@@ -667,6 +719,7 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
                           setState(() => _studioSubpage = 'lighting'),
                       onOpenRenderStudio: () =>
                           setState(() => _studioSubpage = 'render'),
+                      onResumeWorkSession: _resumeWorkSession,
                     ),
                   },
                   4 => LokaraLibraryHubScreen(

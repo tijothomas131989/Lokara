@@ -419,6 +419,12 @@ class LokaraModelManager extends ChangeNotifier {
   static String? inferCatalogModelId(String fileName) {
     final norm = fileName.toLowerCase().replaceAll(RegExp(r'[^a-z0-9]+'), '');
     const rules = <(String, String)>[
+      ('minicpm51b', 'minicpm5_1b'),
+      ('minicpm5', 'minicpm5_1b'),
+      ('gemma31bit', 'gemma_3_1b_it'),
+      ('gemma31b', 'gemma_3_1b_it'),
+      ('granite40h1b', 'granite_4_0_h_1b'),
+      ('granite40h', 'granite_4_0_h_1b'),
       ('qwen352b', 'qwen3_5_2b'),
       ('qwen35', 'qwen3_5_2b'),
       ('gemma4e2b', 'gemma_4_e2b'),
@@ -690,34 +696,60 @@ class LokaraModelManager extends ChangeNotifier {
         'Story Planner',
         'Story',
         isLow
-            ? const ['qwen3_5_2b']
-            : const ['gemma_4_e2b', 'phi_4_mini_3_8b', 'qwen3_5_2b'],
+            ? const ['minicpm5_1b', 'gemma_3_1b_it', 'qwen3_5_2b']
+            : const [
+                'minicpm5_1b',
+                'gemma_3_1b_it',
+                'gemma_4_e2b',
+                'phi_4_mini_3_8b',
+                'qwen3_5_2b',
+              ],
       ),
       (
         'world_builder',
         'World Builder',
         'World',
         isLow
-            ? const ['qwen3_5_2b']
+            ? const ['granite_4_0_h_1b', 'minicpm5_1b', 'qwen3_5_2b']
             : isMid
-            ? const ['smollm3_3b', 'granite_4_1_3b', 'qwen3_5_2b']
-            : const ['granite_4_1_3b', 'smollm3_3b', 'qwen3_5_2b'],
+            ? const [
+                'granite_4_0_h_1b',
+                'smollm3_3b',
+                'granite_4_1_3b',
+                'qwen3_5_2b',
+              ]
+            : const [
+                'granite_4_1_3b',
+                'granite_4_0_h_1b',
+                'smollm3_3b',
+                'qwen3_5_2b',
+              ],
       ),
       (
         'character_director',
         'Character Builder',
         'Character',
         isLow
-            ? const ['qwen3_5_2b']
-            : const ['ministral_3_3b', 'gemma_4_e2b', 'qwen3_5_2b'],
+            ? const ['minicpm5_1b', 'gemma_3_1b_it', 'qwen3_5_2b']
+            : const [
+                'ministral_3_3b',
+                'minicpm5_1b',
+                'gemma_4_e2b',
+                'qwen3_5_2b',
+              ],
       ),
       (
         'camera_director',
         'Camera Director',
         'Camera',
         isLow
-            ? const ['qwen3_5_2b']
-            : const ['granite_4_1_3b', 'phi_4_mini_3_8b', 'qwen3_5_2b'],
+            ? const ['granite_4_0_h_1b', 'qwen3_5_2b']
+            : const [
+                'granite_4_0_h_1b',
+                'granite_4_1_3b',
+                'phi_4_mini_3_8b',
+                'qwen3_5_2b',
+              ],
       ),
       (
         'vision_analyzer',
@@ -1385,10 +1417,100 @@ class LokaraModelManager extends ChangeNotifier {
 
   /// LOKARA 13-Category Zero-Duplicate Catalogue (22 Dec 2026):
   /// - 7 shared core files fill Categories 1–5 + listening in 7 (13.4 GB total vs 28.6 GB old).
-  /// - 26 unique phone files + 3 laptop Studio Packs = 29 entries, zero duplicates.
+  /// - 29 unique phone files + 3 laptop Studio Packs = 32 entries, zero duplicates.
   /// - One model resident in RAM at a time; files live on Phone Memory & load on demand.
+  /// - Includes 3 verified sub-1GB fast Story & Narration-Script GGUF models for phone CPUs.
   /// - Every download URL & SHA-256 below was live-verified against Hugging Face.
   static const List<LokaraModelMetadata> exactConceptCatalog21 = [
+    // =========================================================================
+    // FAST < 1 GB STORY, SCRIPT & WORLD MODELS (3 verified GGUF files)
+    // =========================================================================
+    LokaraModelMetadata(
+      modelId: 'minicpm5_1b',
+      displayName: 'MiniCPM5 1B',
+      taskCategory: 'Story',
+      categories: ['Story', 'World', 'Character', 'Camera'],
+      agentRole: 'story_planner',
+      badge: 'Fast · <1 GB',
+      publisher: 'OpenBMB',
+      version: '5-1b',
+      fileFormat: 'gguf',
+      quantization: 'Q4_K_M',
+      downloadSizeMb: 656,
+      downloadSizeLabel: '688 MB',
+      estimatedRamMb: 1280,
+      estimatedRamLabel: '~1.3 GB RAM',
+      licenseSpdx: 'Apache-2.0',
+      licenseLabel: 'Apache 2.0',
+      runtimeId: 'llama.cpp',
+      contextCapacity: 32768,
+      recommendationReason: 'Fastest Apache-2.0 <1 GB story, narration-script & structured-JSON writer for Android CPUs.',
+      compatibilityUncertainty: 'Compact 1B model — best for focused story drafts; Malayalam quality is untested.',
+      limitations: [
+        'Text-only; pair with Kokoro 82M or Android TTS for spoken narration.',
+      ],
+      defaultInstalledHint: false,
+      downloadUrl: 'https://huggingface.co/openbmb/MiniCPM5-1B-GGUF/resolve/main/MiniCPM5-1B-Q4_K_M.gguf',
+      expectedSha256:
+          '81b64d05a23b17b34c475f42b3e72fbde62d4b92cc34541f7a8031d0752deafa',
+    ),
+    LokaraModelMetadata(
+      modelId: 'gemma_3_1b_it',
+      displayName: 'Gemma 3 1B IT',
+      taskCategory: 'Story',
+      categories: ['Story', 'Character'],
+      agentRole: 'story_planner',
+      badge: 'Gemma · <1 GB',
+      publisher: 'Google',
+      version: '3-1b-it',
+      fileFormat: 'gguf',
+      quantization: 'Q4_K_M',
+      downloadSizeMb: 769,
+      downloadSizeLabel: '806 MB',
+      estimatedRamMb: 1350,
+      estimatedRamLabel: '~1.4 GB RAM',
+      licenseSpdx: 'Gemma',
+      licenseLabel: 'Gemma Terms',
+      runtimeId: 'llama.cpp',
+      contextCapacity: 32768,
+      recommendationReason: 'Smallest Google Gemma 1B for fast story writing, dialogue & narration scripts (140+ languages).',
+      compatibilityUncertainty: 'Uses Google Gemma Terms (not Apache 2.0). Text-only; Malayalam quality is untested.',
+      limitations: [
+        'Text-only; pair with Kokoro 82M or Android TTS for spoken narration.',
+      ],
+      defaultInstalledHint: false,
+      downloadUrl: 'https://huggingface.co/unsloth/gemma-3-1b-it-GGUF/resolve/main/gemma-3-1b-it-Q4_K_M.gguf',
+      expectedSha256:
+          '8270790f3ab69fdfe860b7b64008d9a19986d8df7e407bb018184caa08798ebd',
+    ),
+    LokaraModelMetadata(
+      modelId: 'granite_4_0_h_1b',
+      displayName: 'Granite 4.0 H 1B',
+      taskCategory: 'World',
+      categories: ['World', 'Story', 'Camera'],
+      agentRole: 'world_builder',
+      badge: 'JSON · <1 GB',
+      publisher: 'IBM',
+      version: '4.0-h-1b',
+      fileFormat: 'gguf',
+      quantization: 'IQ4_XS',
+      downloadSizeMb: 789,
+      downloadSizeLabel: '828 MB',
+      estimatedRamMb: 1400,
+      estimatedRamLabel: '~1.4 GB RAM',
+      licenseSpdx: 'Apache-2.0',
+      licenseLabel: 'Apache 2.0',
+      runtimeId: 'llama.cpp',
+      contextCapacity: 32768,
+      recommendationReason: 'Fast Apache-2.0 hybrid 1B model tuned for structured world rules, JSON plans & shot lists.',
+      compatibilityUncertainty:
+          'English & major global languages; Malayalam quality is untested.',
+      limitations: ['Lighter creative prose than 3B+ models.'],
+      defaultInstalledHint: false,
+      downloadUrl: 'https://huggingface.co/unsloth/granite-4.0-h-1b-GGUF/resolve/main/granite-4.0-h-1b-IQ4_XS.gguf',
+      expectedSha256:
+          '07f96c187f4e149603309672658dbcf5fa193e4f3cea2e44cd979f20456dc0ce',
+    ),
     // =========================================================================
     // SHARED CORE (7 unique files — Categories 1 to 5 + Listening in 7)
     // =========================================================================
