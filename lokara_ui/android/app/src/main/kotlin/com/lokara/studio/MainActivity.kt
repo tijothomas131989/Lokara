@@ -405,6 +405,67 @@ class MainActivity : FlutterActivity() {
             }
         )
 
+        val aiCh = MethodChannel(messenger, "com.lokara.studio/ai_runtime")
+        aiCh.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "probeRuntime" -> result.success(LokaraInferenceService.probeRuntime(this))
+                "runLlm" -> {
+                    val intent = Intent(this, LokaraInferenceService::class.java).apply {
+                        action = LokaraInferenceService.ACTION_RUN_LLM
+                        putExtra(LokaraInferenceService.EXTRA_TASK_ID, call.argument<String>("taskId") ?: "")
+                        putExtra(LokaraInferenceService.EXTRA_MODEL_ID, call.argument<String>("modelId") ?: "")
+                        putExtra(LokaraInferenceService.EXTRA_SYSTEM_PROMPT, call.argument<String>("systemPrompt") ?: "")
+                        putExtra(LokaraInferenceService.EXTRA_USER_PROMPT, call.argument<String>("userPrompt") ?: "")
+                        putExtra(LokaraInferenceService.EXTRA_GRAMMAR, call.argument<String>("grammar") ?: "")
+                        putExtra(LokaraInferenceService.EXTRA_MAX_TOKENS, call.argument<Int>("maxTokens") ?: 1400)
+                        putExtra(LokaraInferenceService.EXTRA_CONTEXT_TOKENS, call.argument<Int>("contextTokens") ?: 4096)
+                        putExtra(
+                            LokaraInferenceService.EXTRA_TEMPERATURE,
+                            (call.argument<Number>("temperature")?.toFloat()) ?: 0.35f
+                        )
+                    }
+                    try {
+                        LokaraInferenceService.startForegroundSafe(this, intent)
+                        result.success(true)
+                    } catch (t: Throwable) {
+                        result.error("AI_START_FAILED", t.message ?: "Unable to start AI runtime service.", null)
+                    }
+                }
+                "runOnnxDepth" -> {
+                    val intent = Intent(this, LokaraInferenceService::class.java).apply {
+                        action = LokaraInferenceService.ACTION_RUN_ONNX_DEPTH
+                        putExtra(LokaraInferenceService.EXTRA_TASK_ID, call.argument<String>("taskId") ?: "")
+                        putExtra(LokaraInferenceService.EXTRA_MODEL_ID, call.argument<String>("modelId") ?: "")
+                        putExtra(LokaraInferenceService.EXTRA_INPUT_IMAGE_PATH, call.argument<String>("inputImagePath") ?: "")
+                        putExtra(LokaraInferenceService.EXTRA_OUTPUT_PATH, call.argument<String>("outputPath") ?: "")
+                    }
+                    try {
+                        LokaraInferenceService.startForegroundSafe(this, intent)
+                        result.success(true)
+                    } catch (t: Throwable) {
+                        result.error("DEPTH_START_FAILED", t.message ?: "Unable to start depth runtime service.", null)
+                    }
+                }
+                "cancel" -> {
+                    LokaraInferenceService.requestCancel()
+                    result.success(true)
+                }
+                else -> result.notImplemented()
+            }
+        }
+
+        EventChannel(messenger, "com.lokara.studio/ai_runtime_events").setStreamHandler(
+            object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    LokaraInferenceService.eventSink = events
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    LokaraInferenceService.eventSink = null
+                }
+            }
+        )
+
         val msCh = MethodChannel(messenger, "com.lokara.studio/model_storage")
         msCh.setMethodCallHandler { call, result ->
             when (call.method) {
@@ -568,6 +629,7 @@ class MainActivity : FlutterActivity() {
     override fun onLowMemory() {
         super.onLowMemory()
         viewportPlugin?.onHostPause()
+        LokaraInferenceService.requestCancel()
         mainHandler.post {
             runtimeEnvChannel?.invokeMethod(
                 "onMemoryPressure",

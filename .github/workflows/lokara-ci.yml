@@ -58,16 +58,15 @@ jobs:
         with:
           channel: stable
 
-      - name: Build Rust Native FFI Libraries for Android (arm64-v8a & x86_64)
+      - name: Build Rust Native FFI Library for Android (arm64-v8a)
         working-directory: lokara_core
         run: |
           if [ -z "${ANDROID_NDK_HOME:-}" ] && [ -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk" ]; then
             export ANDROID_NDK_HOME="$(ls -d ${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk/* | sort -V | tail -n 1)"
           fi
           echo "Using ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-unset}"
-          cargo ndk -t arm64-v8a -t x86_64 -o ../lokara_ui/android/app/src/main/jniLibs build --release -p lokara_bridge
+          cargo ndk -t arm64-v8a -o ../lokara_ui/android/app/src/main/jniLibs build --release -p lokara_bridge
           ls -lh ../lokara_ui/android/app/src/main/jniLibs/arm64-v8a/liblokara_bridge.so
-          ls -lh ../lokara_ui/android/app/src/main/jniLibs/x86_64/liblokara_bridge.so
 
       - name: Decode Permanent Release Keystore (if configured in Secrets)
         id: keystore
@@ -95,7 +94,7 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Bootstrap Gradle Wrapper & Build Android Release APKs
+      - name: Bootstrap Gradle Wrapper & Build Android Release APK (arm64-v8a)
         working-directory: lokara_ui
         env:
           LOKARA_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
@@ -110,9 +109,8 @@ jobs:
           chmod +x android/gradlew
           flutter pub get
           BUILD_NUM=$((100 + ${{ github.run_number }}))
-          echo "Building APKs with monotonic versionCode=${BUILD_NUM} (signing=${{ steps.keystore.outputs.mode }})"
-          flutter build apk --release --build-number="${BUILD_NUM}" --split-per-abi --target-platform android-arm64,android-x64
-          flutter build apk --release --build-number="${BUILD_NUM}" --target-platform android-arm64,android-x64
+          echo "Building arm64-v8a APK with monotonic versionCode=${BUILD_NUM} (signing=${{ steps.keystore.outputs.mode }})"
+          flutter build apk --release --build-number="${BUILD_NUM}" --target-platform android-arm64
           ls -lh build/app/outputs/flutter-apk/
 
       - name: Upload Android APK Artifacts
@@ -121,6 +119,4 @@ jobs:
           name: lokara-android-apks
           path: |
             lokara_ui/build/app/outputs/flutter-apk/app-release.apk
-            lokara_ui/build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
-            lokara_ui/build/app/outputs/flutter-apk/app-x86_64-release.apk
           retention-days: 30

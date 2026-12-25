@@ -265,6 +265,31 @@ class LokaraPlatformChannels {
     }
   }
 
+  /// Applies Generate World's approved PBR rendering profile, lighting mood,
+  /// sun elevation, fog density, shadows, and tone mapping directly to the live viewport.
+  static Future<bool> applyWorldPbrBundle({
+    required String themeId,
+    required String environmentMood,
+    required double sunElevationDeg,
+    required double fogDensity,
+    required String toneMapping,
+    bool shadowsEnabled = true,
+  }) async {
+    try {
+      return await _viewportChannel.invokeMethod<bool>('applyWorldPbrBundle', {
+            'theme': themeId,
+            'environmentMood': environmentMood,
+            'sunElevationDeg': sunElevationDeg,
+            'fogDensity': fogDensity,
+            'toneMapping': toneMapping,
+            'shadowsEnabled': shadowsEnabled,
+          }) ??
+          false;
+    } on MissingPluginException {
+      return false;
+    }
+  }
+
   static Future<void> setShowAxes(bool showAxes) async {
     try {
       await _viewportChannel.invokeMethod<void>('setShowAxes', {

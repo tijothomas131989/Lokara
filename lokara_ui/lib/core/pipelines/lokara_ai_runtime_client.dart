@@ -1,0 +1,205 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
+
+/// Probe result from Android's `LokaraInferenceService` (`com.lokara.studio/ai_runtime`).
+class LokaraAiRuntimeProbe {
+  const LokaraAiRuntimeProbe({
+    required this.llamaAvailable,
+    this.llamaError,
+    required this.onnxAvailable,
+    required this.filamentAvailable,
+    required this.busy,
+    required this.availRamMb,
+    required this.totalRamMb,
+    required this.processRssMb,
+  });
+
+  final bool llamaAvailable;
+  final String? llamaError;
+  final bool onnxAvailable;
+  final bool filamentAvailable;
+  final bool busy;
+  final int availRamMb;
+  final int totalRamMb;
+  final int processRssMb;
+
+  factory LokaraAiRuntimeProbe.fromMap(Map<String, dynamic> m) =>
+      LokaraAiRuntimeProbe(
+        llamaAvailable: (m['llamaAvailable'] as bool?) ?? false,
+        llamaError: m['llamaError'] as String?,
+        onnxAvailable: (m['onnxAvailable'] as bool?) ?? false,
+        filamentAvailable: (m['filamentAvailable'] as bool?) ?? false,
+        busy: (m['busy'] as bool?) ?? false,
+        availRamMb: ((m['availRamMb'] as num?) ?? 0).toInt(),
+        totalRamMb: ((m['totalRamMb'] as num?) ?? 0).toInt(),
+        processRssMb: ((m['processRssMb'] as num?) ?? 0).toInt(),
+      );
+}
+
+/// Real event emitted by `LokaraInferenceService` over `com.lokara.studio/ai_runtime_events`.
+class LokaraAiRuntimeEvent {
+  const LokaraAiRuntimeEvent({
+    required this.type,
+    required this.taskId,
+    required this.modelId,
+    this.phase,
+    this.message,
+    this.code,
+    this.text,
+    this.outputText,
+    this.outputPath,
+    this.tokenIndex = 0,
+    this.tokensGenerated = 0,
+    this.elapsedMs = 0,
+    this.rssMb = 0,
+    this.peakRssMb = 0,
+    this.availRamMb = 0,
+    this.ramBeforeMb = 0,
+    this.ramAfterMb = 0,
+  });
+
+  final String type; // phase | token | completed | cancelled | error | unloaded
+  final String taskId;
+  final String modelId;
+  final String? phase;
+  final String? message;
+  final String? code;
+  final String? text;
+  final String? outputText;
+  final String? outputPath;
+  final int tokenIndex;
+  final int tokensGenerated;
+  final int elapsedMs;
+  final int rssMb;
+  final int peakRssMb;
+  final int availRamMb;
+  final int ramBeforeMb;
+  final int ramAfterMb;
+
+  factory LokaraAiRuntimeEvent.fromMap(Map<dynamic, dynamic> m) =>
+      LokaraAiRuntimeEvent(
+        type: (m['type'] as String?) ?? '',
+        taskId: (m['taskId'] as String?) ?? '',
+        modelId: (m['modelId'] as String?) ?? '',
+        phase: m['phase'] as String?,
+        message: m['message'] as String?,
+        code: m['code'] as String?,
+        text: m['text'] as String?,
+        outputText: m['outputText'] as String?,
+        outputPath: m['outputPath'] as String?,
+        tokenIndex: ((m['tokenIndex'] as num?) ?? 0).toInt(),
+        tokensGenerated: ((m['tokensGenerated'] as num?) ?? 0).toInt(),
+        elapsedMs: ((m['elapsedMs'] as num?) ?? 0).toInt(),
+        rssMb: ((m['rssMb'] as num?) ?? 0).toInt(),
+        peakRssMb: ((m['peakRssMb'] as num?) ?? 0).toInt(),
+        availRamMb: ((m['availRamMb'] as num?) ?? 0).toInt(),
+        ramBeforeMb: ((m['ramBeforeMb'] as num?) ?? 0).toInt(),
+        ramAfterMb: ((m['ramAfterMb'] as num?) ?? 0).toInt(),
+      );
+}
+
+/// Real Dart client for Android's `LokaraInferenceService` (`llama.cpp v1.2.0` + `ONNX Runtime 1.32.0`).
+/// Uses a cached broadcast `EventChannel` so multiple screens can observe safely without starving events.
+class LokaraAiRuntimeClient {
+  LokaraAiRuntimeClient._();
+
+  static const MethodChannel _method = MethodChannel(
+    'com.lokara.studio/ai_runtime',
+  );
+  static const EventChannel _events = EventChannel(
+    'com.lokara.studio/ai_runtime_events',
+  );
+
+  static Stream<LokaraAiRuntimeEvent>? _sharedStream;
+
+  static Stream<LokaraAiRuntimeEvent> events() {
+    if (_sharedStream != null) return _sharedStream!;
+    final controller = StreamController<LokaraAiRuntimeEvent>.broadcast();
+    _events.receiveBroadcastStream().listen(
+      (event) {
+        if (event is Map) {
+          controller.add(LokaraAiRuntimeEvent.fromMap(event));
+        }
+      },
+      onError: (_) {},
+      cancelOnError: false,
+    );
+    _sharedStream = controller.stream;
+    return _sharedStream!;
+  }
+
+  static Future<LokaraAiRuntimeProbe?> probe() async {
+    try {
+      final raw = await _method.invokeMapMethod<String, dynamic>(
+        'probeRuntime',
+      );
+      if (raw == null) return null;
+      return LokaraAiRuntimeProbe.fromMap(raw);
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
+
+  /// Starts a real foreground `llama.cpp` inference task on Android.
+  /// Resolves when the service accepts the job; tokens & final text arrive on [events()].
+  static Future<String> runLlm({
+    required String taskId,
+    required String modelId,
+    required String systemPrompt,
+    required String userPrompt,
+    String grammar = '',
+    int maxTokens = 1600,
+    int contextTokens = 4096,
+    double temperature = 0.35,
+  }) async {
+    try {
+      await _method.invokeMethod<bool>('runLlm', {
+        'taskId': taskId,
+        'modelId': modelId,
+        'systemPrompt': systemPrompt,
+        'userPrompt': userPrompt,
+        'grammar': grammar,
+        'maxTokens': maxTokens,
+        'contextTokens': contextTokens,
+        'temperature': temperature,
+      });
+      return taskId;
+    } on MissingPluginException {
+      throw StateError(
+        'Native llama.cpp runtime is only available on Android builds with liblokara_llama.so.',
+      );
+    }
+  }
+
+  static Future<String> runOnnxDepth({
+    required String taskId,
+    required String modelId,
+    required String inputImagePath,
+    required String outputPath,
+  }) async {
+    try {
+      await _method.invokeMethod<bool>('runOnnxDepth', {
+        'taskId': taskId,
+        'modelId': modelId,
+        'inputImagePath': inputImagePath,
+        'outputPath': outputPath,
+      });
+      return taskId;
+    } on MissingPluginException {
+      throw StateError(
+        'Native ONNX Runtime is only available on Android builds.',
+      );
+    }
+  }
+
+  static Future<void> cancelActive() async {
+    try {
+      await _method.invokeMethod<bool>('cancel');
+    } on MissingPluginException {
+      // No-op on non-Android host
+    }
+  }
+}

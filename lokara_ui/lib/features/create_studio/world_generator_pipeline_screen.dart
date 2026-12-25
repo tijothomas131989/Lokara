@@ -1,18 +1,39 @@
-import 'dart:convert';
-import 'dart:math';
+import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
 
-import '../../core/bridge/lokara_native_bridge.dart';
+import '../../core/bridge/lokara_model_hub.dart';
+import '../../core/bridge/lokara_platform_channels.dart';
 import '../../core/bridge/lokara_studio_controller.dart';
 import '../../core/design_system/layout/window_size_class.dart';
 import '../../core/design_system/theme/lokara_color_tokens.dart';
 import '../../core/design_system/widgets/lokara_concept_primitives.dart';
+import '../../core/pipelines/lokara_ai_runtime_client.dart';
 import '../../core/pipelines/lokara_pipeline_models.dart';
-import '../../core/pipelines/lokara_pipeline_router.dart';
-import '../../core/pipelines/lokara_pipeline_widgets.dart';
+import '../../core/pipelines/lokara_world_bundle_store.dart';
+import '../../core/pipelines/lokara_world_gen_models.dart';
 
-/// Pipeline 4 — Generate World (seed, territories, hydrology, biome, Rust validation -> WorldEditor).
+enum _WorldGenStage {
+  concept,
+  generatingStory,
+  reviewPlan,
+  building,
+  finalReview,
+}
+
+/// Real end-to-end **Generate World** pipeline backed by Android `llama.cpp v1.2.0`
+/// (zero-copy SAF GGUF loading + GBNF grammar JSON output), ONNX Runtime `1.32.0`,
+/// atomic checkpoints under `projects/<id>/worlds/<worldId>/`, and the PBR viewport.
+///
+/// Flow:
+/// 1. Concept Entry: World Name, Concept description, **6 Theme Cards** (`Photorealistic` default), `Start`.
+/// 2. Convert input + **29-model original roster** into JSON prompt.
+/// 3. Check Story LLM `READY` on phone memory (else prompt Download / Import / Use Another Model).
+/// 4. Stream real story + world bible + element-to-model allocation schema from `llama.cpp`.
+/// 5. **User Read & Approve Gate** (swap/download/skip any model, inspect raw JSON, regenerate).
+/// 6. **Sequential Layer-by-Layer Builder** (`max 1 resident model`, atomic checkpoint after each layer).
+/// 7. **Final User Review Gate** (provenance audit + open assembled PBR world in World Editor).
 class WorldGeneratorPipelineScreen extends StatefulWidget {
   const WorldGeneratorPipelineScreen({
     super.key,
@@ -34,386 +55,1580 @@ class WorldGeneratorPipelineScreen extends StatefulWidget {
 
 class _WorldGeneratorPipelineScreenState
     extends State<WorldGeneratorPipelineScreen> {
-  final _titleCtrl = TextEditingController(text: 'Waterfall Valley World');
-  final _promptCtrl = TextEditingController(
-    text: 'Connected mountain valleys with a winding river, pine forest ridges, stone trail, and timber watchtower.',
-  );
-  int _step = 0;
-  int _seed = 42817;
-  String _layout = '2×2 Territories';
-  String _terrain = 'Mountain Valley';
-  String _hydrology = 'River & Waterfall';
-  String _biome = 'Temperate Forest';
-  String _arch = 'Timber & Stone';
-  LokaraWorldArtifact? _built;
-  bool _busy = false;
+  final _nameCtrl = TextEditingController();
+  final _conceptCtrl = TextEditingController();
 
-  static const _stepLabels = ['Concept', 'Terrain', 'Systems', 'Build'];
+  _WorldGenStage _stage = _WorldGenStage.concept;
+  LokaraWorldTheme _theme = LokaraWorldTheme.photorealistic;
+  String? _selectedStoryModelId;
+
+  LokaraWorldGenRequest? _request;
+  LokaraWorldGenPlan? _plan;
+  String _activePhaseText = '';
+  final StringBuffer _streamedText = StringBuffer();
+  String? _runtimeError;
+  int _liveRssMb = 0;
+  int _liveAvailRamMb = 0;
+  bool _runningTask = false;
+  bool _cancelRequested = false;
+
+  StreamSubscription<LokaraAiRuntimeEvent>? _runtimeSub;
+  Completer<LokaraAiRuntimeEvent>? _activeTaskCompleter;
+  String _activeTaskId = '';
+
+  static const _preferredStoryModels = [
+    'gemma_4_e2b',
+    'phi_4_mini_3_8b',
+    'qwen3_5_2b',
+    'granite_4_1_3b',
+    'smollm3_3b',
+    'ministral_3_3b',
+  ];
+
+  LokaraModelManager get _models => widget.controller.modelManager;
+
+  @override
+  void initState() {
+    super.initState();
+    _runtimeSub = LokaraAiRuntimeClient.events().listen(_onRuntimeEvent);
+    _pickDefaultReadyStoryModel();
+  }
 
   @override
   void dispose() {
-    _titleCtrl.dispose();
-    _promptCtrl.dispose();
+    _runtimeSub?.cancel();
+    _nameCtrl.dispose();
+    _conceptCtrl.dispose();
     super.dispose();
   }
 
-  Future<void> _generateWorld() async {
-    setState(() => _busy = true);
+  void _pickDefaultReadyStoryModel() {
+    for (final id in _preferredStoryModels) {
+      if (_models.isInstalled(id)) {
+        _selectedStoryModelId = id;
+        return;
+      }
+    }
+    _selectedStoryModelId = _preferredStoryModels.first;
+  }
+
+  void _onRuntimeEvent(LokaraAiRuntimeEvent ev) {
+    if (!mounted || ev.taskId != _activeTaskId) return;
+    if (ev.type == 'phase') {
+      setState(() {
+        _activePhaseText = ev.message ?? ev.phase ?? '';
+        if (ev.availRamMb > 0) _liveAvailRamMb = ev.availRamMb;
+        if (ev.rssMb > 0) _liveRssMb = ev.rssMb;
+      });
+    } else if (ev.type == 'token') {
+      if (ev.text != null) {
+        _streamedText.write(ev.text);
+      }
+      if (ev.rssMb > 0) _liveRssMb = ev.rssMb;
+      if (ev.tokenIndex % 4 == 0) {
+        setState(() {});
+      }
+    } else if (ev.type == 'completed' ||
+        ev.type == 'cancelled' ||
+        ev.type == 'error') {
+      if (ev.peakRssMb > 0) _liveRssMb = ev.peakRssMb;
+      if (_activeTaskCompleter != null && !_activeTaskCompleter!.isCompleted) {
+        _activeTaskCompleter!.complete(ev);
+      }
+    } else if (ev.type == 'unloaded') {
+      if (ev.ramAfterMb > 0) {
+        setState(() => _liveAvailRamMb = ev.ramAfterMb);
+      }
+    }
+  }
+
+  List<LokaraModelMetadata> _readyGgufModels() => _models.catalog
+      .where(
+        (m) => m.runtimeId == 'llama.cpp' && _models.isInstalled(m.modelId),
+      )
+      .toList();
+
+  Future<String?> _showMissingModelSheet({
+    required String targetModelId,
+    required String roleLabel,
+    bool allowSkip = false,
+  }) async {
+    final meta = _models.findById(targetModelId);
+    final loc = _models.locationFor(targetModelId);
+    final readyAlternatives = _models.catalog
+        .where(
+          (m) =>
+              m.modelId != targetModelId &&
+              !m.isLaptopPack &&
+              !m.isSourceOnly &&
+              _models.isInstalled(m.modelId),
+        )
+        .toList();
+
+    return showModalBottomSheet<String>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: LokaraColors.of(context).elevatedSurfaceMiddle,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        final c = LokaraColors.of(ctx);
+        final statusText = loc?.needsRelink == true
+            ? (loc!.status == LokaraModelLocationStatus.permissionLost
+                  ? 'Android revoked access to this file on phone memory. Relink or pick another model.'
+                  : 'File moved or deleted from phone memory. Relink or download again.')
+            : 'This model is not available on phone memory yet.';
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(18, 18, 18, 22),
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    'Model Needed — $roleLabel',
+                    style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                      color: c.heading,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    '${meta?.displayName ?? targetModelId} (${meta?.downloadSizeLabel ?? 'unknown size'})\n$statusText',
+                    style: Theme.of(ctx).textTheme.bodySmall
+                        ?.copyWith(color: c.textSecondary),
+                  ),
+                  const SizedBox(height: 14),
+                  if (meta != null && meta.hasVerifiedPin)
+                    LokaraBevelButton(
+                      label: 'Download ${meta.displayName}',
+                      icon: Icons.download_rounded,
+                      minHeight: 46,
+                      onPressed: () {
+                        _models.startDownload(
+                          modelId: meta.modelId,
+                          availableStorageMb:
+                              widget.controller.deviceAvailStorageMb,
+                        );
+                        Navigator.of(ctx).pop();
+                        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              'Downloading ${meta.displayName} to Download/LOKARA/Models/. Check Model Hub for progress.',
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  if (meta != null && !meta.hasVerifiedPin)
+                    OutlinedButton.icon(
+                      icon: const Icon(Icons.hub_outlined, size: 17),
+                      label: const Text('Open Model Hub (No direct pin)'),
+                      onPressed: () {
+                        Navigator.of(ctx).pop();
+                        widget.onOpenModelHub?.call();
+                      },
+                    ),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.folder_open_outlined, size: 17),
+                    label: const Text('Import / Relink From Phone Memory'),
+                    onPressed: () async {
+                      Navigator.of(ctx).pop();
+                      await _models.importModelForCategory(
+                        meta?.taskCategory ?? 'Story',
+                        modelId: targetModelId,
+                      );
+                      if (mounted) setState(() {});
+                    },
+                  ),
+                  if (readyAlternatives.isNotEmpty) ...[
+                    const SizedBox(height: 14),
+                    Text(
+                      'Or use another READY model on this device:',
+                      style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
+                        color: c.heading,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    for (final alt in readyAlternatives)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 6),
+                        child: ListTile(
+                          dense: true,
+                          tileColor: c.cardMiddle,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            side: BorderSide(
+                              color: c.cardBorder.withValues(alpha: 0.5),
+                            ),
+                          ),
+                          leading: Icon(
+                            Icons.check_circle_rounded,
+                            color: c.success,
+                            size: 18,
+                          ),
+                          title: Text(
+                            alt.displayName,
+                            style: TextStyle(
+                              color: c.heading,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                            ),
+                          ),
+                          subtitle: Text(
+                            '${alt.taskCategory} · ${alt.estimatedRamLabel}',
+                            style: TextStyle(color: c.textMuted, fontSize: 11),
+                          ),
+                          trailing: Text(
+                            'Use',
+                            style: TextStyle(
+                              color: LokaraConceptPalette.goldMid(ctx),
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                          onTap: () => Navigator.of(ctx).pop(alt.modelId),
+                        ),
+                      ),
+                  ],
+                  if (allowSkip) ...[
+                    const SizedBox(height: 6),
+                    TextButton(
+                      onPressed: () => Navigator.of(ctx).pop('__SKIP__'),
+                      child: const Text('Skip This Layer'),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+
+  Future<void> _startPipeline() async {
+    final name = _nameCtrl.text.trim();
+    final concept = _conceptCtrl.text.trim();
+    if (name.isEmpty || concept.isEmpty) {
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+        const SnackBar(
+          content: Text('Enter both a world name and a concept description.'),
+        ),
+      );
+      return;
+    }
+
+    // 1. Verify Story LLM is actually READY on phone memory before starting!
+    var storyModelId = _selectedStoryModelId ?? _preferredStoryModels.first;
+    if (!_models.isInstalled(storyModelId)) {
+      final ready = _readyGgufModels();
+      if (ready.isNotEmpty) {
+        storyModelId = ready.first.modelId;
+        setState(() => _selectedStoryModelId = storyModelId);
+      } else {
+        final chosen = await _showMissingModelSheet(
+          targetModelId: storyModelId,
+          roleLabel: 'Story & World Architect',
+        );
+        if (!mounted || chosen == null || chosen == '__SKIP__') return;
+        storyModelId = chosen;
+        setState(() => _selectedStoryModelId = storyModelId);
+      }
+    }
+
+    // 2. Build real JSON prompt embedding ALL 29 original LOKARA models & live status.
+    final worldId =
+        '${LokaraPipelineWorkspaceStore.safeId(name)}_${DateTime.now().millisecondsSinceEpoch % 100000}';
+    final request = LokaraWorldGenRequest(
+      worldId: worldId,
+      worldName: name,
+      concept: concept,
+      theme: _theme,
+      languageCode: widget.controller.appSettings.activeLanguageCode,
+      totalRamMb: widget.controller.deviceTotalRamMb,
+      availRamMb: widget.controller.deviceAvailRamMb,
+      qualityTier: widget.controller.appSettings.defaultQuality,
+      roster: LokaraWorldGenRequest.buildRoster(_models),
+      createdAtUtc: DateTime.now().toUtc().toIso8601String(),
+    );
+    await LokaraWorldBundleStore.saveRequest(
+      widget.controller.runtimeDataDir,
+      widget.controller.activeProject.projectId,
+      request,
+    );
+
+    if (!mounted) return;
+    setState(() {
+      _request = request;
+      _plan = null;
+      _runtimeError = null;
+      _streamedText.clear();
+      _activePhaseText = 'Probing native llama.cpp runtime...';
+      _runningTask = true;
+      _cancelRequested = false;
+      _stage = _WorldGenStage.generatingStory;
+    });
+
+    // 3. Probe real native Android llama.cpp runtime (ZERO fake fallback output!).
+    final probe = await LokaraAiRuntimeClient.probe();
+    if (!mounted) return;
+    if (probe == null || !probe.llamaAvailable) {
+      setState(() {
+        _runningTask = false;
+        _runtimeError = probe == null
+            ? 'Native AI runtime is unavailable on this host. Run this APK on an arm64-v8a Android device to execute llama.cpp.'
+            : 'Native liblokara_llama.so failed to load: ${probe.llamaError ?? 'unknown error'}.';
+      });
+      return;
+    }
+
+    // 4. Launch real foreground llama.cpp inference with GBNF JSON grammar!
+    final taskId = 'story_${DateTime.now().millisecondsSinceEpoch}';
+    final completer = Completer<LokaraAiRuntimeEvent>();
+    setState(() {
+      _activeTaskId = taskId;
+      _activeTaskCompleter = completer;
+      _liveAvailRamMb = probe.availRamMb;
+      _liveRssMb = probe.processRssMb;
+    });
+
     try {
-      final title = _titleCtrl.text.trim().isEmpty
-          ? 'Generated World $_seed'
-          : _titleCtrl.text.trim();
-      final pid = widget.controller.activeProject.projectId;
-      final engine = LokaraPipelineRouter.engineLabelFor(
-        widget.controller.modelManager,
-        'world_layout',
+      await LokaraAiRuntimeClient.runLlm(
+        taskId: taskId,
+        modelId: storyModelId,
+        systemPrompt: LokaraWorldGenGrammar.storyArchitectSystemPrompt,
+        userPrompt: request.toPrettyJson(),
+        grammar: LokaraWorldGenGrammar.jsonObjectGbnf,
+        maxTokens: 1600,
+        contextTokens: 4096,
+        temperature: 0.35,
       );
-      final rulesCount = widget.controller.rules.isNotEmpty
-          ? widget.controller.rules.length
-          : 11;
-      var validatedRules = rulesCount;
-      var rustEngineNote = engine;
-      final previewRaw = LokaraNativeBridge.instance
-          .tryGenerateIntegratedWorldPreview(
-            _seed,
-            _hydrology == 'Dry Highlands' ? -1.5 : 0.0,
-            _biome == 'Alpine Tundra' ? 8.5 : 3.2,
-            _arch == 'Watchtower' ? 3 : 1,
-          );
-      if (previewRaw != null) {
-        try {
-          final decoded = jsonDecode(previewRaw) as Map<String, dynamic>;
-          if (decoded['ok'] == true) {
-            rustEngineNote = 'Rust FFI + $engine';
-          }
-        } catch (_) {}
+      final done = await completer.future;
+      if (!mounted) return;
+
+      if (done.type == 'cancelled') {
+        setState(() {
+          _runningTask = false;
+          _runtimeError = 'Generation cancelled by user.';
+        });
+        return;
       }
-      final logicRaw = LokaraNativeBridge.instance.tryRunLogicScenarioSuite();
-      if (logicRaw != null) {
-        try {
-          final decoded = jsonDecode(logicRaw) as Map<String, dynamic>;
-          final data = decoded['data'] as Map<String, dynamic>?;
-          final passed = (data?['passed'] as num?)?.toInt();
-          if (passed != null && passed > 0) validatedRules = passed;
-        } catch (_) {}
+      if (done.type == 'error') {
+        setState(() {
+          _runningTask = false;
+          _runtimeError = done.message ?? 'Model inference failed.';
+        });
+        return;
       }
-      final artifact = LokaraWorldArtifact(
-        worldId: 'world_$_seed',
-        projectId: pid,
-        title: title,
-        prompt: _promptCtrl.text.trim(),
-        seed: _seed,
-        layoutMode: _layout,
-        terrainProfile: _terrain,
-        hydrologyMode: _hydrology,
-        biome: _biome,
-        architectureStyle: _arch,
-        qualityTier: widget.controller.appSettings.defaultQuality,
-        rulesPassed: validatedRules,
-        pbrSurfaceCount: 8,
-        engineUsed: rustEngineNote,
-        updatedAtUtc: DateTime.now().toUtc().toIso8601String(),
+
+      final rawOut = (done.outputText ?? _streamedText.toString()).trim();
+      final parsedPlan = LokaraWorldGenPlan.parseFromLlmOutput(
+        rawText: rawOut,
+        request: request,
+        storyModelId: storyModelId,
+        tokensGenerated: done.tokensGenerated,
+        storyElapsedMs: done.elapsedMs,
       );
-      await LokaraPipelineWorkspaceStore.saveWorld(
+      await LokaraWorldBundleStore.savePlan(
         widget.controller.runtimeDataDir,
-        artifact,
+        widget.controller.activeProject.projectId,
+        parsedPlan,
       );
       if (!mounted) return;
       setState(() {
-        _built = artifact;
-        _step = 3;
+        _plan = parsedPlan;
+        _runningTask = false;
+        _stage = _WorldGenStage.reviewPlan;
       });
-    } finally {
-      if (mounted) setState(() => _busy = false);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _runningTask = false;
+        _runtimeError = e.toString();
+      });
     }
+  }
+
+  Future<void> _approveAndBuildWorld() async {
+    final current = _plan;
+    if (current == null) return;
+    final approved = current.copyWith(approved: true);
+    await LokaraWorldBundleStore.savePlan(
+      widget.controller.runtimeDataDir,
+      widget.controller.activeProject.projectId,
+      approved,
+    );
+    if (!mounted) return;
+    setState(() {
+      _plan = approved;
+      _stage = _WorldGenStage.building;
+      _runningTask = true;
+      _cancelRequested = false;
+      _runtimeError = null;
+    });
+
+    final pid = widget.controller.activeProject.projectId;
+    final dataRoot = widget.controller.runtimeDataDir;
+    var steps = List<LokaraWorldExecutionStep>.from(approved.executionSteps);
+    final vistaFile = File(
+      '${LokaraWorldBundleStore.bundleDir(dataRoot, pid, approved.worldId).path}/plates/key_vista.png',
+    );
+    final String? lastVistaImagePath =
+        dataRoot.isNotEmpty && vistaFile.existsSync() ? vistaFile.path : null;
+
+    for (var i = 0; i < steps.length; i++) {
+      if (!mounted || _cancelRequested) break;
+      final step = steps[i];
+      if (step.status == LokaraWorldStepStatus.checkpointed ||
+          step.status == LokaraWorldStepStatus.skipped) {
+        continue;
+      }
+
+      // Final PBR World Assembly (always runs on-device via Filament/GLES30 PBR profile).
+      if (step.assignedModelId == 'pbr_world_assembler') {
+        steps[i] = step.copyWith(
+          status: LokaraWorldStepStatus.running,
+          usedModelId: 'pbr_world_assembler',
+        );
+        setState(() {
+          _plan = _plan!.copyWith(executionSteps: List.from(steps));
+          _activePhaseText = 'Assembling ${_theme.title} PBR world bundle...';
+        });
+        final updatedPlan = _plan!.copyWith(executionSteps: List.from(steps));
+        await LokaraWorldBundleStore.savePbrBundle(dataRoot, pid, updatedPlan);
+        final lighting =
+            (updatedPlan.worldSpecs['lighting'] as Map<String, dynamic>?) ??
+            const {};
+        await LokaraPlatformChannels.applyWorldPbrBundle(
+          themeId: updatedPlan.theme.id,
+          environmentMood:
+              (lighting['time_of_day'] as String?) ??
+              updatedPlan.theme.defaultLightingMood,
+          sunElevationDeg:
+              ((lighting['sun_elevation_deg'] as num?)?.toDouble()) ?? 28.0,
+          fogDensity:
+              ((lighting['fog_density'] as num?)?.toDouble()) ??
+              updatedPlan.theme.defaultFogDensity,
+          toneMapping: updatedPlan.theme.defaultToneMapping,
+          shadowsEnabled: true,
+        );
+        steps[i] = steps[i].copyWith(
+          status: LokaraWorldStepStatus.checkpointed,
+          outputSummary:
+              'Assembled ${updatedPlan.theme.renderingProfile} PBR bundle with real lighting, shadows, and fog.',
+          outputPath:
+              'worlds/${updatedPlan.worldId}/scene/world_pbr_bundle.json',
+        );
+        setState(
+          () => _plan = _plan!.copyWith(executionSteps: List.from(steps)),
+        );
+        await LokaraWorldBundleStore.savePlan(dataRoot, pid, _plan!);
+        continue;
+      }
+
+      // Ensure the assigned original model is runnable & READY on device.
+      var targetId = step.assignedModelId;
+      final targetMeta = _models.findById(targetId);
+      final isGguf = targetMeta?.runtimeId == 'llama.cpp';
+      final isOnnxDepth =
+          targetId == 'depth_anything_v2_small' ||
+          targetId == 'midas_v2_1_small';
+
+      if ((!isGguf && !isOnnxDepth) || !_models.isInstalled(targetId)) {
+        steps[i] = step.copyWith(status: LokaraWorldStepStatus.waitingModel);
+        setState(
+          () => _plan = _plan!.copyWith(executionSteps: List.from(steps)),
+        );
+        final choice = await _showMissingModelSheet(
+          targetModelId: targetId,
+          roleLabel: step.title,
+          allowSkip: true,
+        );
+        if (!mounted) return;
+        if (choice == null || choice == '__SKIP__') {
+          steps[i] = step.copyWith(
+            status: LokaraWorldStepStatus.skipped,
+            outputSummary: (!isGguf && !isOnnxDepth)
+                ? 'Skipped (native adapter/mobile weights pending for ${targetMeta?.displayName ?? targetId}).'
+                : 'Skipped by user (model unavailable).',
+          );
+          setState(
+            () => _plan = _plan!.copyWith(executionSteps: List.from(steps)),
+          );
+          await LokaraWorldBundleStore.savePlan(dataRoot, pid, _plan!);
+          continue;
+        }
+        targetId = choice;
+      }
+
+      final activeMeta = _models.findById(targetId);
+      if (isOnnxDepth &&
+          (targetId == 'depth_anything_v2_small' ||
+              targetId == 'midas_v2_1_small')) {
+        if (lastVistaImagePath == null) {
+          steps[i] = step.copyWith(
+            status: LokaraWorldStepStatus.skipped,
+            outputSummary: 'Skipped: no photoreal input image plate generated yet for depth extraction.',
+          );
+          setState(
+            () => _plan = _plan!.copyWith(executionSteps: List.from(steps)),
+          );
+          continue;
+        }
+        final outPng =
+            '${LokaraWorldBundleStore.bundleDir(dataRoot, pid, approved.worldId).path}/maps/${step.layerId}.png';
+        final taskId = 'depth_${i}_${DateTime.now().millisecondsSinceEpoch}';
+        final comp = Completer<LokaraAiRuntimeEvent>();
+        setState(() {
+          _activeTaskId = taskId;
+          _activeTaskCompleter = comp;
+          _activePhaseText =
+              'Running ${activeMeta?.displayName ?? targetId}...';
+          steps[i] = step.copyWith(
+            status: LokaraWorldStepStatus.loading,
+            usedModelId: targetId,
+          );
+          _plan = _plan!.copyWith(executionSteps: List.from(steps));
+        });
+        try {
+          await LokaraAiRuntimeClient.runOnnxDepth(
+            taskId: taskId,
+            modelId: targetId,
+            inputImagePath: lastVistaImagePath,
+            outputPath: outPng,
+          );
+          final ev = await comp.future;
+          if (!mounted) return;
+          if (ev.type == 'completed') {
+            steps[i] = step.copyWith(
+              status: LokaraWorldStepStatus.checkpointed,
+              usedModelId: targetId,
+              outputPath: ev.outputPath ?? outPng,
+              elapsedMs: ev.elapsedMs,
+              outputSummary: 'ONNX depth relief map saved.',
+            );
+          } else {
+            steps[i] = step.copyWith(
+              status: LokaraWorldStepStatus.failed,
+              error: ev.message ?? 'Depth inference failed.',
+            );
+          }
+        } catch (e) {
+          steps[i] = step.copyWith(
+            status: LokaraWorldStepStatus.failed,
+            error: e.toString(),
+          );
+        }
+        setState(
+          () => _plan = _plan!.copyWith(executionSteps: List.from(steps)),
+        );
+        await LokaraWorldBundleStore.savePlan(dataRoot, pid, _plan!);
+        continue;
+      }
+
+      // Real sequential llama.cpp GGUF layer execution (builds on top of approved story + world!).
+      final taskId = 'layer_${i}_${DateTime.now().millisecondsSinceEpoch}';
+      final comp = Completer<LokaraAiRuntimeEvent>();
+      _streamedText.clear();
+      setState(() {
+        _activeTaskId = taskId;
+        _activeTaskCompleter = comp;
+        _activePhaseText =
+            'Loading ${activeMeta?.displayName ?? targetId} for "${step.title}"...';
+        steps[i] = step.copyWith(
+          status: LokaraWorldStepStatus.loading,
+          usedModelId: targetId,
+        );
+        _plan = _plan!.copyWith(executionSteps: List.from(steps));
+      });
+
+      final layerUserPrompt =
+          'World: ${approved.worldName} (${approved.theme.title}, disallow_low_poly=${approved.theme.disallowLowPoly})\n'
+          'Layer: ${step.title} (${step.layerId})\n'
+          'Approved Story Summary: ${approved.logline}\n'
+          'Directive: ${step.promptPayload}\n'
+          'Return a rich JSON specification with concrete coordinates, PBR materials, textures, scale, roughness, and micro-details for this layer.';
+
+      try {
+        await LokaraAiRuntimeClient.runLlm(
+          taskId: taskId,
+          modelId: targetId,
+          systemPrompt: 'You are a specialist 3D environment agent contributing one layer to an approved world. Respond strictly with valid JSON.',
+          userPrompt: layerUserPrompt,
+          grammar: LokaraWorldGenGrammar.jsonObjectGbnf,
+          maxTokens: 1024,
+          contextTokens: 4096,
+          temperature: 0.3,
+        );
+        final done = await comp.future;
+        if (!mounted) return;
+        if (done.type == 'completed') {
+          final text = done.outputText ?? _streamedText.toString();
+          await LokaraWorldBundleStore.saveLayerOutput(
+            dataRoot,
+            pid,
+            approved.worldId,
+            step.layerId,
+            {
+              'layer_id': step.layerId,
+              'model_id': targetId,
+              'elapsed_ms': done.elapsedMs,
+              'peak_rss_mb': done.peakRssMb,
+              'output_text': text,
+            },
+          );
+          steps[i] = step.copyWith(
+            status: LokaraWorldStepStatus.checkpointed,
+            usedModelId: targetId,
+            elapsedMs: done.elapsedMs,
+            peakRssMb: done.peakRssMb,
+            outputSummary:
+                '${done.tokensGenerated} tokens · saved layer checkpoint (${done.peakRssMb} MB peak RSS).',
+            outputPath:
+                'worlds/${approved.worldId}/layers/${step.layerId}.json',
+          );
+        } else if (done.type == 'cancelled') {
+          _cancelRequested = true;
+          steps[i] = step.copyWith(
+            status: LokaraWorldStepStatus.pending,
+            outputSummary: 'Paused by user.',
+          );
+        } else {
+          steps[i] = step.copyWith(
+            status: LokaraWorldStepStatus.failed,
+            error: done.message ?? 'Layer generation failed.',
+          );
+        }
+      } catch (e) {
+        steps[i] = step.copyWith(
+          status: LokaraWorldStepStatus.failed,
+          error: e.toString(),
+        );
+      }
+      setState(() => _plan = _plan!.copyWith(executionSteps: List.from(steps)));
+      await LokaraWorldBundleStore.savePlan(dataRoot, pid, _plan!);
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _runningTask = false;
+      if (!_cancelRequested) {
+        _stage = _WorldGenStage.finalReview;
+      }
+    });
+  }
+
+  void _showRawJsonSheet(String title, String jsonText) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: LokaraColors.of(context).elevatedSurfaceMiddle,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) {
+        final c = LokaraColors.of(ctx);
+        return SafeArea(
+          child: SizedBox(
+            height: MediaQuery.sizeOf(ctx).height * 0.72,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    title,
+                    style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                      color: c.heading,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: c.inputBackground,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(
+                          color: c.cardBorder.withValues(alpha: 0.4),
+                        ),
+                      ),
+                      child: SingleChildScrollView(
+                        child: SelectableText(
+                          jsonText,
+                          style: TextStyle(
+                            fontFamily: 'monospace',
+                            fontSize: 11,
+                            color: c.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final c = LokaraColors.of(context);
     final isCompact =
         LokaraAdaptiveMetrics.fromContext(context).sizeClass ==
         LokaraWindowSizeClass.compact;
-    final worldSlot = LokaraPipelineRouter.resolveSlot(
-      widget.controller.modelManager,
-      'world_layout',
-    );
 
-    return LokaraAmbientGlowBackdrop(
-      child: Center(
-        child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 680),
-          child: ListView(
-            padding: EdgeInsets.fromLTRB(0, 0, 0, isCompact ? 132 : 28),
-            children: [
-              LokaraConceptSubpageHeader(
-                title: 'Generate World',
-                subtitle: 'Seed → Terrain → Rules → 3D Viewport',
-                icon: Icons.public_rounded,
-                onBack: widget.onBack,
-                onRightAction: widget.onOpenModelHub,
-                rightActionIcon: Icons.hub_outlined,
-                rightActionTooltip: 'Model Hub',
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    LokaraPipelineStepper(
-                      steps: _stepLabels,
-                      currentIndex: _step,
-                      onStepTap: (i) => setState(() => _step = i),
-                    ),
-                    const SizedBox(height: 10),
-                    LokaraModelSlotBadge(
-                      slot: worldSlot,
-                      onOpenModelHub: widget.onOpenModelHub,
-                    ),
-                    const SizedBox(height: 12),
-                    if (_step == 0)
-                      LokaraBevelCard(
-                        borderRadius: 20,
-                        padding: const EdgeInsets.all(14),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            TextField(
-                              controller: _titleCtrl,
-                              decoration: const InputDecoration(
-                                labelText: 'World Name',
-                                isDense: true,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            TextField(
-                              controller: _promptCtrl,
-                              minLines: 3,
-                              maxLines: 5,
-                              decoration: const InputDecoration(
-                                labelText: 'World Description',
-                                isDense: true,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    'Deterministic Seed: $_seed',
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .labelMedium
-                                        ?.copyWith(color: c.heading),
-                                  ),
-                                ),
-                                TextButton.icon(
-                                  onPressed: () => setState(
-                                    () =>
-                                        _seed = 10000 + Random().nextInt(89999),
-                                  ),
-                                  icon: const Icon(
-                                    Icons.casino_outlined,
-                                    size: 16,
-                                  ),
-                                  label: const Text('Randomize'),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    if (_step == 1)
-                      LokaraBevelCard(
-                        borderRadius: 20,
-                        padding: const EdgeInsets.all(14),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('Scale & Topology', style: _lbl(context, c)),
-                            const SizedBox(height: 6),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              children: [
-                                for (final m in const [
-                                  'Single Region',
-                                  '2×2 Territories',
-                                ])
-                                  ChoiceChip(
-                                    label: Text(m),
-                                    selected: _layout == m,
-                                    selectedColor: c.chipSelected,
-                                    backgroundColor: c.chipBackground,
-                                    onSelected: (_) =>
-                                        setState(() => _layout = m),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 10),
-                            Text('Terrain Profile', style: _lbl(context, c)),
-                            const SizedBox(height: 6),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              children: [
-                                for (final t in const [
-                                  'Mountain Valley',
-                                  'Coastal Cliffs',
-                                  'Canyon',
-                                  'Island Ridge',
-                                ])
-                                  ChoiceChip(
-                                    label: Text(
-                                      t,
-                                      style: const TextStyle(fontSize: 11),
-                                    ),
-                                    selected: _terrain == t,
-                                    selectedColor: c.chipSelected,
-                                    backgroundColor: c.chipBackground,
-                                    onSelected: (_) =>
-                                        setState(() => _terrain = t),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 10),
-                            Text('Hydrology', style: _lbl(context, c)),
-                            const SizedBox(height: 6),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              children: [
-                                for (final h in const [
-                                  'River & Waterfall',
-                                  'Lake Basin',
-                                  'Dry Highlands',
-                                ])
-                                  ChoiceChip(
-                                    label: Text(
-                                      h,
-                                      style: const TextStyle(fontSize: 11),
-                                    ),
-                                    selected: _hydrology == h,
-                                    selectedColor: c.chipSelected,
-                                    backgroundColor: c.chipBackground,
-                                    onSelected: (_) =>
-                                        setState(() => _hydrology = h),
-                                  ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    if (_step == 2)
-                      LokaraBevelCard(
-                        borderRadius: 20,
-                        padding: const EdgeInsets.all(14),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text('Biome & Vegetation', style: _lbl(context, c)),
-                            const SizedBox(height: 6),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              children: [
-                                for (final b in const [
-                                  'Temperate Forest',
-                                  'Tropical Rainforest',
-                                  'Alpine Tundra',
-                                  'Desert Oasis',
-                                ])
-                                  ChoiceChip(
-                                    label: Text(
-                                      b,
-                                      style: const TextStyle(fontSize: 11),
-                                    ),
-                                    selected: _biome == b,
-                                    selectedColor: c.chipSelected,
-                                    backgroundColor: c.chipBackground,
-                                    onSelected: (_) =>
-                                        setState(() => _biome = b),
-                                  ),
-                              ],
-                            ),
-                            const SizedBox(height: 10),
-                            Text('Architecture Kit', style: _lbl(context, c)),
-                            const SizedBox(height: 6),
-                            Wrap(
-                              spacing: 6,
-                              runSpacing: 6,
-                              children: [
-                                for (final a in const [
-                                  'Timber & Stone',
-                                  'Village Courtyard',
-                                  'Watchtower',
-                                  'Natural Only',
-                                ])
-                                  ChoiceChip(
-                                    label: Text(
-                                      a,
-                                      style: const TextStyle(fontSize: 11),
-                                    ),
-                                    selected: _arch == a,
-                                    selectedColor: c.chipSelected,
-                                    backgroundColor: c.chipBackground,
-                                    onSelected: (_) =>
-                                        setState(() => _arch = a),
-                                  ),
-                              ],
-                            ),
-                          ],
-                        ),
-                      ),
-                    if (_step == 3 && _built != null)
-                      LokaraPipelineChecklistCard(
-                        steps: [
-                          LokaraPipelineStep(
-                            id: 'rules',
-                            title: 'WORLD_LOGIC_MASTER verified',
-                            subtitle:
-                                '${_built!.rulesPassed} rules checked · ${_built!.pbrSurfaceCount} PBR surface specs',
-                            status: LokaraPipelineStepStatus.done,
-                          ),
-                          LokaraPipelineStep(
-                            id: 'save',
-                            title: 'worlds/${_built!.worldId}.json saved',
-                            subtitle:
-                                '${_built!.layoutMode} · ${_built!.terrainProfile} · ${_built!.hydrologyMode}',
-                            status: LokaraPipelineStepStatus.done,
-                          ),
-                        ],
-                      ),
-                    const SizedBox(height: 14),
-                    LokaraPipelineNavButtons(
-                      busy: _busy,
-                      onBack: _step == 0
-                          ? widget.onBack
-                          : () => setState(() => _step--),
-                      nextLabel: switch (_step) {
-                        0 => 'Configure Terrain',
-                        1 => 'Biome & Architecture',
-                        2 => 'Generate World',
-                        _ => 'Open World Editor',
-                      },
-                      onNext: switch (_step) {
-                        0 => () => setState(() => _step = 1),
-                        1 => () => setState(() => _step = 2),
-                        2 => _generateWorld,
-                        _ => widget.onOpenWorldEditor ?? widget.onBack,
-                      },
-                    ),
-                  ],
+    return ListenableBuilder(
+      listenable: _models,
+      builder: (context, _) => LokaraAmbientGlowBackdrop(
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 680),
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(0, 0, 0, isCompact ? 132 : 28),
+              children: [
+                LokaraConceptSubpageHeader(
+                  title: 'Generate World',
+                  subtitle: switch (_stage) {
+                    _WorldGenStage.concept =>
+                      'Describe your world & pick a visual style',
+                    _WorldGenStage.generatingStory =>
+                      'Real llama.cpp story & element schema',
+                    _WorldGenStage.reviewPlan =>
+                      'Read & approve story and model plan',
+                    _WorldGenStage.building =>
+                      'Building world layer by layer (1 model at a time)',
+                    _WorldGenStage.finalReview =>
+                      'Final review & PBR world handoff',
+                  },
+                  icon: Icons.public_rounded,
+                  onBack: _stage == _WorldGenStage.concept
+                      ? widget.onBack
+                      : () {
+                          if (_runningTask) {
+                            LokaraAiRuntimeClient.cancelActive();
+                          }
+                          setState(() {
+                            _runningTask = false;
+                            _stage = _stage == _WorldGenStage.reviewPlan
+                                ? _WorldGenStage.concept
+                                : _WorldGenStage.reviewPlan;
+                          });
+                        },
+                  onRightAction: widget.onOpenModelHub,
+                  rightActionIcon: Icons.hub_outlined,
+                  rightActionTooltip: 'Model Hub',
                 ),
-              ),
-            ],
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 6, 14, 0),
+                  child: switch (_stage) {
+                    _WorldGenStage.concept => _buildConceptStage(context),
+                    _WorldGenStage.generatingStory =>
+                      _buildGeneratingStoryStage(context),
+                    _WorldGenStage.reviewPlan => _buildReviewPlanStage(context),
+                    _WorldGenStage.building => _buildSequentialBuildStage(
+                      context,
+                    ),
+                    _WorldGenStage.finalReview => _buildFinalReviewStage(
+                      context,
+                    ),
+                  },
+                ),
+              ],
+            ),
           ),
         ),
       ),
     );
   }
 
-  TextStyle? _lbl(BuildContext context, LokaraColorTokens c) =>
-      Theme.of(context).textTheme.labelMedium
-          ?.copyWith(color: c.heading, fontWeight: FontWeight.w700);
+  Widget _buildConceptStage(BuildContext context) {
+    final c = LokaraColors.of(context);
+    final gold = LokaraConceptPalette.goldMid(context);
+    final storyId = _selectedStoryModelId ?? _preferredStoryModels.first;
+    final storyMeta = _models.findById(storyId);
+    final storyReady = _models.isInstalled(storyId);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LokaraBevelCard(
+          borderRadius: 22,
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                controller: _nameCtrl,
+                style: TextStyle(color: c.textPrimary),
+                decoration: InputDecoration(
+                  labelText: 'World Name',
+                  hintText: 'e.g. Mistfall Valley',
+                  filled: true,
+                  fillColor: c.inputBackground,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide(color: c.inputBorder),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide(
+                      color: c.inputBorder.withValues(alpha: 0.7),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _conceptCtrl,
+                minLines: 4,
+                maxLines: 7,
+                style: TextStyle(color: c.textPrimary),
+                decoration: InputDecoration(
+                  labelText: 'Describe the Concept',
+                  alignLabelWithHint: true,
+                  hintText: 'Terrain, rivers, forests, buildings, weather, time of day, and tiny details you want in the world...',
+                  filled: true,
+                  fillColor: c.inputBackground,
+                  border: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide(color: c.inputBorder),
+                  ),
+                  enabledBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide(
+                      color: c.inputBorder.withValues(alpha: 0.7),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 14),
+        const LokaraSectionTitleBar(title: 'Choose Theme'),
+        const SizedBox(height: 8),
+        for (var row = 0; row < 3; row++) ...[
+          if (row > 0) const SizedBox(height: 8),
+          Row(
+            children: [
+              for (var col = 0; col < 2; col++) ...[
+                if (col > 0) const SizedBox(width: 8),
+                Expanded(
+                  child: _ThemeChoiceCard(
+                    theme: LokaraWorldTheme.values[row * 2 + col],
+                    selected: _theme == LokaraWorldTheme.values[row * 2 + col],
+                    onTap: () => setState(
+                      () => _theme = LokaraWorldTheme.values[row * 2 + col],
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ],
+        const SizedBox(height: 14),
+        InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () async {
+            final chosen = await _showMissingModelSheet(
+              targetModelId: storyId,
+              roleLabel: 'Story & World Architect',
+            );
+            if (chosen != null && chosen != '__SKIP__' && mounted) {
+              setState(() => _selectedStoryModelId = chosen);
+            }
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              color: (storyReady ? c.success : c.warning).withValues(
+                alpha: 0.12,
+              ),
+              border: Border.all(
+                color: (storyReady ? c.success : c.warning).withValues(
+                  alpha: 0.45,
+                ),
+              ),
+            ),
+            child: Row(
+              children: [
+                Icon(
+                  storyReady
+                      ? Icons.check_circle_rounded
+                      : Icons.download_for_offline_outlined,
+                  size: 18,
+                  color: storyReady ? c.success : c.warning,
+                ),
+                const SizedBox(width: 9),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        storyReady
+                            ? 'Story LLM Ready: ${storyMeta?.displayName ?? storyId}'
+                            : 'Story LLM Needed: ${storyMeta?.displayName ?? storyId}',
+                        style: Theme.of(context).textTheme.labelMedium
+                            ?.copyWith(
+                              color: c.heading,
+                              fontWeight: FontWeight.w700,
+                            ),
+                      ),
+                      Text(
+                        storyReady
+                            ? 'Loads on demand via llama.cpp · unloads cleanly after schema'
+                            : 'Tap to download, import from phone memory, or switch model',
+                        style: Theme.of(context).textTheme.bodySmall
+                            ?.copyWith(color: c.textSecondary, fontSize: 10.6),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.chevron_right_rounded, color: gold),
+              ],
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+        LokaraBevelButton(
+          label: 'Start',
+          icon: Icons.play_arrow_rounded,
+          minHeight: 52,
+          borderRadius: 18,
+          onPressed: _startPipeline,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildGeneratingStoryStage(BuildContext context) {
+    final c = LokaraColors.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LokaraBevelCard(
+          highlight: true,
+          borderRadius: 20,
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  if (_runningTask)
+                    SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2.2,
+                        color: LokaraConceptPalette.goldMid(context),
+                      ),
+                    )
+                  else
+                    Icon(
+                      _runtimeError != null
+                          ? Icons.error_outline_rounded
+                          : Icons.check_circle_rounded,
+                      color: _runtimeError != null ? c.error : c.success,
+                    ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      _runtimeError != null
+                          ? 'Unable to Run Story Model'
+                          : _activePhaseText,
+                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
+                        color: c.heading,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: [
+                  _metaChip(context, 'Theme: ${_theme.title}'),
+                  if (_liveAvailRamMb > 0)
+                    _metaChip(context, 'Free RAM: $_liveAvailRamMb MB'),
+                  if (_liveRssMb > 0) _metaChip(context, 'RSS: $_liveRssMb MB'),
+                ],
+              ),
+              if (_runtimeError != null) ...[
+                const SizedBox(height: 10),
+                Text(
+                  _runtimeError!,
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: c.error),
+                ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        LokaraBevelCard(
+          borderRadius: 18,
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Live Model Stream',
+                style: Theme.of(context).textTheme.labelMedium
+                    ?.copyWith(color: c.heading, fontWeight: FontWeight.w700),
+              ),
+              const SizedBox(height: 6),
+              Container(
+                constraints: const BoxConstraints(
+                  minHeight: 160,
+                  maxHeight: 320,
+                ),
+                width: double.infinity,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: c.inputBackground,
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: SingleChildScrollView(
+                  reverse: true,
+                  child: SelectableText(
+                    _streamedText.isEmpty
+                        ? 'Waiting for first token from llama.cpp...'
+                        : _streamedText.toString(),
+                    style: TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 11,
+                      color: c.textPrimary,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Row(
+          children: [
+            if (_request != null)
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: () => _showRawJsonSheet(
+                    'JSON Prompt Sent to Model',
+                    _request!.toPrettyJson(),
+                  ),
+                  icon: const Icon(Icons.data_object_rounded, size: 16),
+                  label: const Text('View Request JSON'),
+                ),
+              ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: LokaraBevelButton(
+                label: _runningTask ? 'Cancel' : 'Back to Concept',
+                minHeight: 46,
+                onPressed: () {
+                  if (_runningTask) {
+                    _cancelRequested = true;
+                    LokaraAiRuntimeClient.cancelActive();
+                  } else {
+                    setState(() => _stage = _WorldGenStage.concept);
+                  }
+                },
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildReviewPlanStage(BuildContext context) {
+    final c = LokaraColors.of(context);
+    final plan = _plan;
+    if (plan == null) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LokaraBevelCard(
+          highlight: true,
+          borderRadius: 20,
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                plan.storyTitle,
+                style: Theme.of(context).textTheme.titleMedium
+                    ?.copyWith(color: c.heading, fontWeight: FontWeight.w800),
+              ),
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  _metaChip(context, plan.theme.title),
+                  _metaChip(context, 'Model: ${plan.storyModelId}'),
+                  if (plan.tokensGenerated > 0)
+                    _metaChip(context, '${plan.tokensGenerated} tokens'),
+                ],
+              ),
+              if (plan.logline.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(
+                  plan.logline,
+                  style: Theme.of(context).textTheme.bodyMedium
+                      ?.copyWith(color: c.heading, fontWeight: FontWeight.w600),
+                ),
+              ],
+              const SizedBox(height: 8),
+              Text(
+                plan.fullNarrative,
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: c.textSecondary),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Atmosphere: ${plan.atmosphereNotes}',
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: c.info, fontSize: 11),
+              ),
+            ],
+          ),
+        ),
+        if (plan.minuteElements.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          const LokaraSectionTitleBar(title: 'Minute World Elements'),
+          const SizedBox(height: 6),
+          LokaraBevelCard(
+            borderRadius: 18,
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final el in plan.minuteElements.take(18))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 5),
+                    child: Text(
+                      '• $el',
+                      style: Theme.of(context).textTheme.bodySmall
+                          ?.copyWith(color: c.textPrimary),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 12),
+        const LokaraSectionTitleBar(title: 'Model Execution Plan'),
+        const SizedBox(height: 6),
+        for (var i = 0; i < plan.executionSteps.length; i++) ...[
+          _buildStepCard(context, plan.executionSteps[i], i, editable: true),
+          const SizedBox(height: 8),
+        ],
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () =>
+                    _showRawJsonSheet('Approved Schema JSON', plan.rawJson),
+                icon: const Icon(Icons.code_rounded, size: 16),
+                label: const Text('Raw JSON'),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: _startPipeline,
+                icon: const Icon(Icons.refresh_rounded, size: 16),
+                label: const Text('Regenerate'),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        LokaraBevelButton(
+          label: 'Approve & Build World',
+          icon: Icons.check_circle_outline_rounded,
+          minHeight: 50,
+          borderRadius: 18,
+          onPressed: _approveAndBuildWorld,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSequentialBuildStage(BuildContext context) {
+    final c = LokaraColors.of(context);
+    final plan = _plan;
+    if (plan == null) return const SizedBox.shrink();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LokaraBevelCard(
+          highlight: true,
+          borderRadius: 18,
+          padding: const EdgeInsets.all(12),
+          child: Row(
+            children: [
+              if (_runningTask)
+                SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 2.2,
+                    color: LokaraConceptPalette.goldMid(context),
+                  ),
+                )
+              else
+                Icon(Icons.pause_circle_outline_rounded, color: c.warning),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  _activePhaseText.isNotEmpty
+                      ? _activePhaseText
+                      : 'Sequential build ready',
+                  style: Theme.of(context).textTheme.labelMedium
+                      ?.copyWith(color: c.heading, fontWeight: FontWeight.w700),
+                ),
+              ),
+              if (_liveRssMb > 0) _metaChip(context, '$_liveRssMb MB'),
+            ],
+          ),
+        ),
+        const SizedBox(height: 10),
+        for (var i = 0; i < plan.executionSteps.length; i++) ...[
+          _buildStepCard(context, plan.executionSteps[i], i, editable: false),
+          const SizedBox(height: 8),
+        ],
+        const SizedBox(height: 8),
+        LokaraBevelButton(
+          label: _runningTask ? 'Stop After Current Layer' : 'Resume / Review',
+          minHeight: 48,
+          onPressed: () {
+            if (_runningTask) {
+              _cancelRequested = true;
+              LokaraAiRuntimeClient.cancelActive();
+            } else {
+              setState(() => _stage = _WorldGenStage.finalReview);
+            }
+          },
+        ),
+      ],
+    );
+  }
+
+  Widget _buildFinalReviewStage(BuildContext context) {
+    final c = LokaraColors.of(context);
+    final plan = _plan;
+    if (plan == null) return const SizedBox.shrink();
+
+    final doneCount = plan.executionSteps
+        .where((s) => s.status == LokaraWorldStepStatus.checkpointed)
+        .length;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        LokaraBevelCard(
+          highlight: true,
+          borderRadius: 20,
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.verified_rounded, color: c.success, size: 22),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '${plan.worldName} Ready for Review',
+                      style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        color: c.heading,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  _metaChip(context, plan.theme.title),
+                  _metaChip(context, plan.theme.renderingProfile),
+                  _metaChip(
+                    context,
+                    '$doneCount/${plan.executionSteps.length} layers built',
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Saved under worlds/${plan.worldId}/scene/world_pbr_bundle.json',
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: c.textMuted, fontSize: 10.6),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        const LokaraSectionTitleBar(title: 'Layer Provenance Audit'),
+        const SizedBox(height: 6),
+        for (var i = 0; i < plan.executionSteps.length; i++) ...[
+          _buildStepCard(context, plan.executionSteps[i], i, editable: false),
+          const SizedBox(height: 8),
+        ],
+        const SizedBox(height: 10),
+        LokaraBevelButton(
+          label: 'Accept & Open in World Editor',
+          icon: Icons.public_rounded,
+          minHeight: 50,
+          borderRadius: 18,
+          onPressed: widget.onOpenWorldEditor ?? widget.onBack,
+        ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: () => setState(() => _stage = _WorldGenStage.concept),
+          icon: const Icon(Icons.add_rounded, size: 16),
+          label: const Text('Generate Another World'),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStepCard(
+    BuildContext context,
+    LokaraWorldExecutionStep step,
+    int index, {
+    required bool editable,
+  }) {
+    final c = LokaraColors.of(context);
+    final isAssembler = step.assignedModelId == 'pbr_world_assembler';
+    final meta = _models.findById(step.assignedModelId);
+    final ready = isAssembler || _models.isInstalled(step.assignedModelId);
+    final badgeTint = switch (step.status) {
+      LokaraWorldStepStatus.checkpointed => c.success,
+      LokaraWorldStepStatus.failed => c.error,
+      LokaraWorldStepStatus.loading ||
+      LokaraWorldStepStatus.running => LokaraConceptPalette.goldMid(context),
+      LokaraWorldStepStatus.skipped => c.textMuted,
+      _ => ready ? c.success : c.warning,
+    };
+
+    return LokaraBevelCard(
+      borderRadius: 16,
+      lipHeight: 2,
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              CircleAvatar(
+                radius: 12,
+                backgroundColor: badgeTint.withValues(alpha: 0.18),
+                child: Text(
+                  '${step.stepIndex}',
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w800,
+                    color: badgeTint,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  step.title,
+                  style: Theme.of(context).textTheme.labelMedium
+                      ?.copyWith(color: c.heading, fontWeight: FontWeight.w700),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                decoration: BoxDecoration(
+                  color: badgeTint.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  step.status == LokaraWorldStepStatus.pending
+                      ? (ready ? 'Ready' : 'Needed')
+                      : step.status.name.toUpperCase(),
+                  style: TextStyle(
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w800,
+                    color: badgeTint,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 5),
+          Text(
+            'Model: ${isAssembler ? 'PBR World Assembler (Filament/GLES30)' : (meta?.displayName ?? step.assignedModelId)}',
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: c.textSecondary, fontSize: 11),
+          ),
+          if (step.outputSummary != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Text(
+                step.outputSummary!,
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: c.info, fontSize: 10.5),
+              ),
+            ),
+          if (step.error != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Text(
+                step.error!,
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: c.error, fontSize: 10.5),
+              ),
+            ),
+          if (editable && !isAssembler && !ready) ...[
+            const SizedBox(height: 6),
+            TextButton.icon(
+              style: TextButton.styleFrom(
+                padding: EdgeInsets.zero,
+                visualDensity: VisualDensity.compact,
+              ),
+              icon: const Icon(Icons.swap_horiz_rounded, size: 15),
+              label: const Text('Download / Use Another Model'),
+              onPressed: () async {
+                final chosen = await _showMissingModelSheet(
+                  targetModelId: step.assignedModelId,
+                  roleLabel: step.title,
+                  allowSkip: true,
+                );
+                if (!mounted || chosen == null || _plan == null) return;
+                final updated = List<LokaraWorldExecutionStep>.from(
+                  _plan!.executionSteps,
+                );
+                updated[index] = chosen == '__SKIP__'
+                    ? updated[index].copyWith(
+                        status: LokaraWorldStepStatus.skipped,
+                      )
+                    : updated[index].copyWith(assignedModelId: chosen);
+                setState(
+                  () => _plan = _plan!.copyWith(executionSteps: updated),
+                );
+              },
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _metaChip(BuildContext context, String label) {
+    final c = LokaraColors.of(context);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      decoration: BoxDecoration(
+        color: c.chipBackground,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: c.cardBorder.withValues(alpha: 0.4)),
+      ),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontSize: 10,
+          color: c.textSecondary,
+          fontWeight: FontWeight.w600,
+        ),
+      ),
+    );
+  }
+}
+
+class _ThemeChoiceCard extends StatelessWidget {
+  const _ThemeChoiceCard({
+    required this.theme,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final LokaraWorldTheme theme;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = LokaraColors.of(context);
+    final gold = LokaraConceptPalette.goldMid(context);
+    return InkWell(
+      borderRadius: BorderRadius.circular(18),
+      onTap: onTap,
+      child: LokaraBevelCard(
+        highlight: selected,
+        borderRadius: 18,
+        lipHeight: selected ? 4 : 2,
+        padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 12),
+        child: Row(
+          children: [
+            Container(
+              width: 34,
+              height: 34,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(11),
+                color: (selected ? gold : c.info).withValues(alpha: 0.16),
+                border: Border.all(
+                  color: (selected ? gold : c.cardBorder).withValues(
+                    alpha: selected ? 0.75 : 0.45,
+                  ),
+                ),
+              ),
+              child: Icon(
+                theme.icon,
+                size: 18,
+                color: selected ? gold : c.heading,
+              ),
+            ),
+            const SizedBox(width: 9),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    theme.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: c.heading,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  Text(
+                    theme.subtitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: Theme.of(context).textTheme.bodySmall
+                        ?.copyWith(color: c.textMuted, fontSize: 9.8),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

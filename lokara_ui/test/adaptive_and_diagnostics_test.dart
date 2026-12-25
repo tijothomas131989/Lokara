@@ -15,6 +15,8 @@ import 'package:lokara_ui/core/design_system/theme/lokara_theme_family.dart';
 import 'package:lokara_ui/core/design_system/widgets/lokara_feedback.dart';
 import 'package:lokara_ui/core/pipelines/lokara_pipeline_models.dart';
 import 'package:lokara_ui/core/pipelines/lokara_pipeline_router.dart';
+import 'package:lokara_ui/core/pipelines/lokara_world_bundle_store.dart';
+import 'package:lokara_ui/core/pipelines/lokara_world_gen_models.dart';
 import 'package:lokara_ui/features/create_studio/character_pipeline_screen.dart';
 import 'package:lokara_ui/features/create_studio/create_studio_screen.dart';
 import 'package:lokara_ui/features/create_studio/environment_pipeline_screen.dart';
@@ -5599,6 +5601,165 @@ void main() {
         check();
       }
       expect(logicHits, 0);
+    },
+  );
+
+  test('Generate World JSON prompt includes all 29 original models, theme rules, and honest statuses', () {
+    expect(LokaraWorldTheme.values.length, 6);
+    expect(LokaraWorldTheme.photorealistic.disallowLowPoly, isTrue);
+    expect(LokaraWorldTheme.cartoon.disallowLowPoly, isFalse);
+
+    final mgr = LokaraModelManager();
+    final roster = LokaraWorldGenRequest.buildRoster(mgr);
+    expect(roster.length, mgr.catalog.length);
+    expect(
+      roster.firstWhere((r) => r.modelId == 'gemma_4_e2b').status,
+      'NOT_DOWNLOADED',
+    );
+    expect(
+      roster.firstWhere((r) => r.modelId == 'realesrgan_x4plus').status,
+      'FORMAT_ADAPTER_PENDING',
+    );
+    expect(
+      roster.firstWhere((r) => r.modelId == 'triposr').status,
+      'FORMAT_ADAPTER_PENDING',
+    );
+    expect(roster.firstWhere((r) => r.modelId == 'anny').status, 'SOURCE_ONLY');
+    expect(
+      roster.firstWhere((r) => r.modelId == 'z_image_turbo_pack').status,
+      'LAPTOP_PACK',
+    );
+
+    final req = LokaraWorldGenRequest(
+      worldId: 'mistfall_1',
+      worldName: 'Mistfall Valley',
+      concept: 'Highland cliffs with mossy river boulders and golden light.',
+      theme: LokaraWorldTheme.photorealistic,
+      languageCode: 'en',
+      totalRamMb: 7435,
+      availRamMb: 3300,
+      qualityTier: 'balanced',
+      roster: roster,
+      createdAtUtc: '2026-12-25T12:00:00Z',
+    );
+    final json = req.toJson();
+    expect(json['schema_version'], 'lokara.world_gen.request.v1');
+    expect((json['user_input'] as Map)['disallow_low_poly'], isTrue);
+    expect((json['available_model_roster'] as List).length, mgr.catalog.length);
+
+    const llmOut = '''```json
+{
+  "world_name": "Mistfall Valley",
+  "story": {
+    "title": "Echoes Over Mistfall",
+    "logline": "A mossy canyon awakening in golden morning haze.",
+    "full_narrative": "Granite cliffs catch early sunlight above a winding river.",
+    "atmosphere_notes": "Humid golden hour with drifting valley mist."
+  },
+  "world_specs": {
+    "terrain": { "profile": "glacial_valley", "elevation_m": 180 },
+    "lighting": { "time_of_day": "golden_hour", "sun_elevation_deg": 24, "fog_density": 0.16 }
+  },
+  "minute_elements": ["wet slate boulders", "fern clusters", "drifting river foam"],
+  "execution_steps": [
+    {
+      "step_index": 1,
+      "layer_id": "layout",
+      "title": "Terrain & Hydrology Layout",
+      "assigned_model_id": "granite_4_1_3b",
+      "fallback_model_ids": ["qwen3_5_2b"],
+      "prompt_payload": "Generate canyon coordinates",
+      "depends_on": [],
+      "output_target": "layers/layout.json"
+    }
+  ]
+}
+```''';
+    final plan = LokaraWorldGenPlan.parseFromLlmOutput(
+      rawText: llmOut,
+      request: req,
+      storyModelId: 'gemma_4_e2b',
+      tokensGenerated: 142,
+    );
+    expect(plan.storyTitle, 'Echoes Over Mistfall');
+    expect(plan.minuteElements, contains('wet slate boulders'));
+    expect(plan.executionSteps.last.assignedModelId, 'pbr_world_assembler');
+  });
+
+  test('LokaraWorldBundleStore writes request, story plan, layer output, and PBR bundle atomically', () async {
+    final tmp = Directory.systemTemp.createTempSync('lokara_world_bundle_');
+    addTearDown(() {
+      if (tmp.existsSync()) tmp.deleteSync(recursive: true);
+    });
+    final mgr = LokaraModelManager();
+    final req = LokaraWorldGenRequest(
+      worldId: 'w_test',
+      worldName: 'Test Valley',
+      concept: 'Photoreal misty ridge.',
+      theme: LokaraWorldTheme.photorealistic,
+      languageCode: 'en',
+      totalRamMb: 8192,
+      availRamMb: 4096,
+      qualityTier: 'balanced',
+      roster: LokaraWorldGenRequest.buildRoster(mgr),
+      createdAtUtc: '2026-12-25T12:00:00Z',
+    );
+    final plan = LokaraWorldGenPlan.parseFromLlmOutput(
+      rawText: '{"world_name":"Test Valley","story":{"title":"Ridge","logline":"L","full_narrative":"N"},"world_specs":{},"execution_steps":[]}',
+      request: req,
+      storyModelId: 'qwen3_5_2b',
+    );
+    final rf = await LokaraWorldBundleStore.saveRequest(tmp.path, 'p1', req);
+    final pf = await LokaraWorldBundleStore.savePlan(tmp.path, 'p1', plan);
+    final lf = await LokaraWorldBundleStore.saveLayerOutput(
+      tmp.path,
+      'p1',
+      'w_test',
+      'layout',
+      {'ok': true},
+    );
+    final bf = await LokaraWorldBundleStore.savePbrBundle(tmp.path, 'p1', plan);
+    expect(rf?.existsSync(), isTrue);
+    expect(pf?.existsSync(), isTrue);
+    expect(lf?.existsSync(), isTrue);
+    expect(bf?.existsSync(), isTrue);
+    expect(bf!.readAsStringSync(), contains('pbr_photorealistic'));
+  });
+
+  testWidgets(
+    'WorldGeneratorPipelineScreen renders World Name, Concept, 6 Theme Cards, and Start button',
+    (tester) async {
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+
+      final ctrl = LokaraStudioController();
+      addTearDown(ctrl.dispose);
+      final theme = LokaraThemeFactory.buildThemeData(
+        family: LokaraThemeFamily.values.first,
+        mode: LokaraThemeMode.dark,
+      );
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: theme,
+          home: Scaffold(body: WorldGeneratorPipelineScreen(controller: ctrl)),
+        ),
+      );
+      await tester.pump();
+      expect(find.text('Generate World'), findsOneWidget);
+      expect(find.text('World Name'), findsOneWidget);
+      expect(find.text('Describe the Concept'), findsOneWidget);
+      for (final card in const [
+        'Photorealistic',
+        'Realistic',
+        'Cinematic',
+        'Sci-Fi',
+        'Fantasy',
+        'Cartoon',
+      ]) {
+        expect(find.text(card), findsOneWidget);
+      }
+      expect(find.text('Start'), findsOneWidget);
     },
   );
 }

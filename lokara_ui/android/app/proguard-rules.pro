@@ -1,3 +1,5 @@
 -keep class com.lokara.studio.** { *; }
 -keep class com.google.android.filament.** { *; }
 -dontwarn com.google.android.filament.**
+-keep class ai.onnxruntime.** { *; }
+-dontwarn ai.onnxruntime.**

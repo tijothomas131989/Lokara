@@ -82,6 +82,8 @@ class LokaraFilamentViewportPlugin(
     // Phase 7.1 / 7.2 chunk boundary seam overlay
     @Volatile private var showChunkSeam: Boolean = false
     @Volatile private var isMultiTerritory: Boolean = false
+    // Generate World theme rendering mode (0=PBR photoreal/realistic/cinematic, 1=scifi, 2=fantasy, 3=cartoon)
+    @Volatile private var worldThemeMode: Float = 0f
 
     @Volatile private var gpuVendor: String = "Probing GPU..."
     @Volatile private var gpuRenderer: String = "Pending GL context"
@@ -206,6 +208,22 @@ class LokaraFilamentViewportPlugin(
                 fogEnabled = call.argument<Boolean>("fogEnabled") ?: fogEnabled
                 fogDensity = ((call.argument<Double>("fogDensity"))?.toFloat() ?: fogDensity).coerceIn(0.05f, 0.55f)
                 shadowsEnabled = call.argument<Boolean>("shadowsEnabled") ?: shadowsEnabled
+                result.success(true)
+            }
+            "applyWorldPbrBundle" -> {
+                val theme = (call.argument<String>("theme") ?: "photorealistic").lowercase()
+                worldThemeMode = when (theme) {
+                    "scifi" -> 1f
+                    "fantasy" -> 2f
+                    "cartoon" -> 3f
+                    else -> 0f // photorealistic, realistic, cinematic
+                }
+                environmentMood = call.argument<String>("environmentMood") ?: environmentMood
+                sunElevationDeg = ((call.argument<Double>("sunElevationDeg"))?.toFloat() ?: sunElevationDeg).coerceIn(8f, 85f)
+                fogDensity = ((call.argument<Double>("fogDensity"))?.toFloat() ?: fogDensity).coerceIn(0.05f, 0.55f)
+                toneMappingMode = call.argument<String>("toneMapping") ?: toneMappingMode
+                shadowsEnabled = call.argument<Boolean>("shadowsEnabled") ?: true
+                fogEnabled = true
                 result.success(true)
             }
             "setShowChunkSeam" -> {
@@ -418,6 +436,7 @@ class LokaraFilamentViewportPlugin(
             val uFogDensityLoc = GLES30.glGetUniformLocation(program, "uFogDensity")
             val uToneMapLoc = GLES30.glGetUniformLocation(program, "uToneMap")
             val uShadowsEnabledLoc = GLES30.glGetUniformLocation(program, "uShadowsEnabled")
+            val uThemeModeLoc = GLES30.glGetUniformLocation(program, "uThemeMode")
 
             // Default fallback mountain pyramid so viewport paints immediately on frame 1
             val defaultPos = floatArrayOf(
@@ -549,6 +568,7 @@ class LokaraFilamentViewportPlugin(
                     else -> 0f // aces_filmic
                 }
                 GLES30.glUniform1f(uToneMapLoc, tmMode)
+                GLES30.glUniform1f(uThemeModeLoc, worldThemeMode)
                 GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT or GLES30.GL_DEPTH_BUFFER_BIT)
 
                 val aspect = w.toFloat() / h.toFloat()
@@ -841,9 +861,35 @@ class LokaraFilamentViewportPlugin(
                 uniform float uFogDensity;
                 uniform float uToneMap;
                 uniform float uShadowsEnabled;
+                uniform float uThemeMode;
                 varying vec3 vColor;
                 varying vec3 vNormal;
                 varying vec3 vWorldPos;
+                float hash21(vec2 p) {
+                    p = fract(p * vec2(123.34, 456.21));
+                    p += dot(p, p + 45.32);
+                    return fract(p.x * p.y);
+                }
+                float vnoise(vec2 p) {
+                    vec2 i = floor(p);
+                    vec2 f = fract(p);
+                    f = f * f * (3.0 - 2.0 * f);
+                    float a = hash21(i);
+                    float b = hash21(i + vec2(1.0, 0.0));
+                    float c = hash21(i + vec2(0.0, 1.0));
+                    float d = hash21(i + vec2(1.0, 1.0));
+                    return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+                }
+                float fbm(vec2 p) {
+                    float v = 0.0;
+                    float amp = 0.5;
+                    for (int i = 0; i < 4; i++) {
+                        v += amp * vnoise(p);
+                        p = p * 2.03 + vec2(17.1, 31.7);
+                        amp *= 0.5;
+                    }
+                    return v;
+                }
                 vec3 acesFilm(vec3 x) {
                     return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
                 }
@@ -860,26 +906,76 @@ class LokaraFilamentViewportPlugin(
                     vec3 N = normalize(vNormal);
                     vec3 V = normalize(uCamPos - vWorldPos);
                     vec3 albedo = vColor;
+                    float roughness = 0.72;
+                    float metallic = 0.0;
+
+                    if (uThemeMode < 2.5) {
+                        // Procedural multi-octave micro-detail & slope-triplanar PBR surface breakup
+                        float nMacro = fbm(vWorldPos.xz * 0.22);
+                        float nMicro = fbm(vWorldPos.xz * 1.45 + vWorldPos.y * 0.55);
+                        float slope = clamp(1.0 - abs(N.y), 0.0, 1.0);
+                        float strata = 0.5 + 0.5 * sin(vWorldPos.y * 3.8 + nMacro * 3.2);
+                        vec3 rockCol = mix(vec3(0.24, 0.23, 0.22), vec3(0.42, 0.39, 0.35), strata * nMacro);
+                        vec3 mossCol = mix(vec3(0.11, 0.19, 0.09), vec3(0.21, 0.29, 0.13), nMicro);
+                        vec3 wetSoil = vec3(0.14, 0.11, 0.09);
+                        float rockBlend = smoothstep(0.32, 0.72, slope);
+                        float wetBlend = smoothstep(1.8, 0.0, vWorldPos.y);
+                        vec3 envAlbedo = mix(mossCol, rockCol, rockBlend);
+                        envAlbedo = mix(envAlbedo, wetSoil, wetBlend * 0.55);
+                        albedo = mix(vColor * mix(0.84, 1.14, nMicro), envAlbedo, 0.42);
+                        if (uThemeMode > 0.5 && uThemeMode < 1.5) {
+                            // Sci-Fi brushed metallic response
+                            albedo = mix(albedo, vec3(0.46, 0.52, 0.60), 0.38);
+                            metallic = 0.45;
+                            roughness = mix(0.24, 0.48, nMicro);
+                        } else {
+                            roughness = mix(0.28, 0.88, max(rockBlend * 0.6, 1.0 - wetBlend));
+                        }
+                        // Micro-normal perturbation so surfaces read tactile, never flat plastic
+                        vec3 nPerturb = normalize(vec3(
+                            fbm(vWorldPos.xz * 2.1 + vec2(0.05, 0.0)) - nMicro,
+                            0.0,
+                            fbm(vWorldPos.xz * 2.1 + vec2(0.0, 0.05)) - nMicro
+                        ));
+                        N = normalize(N + nPerturb * mix(0.22, 0.08, roughness));
+                    }
+
                     if (uMaterialMode > 0.5 && uMaterialMode < 1.5) {
                         albedo = vec3(0.76, 0.72, 0.68); // clay matte
+                        roughness = 0.90;
                     } else if (uMaterialMode >= 1.5) {
                         albedo = mix(vColor, vec3(0.84, 0.88, 0.94), 0.55); // metallic sheen
+                        metallic = 0.65;
+                        roughness = 0.25;
                     }
-                    // Directional key sun light + hemispheric environment bounce
+
                     vec3 L = normalize(uSunDir);
                     float ndl = max(dot(N, L), 0.0);
+                    if (uThemeMode >= 2.5) {
+                        // Explicit Cartoon theme only
+                        ndl = floor(ndl * 3.0 + 0.35) / 3.0;
+                    }
                     float hemi = N.y * 0.5 + 0.5;
-                    vec3 envBounce = mix(uAmbient * 0.65, uAmbient * 1.35, hemi);
+                    vec3 envBounce = mix(uAmbient * 0.58, uAmbient * 1.45, hemi);
                     float shadowFactor = 1.0;
                     if (uShadowsEnabled > 0.5) {
-                        float valleyAo = clamp(0.62 + vWorldPos.y * 0.055, 0.62, 1.0);
-                        shadowFactor = mix(0.72, 1.0, ndl) * valleyAo;
+                        float valleyAo = clamp(0.55 + vWorldPos.y * 0.065, 0.55, 1.0);
+                        shadowFactor = mix(0.62, 1.0, ndl) * valleyAo;
                     }
-                    vec3 lit = albedo * (envBounce + uSunColor * ndl * 1.15 * shadowFactor);
-                    if (uMaterialMode >= 1.5) {
-                        vec3 H = normalize(L + V);
-                        float spec = pow(max(dot(N, H), 0.0), 32.0);
-                        lit += uSunColor * spec * 0.75;
+                    vec3 lit = albedo * (1.0 - metallic * 0.55) * (envBounce + uSunColor * ndl * 1.22 * shadowFactor);
+
+                    // Schlick Fresnel + GGX-like specular lobe for wet rock, water & metals
+                    vec3 H = normalize(L + V);
+                    float ndh = max(dot(N, H), 0.0);
+                    float ndv = max(dot(N, V), 0.0);
+                    float shininess = mix(96.0, 10.0, roughness * roughness);
+                    float fresnel = mix(0.04, 1.0, pow(1.0 - ndv, 5.0));
+                    vec3 f0 = mix(vec3(0.04), albedo, metallic);
+                    float spec = pow(ndh, shininess) * (1.0 - roughness * 0.65);
+                    if (uThemeMode < 2.5) {
+                        lit += mix(uSunColor, uSunColor * f0 * 2.2, metallic) * spec * (0.45 + fresnel * 0.9);
+                        // Sky Fresnel rim bounce on grazing wet/metallic silhouettes
+                        lit += uAmbient * fresnel * (1.0 - roughness * 0.65) * 0.55;
                     }
                     // Warm local point light
                     if (uPointEnabled > 0.5) {
@@ -890,7 +986,7 @@ class LokaraFilamentViewportPlugin(
                         float pNdl = max(dot(N, pDir), 0.0);
                         lit += albedo * vec3(1.0, 0.72, 0.34) * pNdl * att * 1.45;
                     }
-                    // Focused spot light toward valley center cube
+                    // Focused spot light toward valley center
                     if (uSpotEnabled > 0.5) {
                         vec3 sPos = vec3(6.0, 12.0, 8.0);
                         vec3 sDir = normalize(vec3(0.0, 2.5, 0.0) - sPos);
@@ -900,15 +996,16 @@ class LokaraFilamentViewportPlugin(
                         float sNdl = max(dot(N, -toFrag), 0.0);
                         lit += albedo * vec3(0.65, 0.92, 1.0) * sNdl * cone * 1.8;
                     }
-                    // Distance exponential fog baseline (WEAT-001)
+                    // Height-aware atmospheric haze (WEAT-001)
                     if (uFogEnabled > 0.5) {
                         float camDist = length(uCamPos - vWorldPos);
-                        float fogAmt = 1.0 - exp(-pow(camDist * uFogDensity * 0.08, 1.6));
-                        lit = mix(lit, uFogColor, clamp(fogAmt, 0.0, 0.85));
+                        float heightFalloff = exp(-max(vWorldPos.y, 0.0) * 0.06);
+                        float fogAmt = 1.0 - exp(-pow(camDist * uFogDensity * 0.075, 1.55));
+                        lit = mix(lit, uFogColor, clamp(fogAmt * mix(0.65, 1.0, heightFalloff), 0.0, 0.85));
                     }
                     // Display tone mapping (ACES Filmic / Reinhard / Linear)
                     if (uToneMap < 0.5) {
-                        lit = acesFilm(lit * 1.12);
+                        lit = acesFilm(lit * 1.15);
                     } else if (uToneMap < 1.5) {
                         lit = lit / (lit + vec3(1.0));
                     }

@@ -60,6 +60,11 @@
             android:exported="false"
             android:foregroundServiceType="dataSync|mediaProcessing" />
 
+        <service
+            android:name=".LokaraInferenceService"
+            android:exported="false"
+            android:foregroundServiceType="mediaProcessing" />
+
         <meta-data
             android:name="flutterEmbedding"
             android:value="2" />
