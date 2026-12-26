@@ -161,6 +161,77 @@ object LokaraMnnRuntime {
         }
 
     /**
+     * Distinguishes stock `alibaba/MNN 3.2.0` SD 1.5 bundles (`text_encoder.mnn`,
+     * `unet.mnn`, `vae_decoder.mnn`, `vocab.json`, `merges.txt`) from incompatible
+     * `nezumi-ai` bundles (`clip_v2.mnn`, `token_emb.bin`, `pos_emb.bin`,
+     * `vae_decoder_fp16.mnn`, `tokenizer.json`).
+     */
+    fun isNezumiFormatDir(dir: File): Boolean {
+        val hasClipV2 = File(dir, "clip_v2.mnn").exists()
+        val hasSplitEmb = File(dir, "token_emb.bin").exists() || File(dir, "pos_emb.bin").exists()
+        val hasVaeFp16 = File(dir, "vae_decoder_fp16.mnn").exists()
+        return hasClipV2 || hasSplitEmb || (hasVaeFp16 && !File(dir, "vae_decoder.mnn").exists())
+    }
+
+    /**
+     * Fast central-directory/stream check for SD 1.5 `.zip` archives used by
+     * [LokaraModelStorageBridge.verifyModelLocation] without extracting weights.
+     * Returns `Pair("INCOMPATIBLE_BUNDLE", reason)` when incompatible, or `null` when compatible.
+     */
+    fun inspectArchiveCompatibility(
+        context: Context,
+        uriStr: String,
+        displayPath: String
+    ): Pair<String, String>? {
+        val entryNames = HashSet<String>()
+        val stream = try {
+            when {
+                displayPath.startsWith("/") && File(displayPath).canRead() -> File(displayPath).inputStream()
+                uriStr.startsWith("content://") -> context.contentResolver.openInputStream(Uri.parse(uriStr))
+                else -> null
+            }
+        } catch (_: Throwable) {
+            null
+        } ?: return null
+
+        return try {
+            stream.use { raw ->
+                ZipInputStream(raw.buffered(64 * 1024)).use { zis ->
+                    var entry = zis.nextEntry
+                    var count = 0
+                    while (entry != null && count < 64) {
+                        val base = File(entry.name).name.lowercase()
+                        if (!entry.isDirectory && base.isNotEmpty()) {
+                            entryNames.add(base)
+                        }
+                        zis.closeEntry()
+                        entry = zis.nextEntry
+                        count++
+                    }
+                }
+            }
+            val hasStock = requiredSd15Files.all { it in entryNames }
+            if (hasStock) return null
+            val hasNezumi = "clip_v2.mnn" in entryNames ||
+                "token_emb.bin" in entryNames ||
+                "vae_decoder_fp16.mnn" in entryNames
+            if (hasNezumi) {
+                return Pair(
+                    "INCOMPATIBLE_BUNDLE",
+                    "This SD 1.5 archive uses the nezumi-ai split-embedding MNN layout (clip_v2.mnn / token_emb.bin / vae_decoder_fp16.mnn / tokenizer.json), which is incompatible with stock alibaba/MNN 3.2.0. Install an official alibaba/MNN SD 1.5 bundle (text_encoder.mnn, unet.mnn, vae_decoder.mnn, vocab.json, merges.txt) from Model Hub."
+                )
+            }
+            val missing = requiredSd15Files.filterNot { it in entryNames }
+            Pair(
+                "INCOMPATIBLE_BUNDLE",
+                "SD 1.5 archive is missing alibaba/MNN 3.2.0 files: ${missing.joinToString(", ")}."
+            )
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /**
      * Safely extracts a validated `.zip` MNN archive with Zip-Slip path guard so
      * `liblokara_mnn_diffusion.so` can load `text_encoder.mnn`, `unet.mnn`,
      * `vae_decoder.mnn`, `vocab.json`, and `merges.txt` directly from the stage root.
@@ -168,13 +239,16 @@ object LokaraMnnRuntime {
      */
     fun extractBundleSafely(context: Context, modelId: String): File? {
         val verified = LokaraModelStorageBridge.verifyModelLocation(context, modelId)
-        if (verified["exists"] != true) return null
         val uriStr = (verified["uri"] as? String) ?: ""
         val displayPath = (verified["displayPath"] as? String) ?: ""
+        if (uriStr.isBlank() && displayPath.isBlank()) return null
         val outDir = stageDir(context, modelId)
         val marker = File(outDir, ".extracted_ok")
         if (marker.exists() && missingSd15Files(outDir).isEmpty()) {
             return outDir
+        }
+        if (marker.exists()) {
+            try { marker.delete() } catch (_: Throwable) {}
         }
 
         val canonicalRoot = outDir.canonicalPath

@@ -206,10 +206,23 @@ class LokaraModelStorageBridge(private val activity: Activity) {
                 status = if (!persistableOk) "PERMISSION_LOST" else "MISSING"
             }
 
+            var detailReason: String? = null
+            if (readable) {
+                val fileFormat = ((entry["fileFormat"] as? String) ?: "").lowercase(Locale.US)
+                val probe = inspectModelFormatOnDisk(context, modelId, fileFormat, uriStr, displayPath)
+                if (probe != null) {
+                    status = probe.first
+                    detailReason = probe.second
+                    readable = false
+                }
+            }
+
             updateStatusLocked(context, modelId, status, persistableOk)
-            val reason = when (status) {
+            val reason = detailReason ?: when (status) {
                 "READY" -> "Ready on phone memory (loads into RAM on demand)."
                 "PERMISSION_LOST" -> "Android revoked access to this file. Tap Relink to grant access again."
+                "WRONG_FORMAT" -> "Downloaded file format does not match the required runtime format."
+                "INCOMPATIBLE_BUNDLE" -> "Model archive format is incompatible with stock alibaba/MNN 3.2.0."
                 else -> "File moved or deleted from phone memory. Tap Relink to locate it."
             }
             return mapOf(
@@ -224,6 +237,65 @@ class LokaraModelStorageBridge(private val activity: Activity) {
                 "sha256" to (entry["sha256"] ?: ""),
                 "reason" to reason
             )
+        }
+
+        private fun openLocationStream(context: Context, uriStr: String, displayPath: String): java.io.InputStream? {
+            return try {
+                when {
+                    displayPath.startsWith("/") && File(displayPath).canRead() -> File(displayPath).inputStream()
+                    uriStr.startsWith("content://") -> context.contentResolver.openInputStream(Uri.parse(uriStr))
+                    uriStr.startsWith("file://") -> File(Uri.parse(uriStr).path ?: "").takeIf { it.canRead() }?.inputStream()
+                    else -> null
+                }
+            } catch (_: Throwable) {
+                null
+            }
+        }
+
+        /**
+         * Returns `(status, reason)` when a linked file on phone memory is readable but
+         * structurally invalid for its declared runtime format; returns `null` when OK.
+         */
+        private fun inspectModelFormatOnDisk(
+            context: Context,
+            modelId: String,
+            fileFormat: String,
+            uriStr: String,
+            displayPath: String
+        ): Pair<String, String>? {
+            val idLc = modelId.lowercase(Locale.US)
+            if (fileFormat == "onnx") {
+                val head = ByteArray(64)
+                val read = openLocationStream(context, uriStr, displayPath)?.use { it.read(head) } ?: return null
+                if (read < 16) {
+                    return Pair("WRONG_FORMAT", "$modelId is empty or truncated ($read bytes). Re-download in Model Hub.")
+                }
+                val ascii = String(head, 0, read, Charsets.US_ASCII)
+                if (ascii.startsWith("version https://git-lfs")) {
+                    return Pair("WRONG_FORMAT", "$modelId is a Git LFS pointer text file, not ONNX weights. Re-download in Model Hub.")
+                }
+                if (ascii.startsWith("<!DOCTYPE", ignoreCase = true) ||
+                    ascii.startsWith("<html", ignoreCase = true) ||
+                    ascii.startsWith("{\"error")
+                ) {
+                    return Pair("WRONG_FORMAT", "$modelId contains an HTML/JSON error page instead of ONNX weights. Re-download in Model Hub.")
+                }
+                if (head[0] == 0x50.toByte() && head[1] == 0x4B.toByte() &&
+                    head[2] == 0x03.toByte() && head[3] == 0x04.toByte()
+                ) {
+                    return Pair(
+                        "WRONG_FORMAT",
+                        "$modelId is a ZIP/PyTorch (.pth/.zip) archive instead of an .onnx graph. Replace it with the verified ONNX file in Model Hub."
+                    )
+                }
+            }
+            if ((idLc == "realistic_vision_v6_lcm" || idLc == "cyberrealistic_sd15") && fileFormat == "zip") {
+                val inspected = LokaraMnnRuntime.inspectArchiveCompatibility(context, uriStr, displayPath)
+                if (inspected != null) {
+                    return inspected
+                }
+            }
+            return null
         }
 
         /**

@@ -19,7 +19,8 @@ enum LokaraWorldTheme {
     defaultLightingMood: 'golden_hour',
     defaultFogDensity: 0.16,
     defaultToneMapping: 'aces_filmic',
-    promptDirective: 'Ultra-detailed photorealistic physical environment: real rock strata, damp soil, moss, natural vegetation variation, physical sky bounce, ACES filmic lighting, realistic weathering, zero low-poly or cartoon shapes.',
+    promptDirective:
+        'Ultra-detailed photorealistic physical environment: real rock strata, damp soil, moss, natural vegetation variation, physical sky bounce, ACES filmic lighting, realistic weathering, zero low-poly or cartoon shapes.',
   ),
   realistic(
     id: 'realistic',
@@ -31,7 +32,8 @@ enum LokaraWorldTheme {
     defaultLightingMood: 'morning_mist',
     defaultFogDensity: 0.18,
     defaultToneMapping: 'aces_filmic',
-    promptDirective: 'Grounded real-world environment with authentic material roughness, balanced daylight, believable terrain erosion, and natural prop placement.',
+    promptDirective:
+        'Grounded real-world environment with authentic material roughness, balanced daylight, believable terrain erosion, and natural prop placement.',
   ),
   cinematic(
     id: 'cinematic',
@@ -43,7 +45,8 @@ enum LokaraWorldTheme {
     defaultLightingMood: 'blue_hour',
     defaultFogDensity: 0.24,
     defaultToneMapping: 'aces_filmic',
-    promptDirective: 'Feature-film atmospheric composition with dramatic directional key light, subtle volumetric haze, deep shadow contrast, rim-lit silhouettes, and rich wet specular surfaces.',
+    promptDirective:
+        'Feature-film atmospheric composition with dramatic directional key light, subtle volumetric haze, deep shadow contrast, rim-lit silhouettes, and rich wet specular surfaces.',
   ),
   scifi(
     id: 'scifi',
@@ -55,7 +58,8 @@ enum LokaraWorldTheme {
     defaultLightingMood: 'cyber_night',
     defaultFogDensity: 0.22,
     defaultToneMapping: 'aces_filmic',
-    promptDirective: 'High-detail grounded sci-fi world with brushed titanium, weathered concrete, wet reflections, functional panels, atmospheric haze, and controlled emissive accent lighting.',
+    promptDirective:
+        'High-detail grounded sci-fi world with brushed titanium, weathered concrete, wet reflections, functional panels, atmospheric haze, and controlled emissive accent lighting.',
   ),
   fantasy(
     id: 'fantasy',
@@ -67,7 +71,8 @@ enum LokaraWorldTheme {
     defaultLightingMood: 'golden_hour',
     defaultFogDensity: 0.28,
     defaultToneMapping: 'aces_filmic',
-    promptDirective: 'Rich cinematic fantasy world rooted in believable stone, timber, moss, water, and sweeping atmospheric light shafts — detailed realism with mythic scale.',
+    promptDirective:
+        'Rich cinematic fantasy world rooted in believable stone, timber, moss, water, and sweeping atmospheric light shafts — detailed realism with mythic scale.',
   ),
   cartoon(
     id: 'cartoon',
@@ -79,7 +84,8 @@ enum LokaraWorldTheme {
     defaultLightingMood: 'noon_clear',
     defaultFogDensity: 0.10,
     defaultToneMapping: 'reinhard',
-    promptDirective: 'Clean stylized animated world with expressive silhouettes, vibrant color harmony, soft shaded bands, and readable charming props.',
+    promptDirective:
+        'Clean stylized animated world with expressive silhouettes, vibrant color harmony, soft shaded bands, and readable charming props.',
   );
 
   const LokaraWorldTheme({
@@ -107,9 +113,9 @@ enum LokaraWorldTheme {
   final String promptDirective;
 
   static LokaraWorldTheme fromId(String? raw) => values.firstWhere(
-    (t) => t.id == (raw ?? '').toLowerCase(),
-    orElse: () => LokaraWorldTheme.photorealistic,
-  );
+        (t) => t.id == (raw ?? '').toLowerCase(),
+        orElse: () => LokaraWorldTheme.photorealistic,
+      );
 }
 
 /// Real availability state of a catalog model inside the JSON roster sent to the Story LLM.
@@ -134,7 +140,8 @@ class LokaraRosterModelEntry {
   final List<String> capabilities;
   final int ramMb;
   final String runtimeId;
-  final String status; // READY | NOT_DOWNLOADED | NEEDS_RELINK | FORMAT_ADAPTER_PENDING | LAPTOP_PACK | SOURCE_ONLY
+  final String
+      status; // READY | NOT_DOWNLOADED | NEEDS_RELINK | FORMAT_ADAPTER_PENDING | LAPTOP_PACK | SOURCE_ONLY
   final String note;
   final bool hasVerifiedPin;
 
@@ -147,17 +154,17 @@ class LokaraRosterModelEntry {
   }
 
   Map<String, dynamic> toJson() => {
-    'model_id': modelId,
-    'name': name,
-    'category': primaryCategory,
-    'categories': allCategories,
-    'capabilities': capabilities,
-    'ram_mb': ramMb,
-    'runtime': runtimeId,
-    'status': status,
-    'has_verified_pin': hasVerifiedPin,
-    'note': note,
-  };
+        'model_id': modelId,
+        'name': name,
+        'category': primaryCategory,
+        'categories': allCategories,
+        'capabilities': capabilities,
+        'ram_mb': ramMb,
+        'runtime': runtimeId,
+        'status': status,
+        'has_verified_pin': hasVerifiedPin,
+        'note': note,
+      };
 
   factory LokaraRosterModelEntry.fromJson(Map<String, dynamic> j) {
     final primary = (j['category'] as String?) ?? 'Story';
@@ -261,9 +268,8 @@ class LokaraCategoryModelResolver {
   ) {
     final out = <LokaraCategoryModelChoice>[];
     for (final cat in orderedCategories) {
-      final matching = roster
-          .where((r) => r.servesCategory(cat))
-          .toList(growable: false);
+      final matching =
+          roster.where((r) => r.servesCategory(cat)).toList(growable: false);
       final mobileRunnable = matching
           .where(
             (r) =>
@@ -274,7 +280,11 @@ class LokaraCategoryModelResolver {
           .toList();
       final ready = mobileRunnable.where((r) => r.status == 'READY').toList()
         ..sort((a, b) {
-          final ramCmp = a.ramMb.compareTo(b.ramMb);
+          final rankCmp = _qualityRank(b.modelId).compareTo(
+            _qualityRank(a.modelId),
+          );
+          if (rankCmp != 0) return rankCmp;
+          final ramCmp = b.ramMb.compareTo(a.ramMb);
           if (ramCmp != 0) return ramCmp;
           return a.modelId.compareTo(b.modelId);
         });
@@ -296,11 +306,10 @@ class LokaraCategoryModelResolver {
       }
 
       // Only recommend a download when 0 models in this category are READY.
-      final downloadable =
-          mobileRunnable
-              .where((r) => r.hasVerifiedPin && r.status == 'NOT_DOWNLOADED')
-              .toList()
-            ..sort((a, b) => a.ramMb.compareTo(b.ramMb));
+      final downloadable = mobileRunnable
+          .where((r) => r.hasVerifiedPin && r.status == 'NOT_DOWNLOADED')
+          .toList()
+        ..sort((a, b) => a.ramMb.compareTo(b.ramMb));
       final candidate = downloadable.isNotEmpty
           ? downloadable.first
           : (mobileRunnable.isNotEmpty ? mobileRunnable.first : null);
@@ -373,6 +382,32 @@ class LokaraCategoryModelResolver {
     }
     return null;
   }
+
+  /// Higher score = stronger photoreal/reasoning fidelity on mobile when multiple
+  /// `READY` models exist in the same category (so 3B/2B LLMs beat 1B LLMs and
+  /// 518 px Depth Anything V2 beats 256 px MiDaS v2.1 Small).
+  static int _qualityRank(String modelId) => switch (modelId) {
+        // Story / World / Character LLMs
+        'phi_4_mini_3_8b' => 95,
+        'granite_4_1_3b' => 90,
+        'ministral_3_3b' => 86,
+        'smollm3_3b' => 82,
+        'gemma_4_e2b' => 76,
+        'qwen3_5_2b' => 74,
+        'granite_4_0_h_1b' => 52,
+        'gemma_3_1b_it' => 48,
+        'minicpm5_1b' => 46,
+        // Depth relief (higher input res & sharper silhouettes first)
+        'depth_anything_v2_small' => 90,
+        'midas_v2_1_small' => 50,
+        // Upscale (higher fidelity x4plus over light x4v3)
+        'realesrgan_x4plus' => 90,
+        'realesrgan_general_x4v3' => 70,
+        // Photoreal image diffusion
+        'realistic_vision_v6_lcm' => 90,
+        'cyberrealistic_sd15' => 84,
+        _ => 40,
+      };
 }
 
 /// Structured request JSON sent from the Generate World screen to the loaded Story LLM.
@@ -402,30 +437,30 @@ class LokaraWorldGenRequest {
   final String createdAtUtc;
 
   Map<String, dynamic> toJson() => {
-    'schema_version': 'lokara.world_gen.request.v1',
-    'world_id': worldId,
-    'created_at_utc': createdAtUtc,
-    'user_input': {
-      'world_name': worldName,
-      'concept': concept,
-      'theme': theme.id,
-      'rendering_profile': theme.renderingProfile,
-      'disallow_low_poly': theme.disallowLowPoly,
-      'style_directive': theme.promptDirective,
-      'language': languageCode,
-    },
-    'device_budget': {
-      'total_ram_mb': totalRamMb,
-      'available_ram_mb': availRamMb,
-      'max_concurrent_resident_models': 1,
-      'quality_tier': qualityTier,
-    },
-    'available_model_roster': roster.map((r) => r.toJson()).toList(),
-    'instructions':
-        'Write a deeply detailed, professional world story, world bible, and minute physical element breakdown matching user_input and theme. '
-        'Respect disallow_low_poly=${theme.disallowLowPoly}. '
-        'Then emit an ordered execution_steps array assigning every world-creation layer (terrain/hydrology layout, micro materials/flora/props, lighting/atmosphere, optional photoreal plate & depth map, and final PBR scene assembly) strictly to model_id values from available_model_roster.',
-  };
+        'schema_version': 'lokara.world_gen.request.v1',
+        'world_id': worldId,
+        'created_at_utc': createdAtUtc,
+        'user_input': {
+          'world_name': worldName,
+          'concept': concept,
+          'theme': theme.id,
+          'rendering_profile': theme.renderingProfile,
+          'disallow_low_poly': theme.disallowLowPoly,
+          'style_directive': theme.promptDirective,
+          'language': languageCode,
+        },
+        'device_budget': {
+          'total_ram_mb': totalRamMb,
+          'available_ram_mb': availRamMb,
+          'max_concurrent_resident_models': 1,
+          'quality_tier': qualityTier,
+        },
+        'available_model_roster': roster.map((r) => r.toJson()).toList(),
+        'instructions':
+            'Write a deeply detailed, professional world story, world bible, and minute physical element breakdown matching user_input and theme. '
+                'Respect disallow_low_poly=${theme.disallowLowPoly}. '
+                'Then emit an ordered execution_steps array assigning every world-creation layer (terrain/hydrology layout, micro materials/flora/props, lighting/atmosphere, optional photoreal plate & depth map, and final PBR scene assembly) strictly to model_id values from available_model_roster.',
+      };
 
   factory LokaraWorldGenRequest.fromJson(Map<String, dynamic> j) {
     final user = (j['user_input'] as Map<String, dynamic>?) ?? const {};
@@ -448,8 +483,7 @@ class LokaraWorldGenRequest {
                 LokaraRosterModelEntry.fromJson(Map<String, dynamic>.from(e)),
           )
           .toList(),
-      createdAtUtc:
-          (j['created_at_utc'] as String?) ??
+      createdAtUtc: (j['created_at_utc'] as String?) ??
           DateTime.now().toUtc().toIso8601String(),
     );
   }
@@ -503,6 +537,10 @@ class LokaraWorldGenRequest {
         status = 'LAPTOP_PACK';
       } else if (!isRunnableFormat) {
         status = 'FORMAT_ADAPTER_PENDING';
+      } else if (loc?.status == LokaraModelLocationStatus.wrongFormat) {
+        status = 'WRONG_FORMAT';
+      } else if (loc?.status == LokaraModelLocationStatus.incompatibleBundle) {
+        status = 'INCOMPATIBLE_BUNDLE';
       } else if (manager.isInstalled(m.modelId)) {
         status = 'READY';
       } else if (loc != null && loc.needsRelink) {
@@ -549,56 +587,60 @@ class LokaraWorldGenRequest {
   static List<String> _capabilitiesFor(LokaraModelMetadata m) =>
       switch (m.modelId) {
         'minicpm5_1b' => [
-          'story',
-          'world_layout',
-          'character_design',
-          'shot_list',
-          'fast_mobile_story',
-        ],
+            'story',
+            'world_layout',
+            'character_design',
+            'shot_list',
+            'fast_mobile_story',
+          ],
         'gemma_3_1b_it' => [
-          'story',
-          'narration_script',
-          'dialogue',
-          'multilingual',
-          'fast_mobile_story',
-        ],
+            'story',
+            'narration_script',
+            'dialogue',
+            'multilingual',
+            'fast_mobile_story',
+          ],
         'granite_4_0_h_1b' => [
-          'structured_world_layout',
-          'story',
-          'shot_list',
-          'fast_mobile_json',
-        ],
+            'structured_world_layout',
+            'story',
+            'shot_list',
+            'fast_mobile_json',
+          ],
         'gemma_4_e2b' => [
-          'story',
-          'world_bible',
-          'dialogue',
-          'multilingual',
-          'micro_elements',
-        ],
+            'story',
+            'world_bible',
+            'dialogue',
+            'multilingual',
+            'micro_elements',
+          ],
         'phi_4_mini_3_8b' => ['story', 'logic_reasoning', 'shot_list'],
         'qwen3_5_2b' => [
-          'story',
-          'world_layout',
-          'character_design',
-          'shot_list',
-          'light_fallback',
-        ],
+            'story',
+            'world_layout',
+            'character_design',
+            'shot_list',
+            'light_fallback',
+          ],
         'granite_4_1_3b' => [
-          'structured_world_layout',
-          'terrain_rules',
-          'element_coordinates',
-          'pbr_materials',
-        ],
+            'structured_world_layout',
+            'terrain_rules',
+            'element_coordinates',
+            'pbr_materials',
+          ],
         'smollm3_3b' => ['world_layout', 'environment_description'],
         'ministral_3_3b' => ['character_design', 'props_and_moods', 'dialogue'],
         'smolvlm2_500m' => ['vision_reference_reader'],
-        'realistic_vision_v6_lcm' ||
-        'cyberrealistic_sd15' => ['photoreal_key_vista', 'texture_plate'],
-        'realesrgan_x4plus' ||
-        'realesrgan_general_x4v3' => ['upscale_4x_2048px'],
+        'realistic_vision_v6_lcm' || 'cyberrealistic_sd15' => [
+            'photoreal_key_vista',
+            'texture_plate'
+          ],
+        'realesrgan_x4plus' || 'realesrgan_general_x4v3' => [
+            'upscale_4x_2048px'
+          ],
         'depth_anything_v2_small' ||
         'midas_v2_1_small' ||
-        'depth_anything_3_small' => ['depth_relief_map', 'parallax_2_5d'],
+        'depth_anything_3_small' =>
+          ['depth_relief_map', 'parallax_2_5d'],
         'triposr' => ['image_to_3d_prop_glb'],
         'mobilesam' || 'u2netp' || 'edgetam' => ['cutout_mask', 'tracking'],
         'kokoro_82m' => ['narration_tts'],
@@ -680,41 +722,42 @@ class LokaraWorldExecutionStep {
     int? peakRssMb,
     String? usedModelId,
     String? error,
-  }) => LokaraWorldExecutionStep(
-    stepIndex: stepIndex,
-    layerId: layerId,
-    title: title,
-    assignedModelId: assignedModelId ?? this.assignedModelId,
-    fallbackModelIds: fallbackModelIds,
-    promptPayload: promptPayload,
-    dependsOn: dependsOn,
-    outputTarget: outputTarget,
-    status: status ?? this.status,
-    outputSummary: outputSummary ?? this.outputSummary,
-    outputPath: outputPath ?? this.outputPath,
-    elapsedMs: elapsedMs ?? this.elapsedMs,
-    peakRssMb: peakRssMb ?? this.peakRssMb,
-    usedModelId: usedModelId ?? this.usedModelId,
-    error: error,
-  );
+  }) =>
+      LokaraWorldExecutionStep(
+        stepIndex: stepIndex,
+        layerId: layerId,
+        title: title,
+        assignedModelId: assignedModelId ?? this.assignedModelId,
+        fallbackModelIds: fallbackModelIds,
+        promptPayload: promptPayload,
+        dependsOn: dependsOn,
+        outputTarget: outputTarget,
+        status: status ?? this.status,
+        outputSummary: outputSummary ?? this.outputSummary,
+        outputPath: outputPath ?? this.outputPath,
+        elapsedMs: elapsedMs ?? this.elapsedMs,
+        peakRssMb: peakRssMb ?? this.peakRssMb,
+        usedModelId: usedModelId ?? this.usedModelId,
+        error: error,
+      );
 
   Map<String, dynamic> toJson() => {
-    'step_index': stepIndex,
-    'layer_id': layerId,
-    'title': title,
-    'assigned_model_id': assignedModelId,
-    'fallback_model_ids': fallbackModelIds,
-    'prompt_payload': promptPayload,
-    'depends_on': dependsOn,
-    'output_target': outputTarget,
-    'status': status.name,
-    'output_summary': outputSummary,
-    'output_path': outputPath,
-    'elapsed_ms': elapsedMs,
-    'peak_rss_mb': peakRssMb,
-    'used_model_id': usedModelId,
-    'error': error,
-  };
+        'step_index': stepIndex,
+        'layer_id': layerId,
+        'title': title,
+        'assigned_model_id': assignedModelId,
+        'fallback_model_ids': fallbackModelIds,
+        'prompt_payload': promptPayload,
+        'depends_on': dependsOn,
+        'output_target': outputTarget,
+        'status': status.name,
+        'output_summary': outputSummary,
+        'output_path': outputPath,
+        'elapsed_ms': elapsedMs,
+        'peak_rss_mb': peakRssMb,
+        'used_model_id': usedModelId,
+        'error': error,
+      };
 
   factory LokaraWorldExecutionStep.fromJson(
     Map<String, dynamic> j, {
@@ -829,24 +872,25 @@ class LokaraWorldGenPlan {
   LokaraWorldGenPlan copyWith({
     List<LokaraWorldExecutionStep>? executionSteps,
     bool? approved,
-  }) => LokaraWorldGenPlan(
-    worldId: worldId,
-    worldName: worldName,
-    theme: theme,
-    storyTitle: storyTitle,
-    logline: logline,
-    fullNarrative: fullNarrative,
-    atmosphereNotes: atmosphereNotes,
-    worldSpecs: worldSpecs,
-    minuteElements: minuteElements,
-    executionSteps: executionSteps ?? this.executionSteps,
-    storyModelId: storyModelId,
-    rawJson: rawJson,
-    approved: approved ?? this.approved,
-    createdAtUtc: createdAtUtc,
-    tokensGenerated: tokensGenerated,
-    storyElapsedMs: storyElapsedMs,
-  );
+  }) =>
+      LokaraWorldGenPlan(
+        worldId: worldId,
+        worldName: worldName,
+        theme: theme,
+        storyTitle: storyTitle,
+        logline: logline,
+        fullNarrative: fullNarrative,
+        atmosphereNotes: atmosphereNotes,
+        worldSpecs: worldSpecs,
+        minuteElements: minuteElements,
+        executionSteps: executionSteps ?? this.executionSteps,
+        storyModelId: storyModelId,
+        rawJson: rawJson,
+        approved: approved ?? this.approved,
+        createdAtUtc: createdAtUtc,
+        tokensGenerated: tokensGenerated,
+        storyElapsedMs: storyElapsedMs,
+      );
 
   /// True for older saved plans generated before the 7-layer Rust `.glb` +
   /// Google Filament PBR pipeline (e.g. a single `pbr_world_assembler` step),
@@ -903,25 +947,25 @@ class LokaraWorldGenPlan {
   }
 
   Map<String, dynamic> toJson() => {
-    'schema_version': 'lokara.world_gen.plan.v1',
-    'world_id': worldId,
-    'world_name': worldName,
-    'theme': theme.id,
-    'story_model_id': storyModelId,
-    'tokens_generated': tokensGenerated,
-    'story_elapsed_ms': storyElapsedMs,
-    'approved': approved,
-    'created_at_utc': createdAtUtc,
-    'story': {
-      'title': storyTitle,
-      'logline': logline,
-      'full_narrative': fullNarrative,
-      'atmosphere_notes': atmosphereNotes,
-    },
-    'world_specs': worldSpecs,
-    'minute_elements': minuteElements,
-    'execution_steps': executionSteps.map((s) => s.toJson()).toList(),
-  };
+        'schema_version': 'lokara.world_gen.plan.v1',
+        'world_id': worldId,
+        'world_name': worldName,
+        'theme': theme.id,
+        'story_model_id': storyModelId,
+        'tokens_generated': tokensGenerated,
+        'story_elapsed_ms': storyElapsedMs,
+        'approved': approved,
+        'created_at_utc': createdAtUtc,
+        'story': {
+          'title': storyTitle,
+          'logline': logline,
+          'full_narrative': fullNarrative,
+          'atmosphere_notes': atmosphereNotes,
+        },
+        'world_specs': worldSpecs,
+        'minute_elements': minuteElements,
+        'execution_steps': executionSteps.map((s) => s.toJson()).toList(),
+      };
 
   /// Parses raw text streamed from `llama.cpp` into a strictly validated [LokaraWorldGenPlan].
   /// Extracts the outermost JSON object if a model wraps it in markdown fences, and
@@ -1057,11 +1101,9 @@ class LokaraWorldGenPlan {
 
     // Try full body first, then walk backwards through safe element boundaries.
     final attempts = <String>[closeOpenBrackets(body)];
-    for (
-      var i = candidateCuts.length - 1;
-      i >= 0 && attempts.length < 24;
-      i--
-    ) {
+    for (var i = candidateCuts.length - 1;
+        i >= 0 && attempts.length < 24;
+        i--) {
       attempts.add(closeOpenBrackets(body.substring(0, candidateCuts[i])));
     }
     for (final candidate in attempts) {
@@ -1079,6 +1121,15 @@ class LokaraWorldGenPlan {
     throw const FormatException(
       'Story model output ended unexpectedly and could not be repaired into valid JSON.',
     );
+  }
+
+  /// Safely extracts and repairs a JSON object emitted by a local LLM layer.
+  static Map<String, dynamic>? decodeJsonObjectSafe(String rawText) {
+    try {
+      return _decodeJsonObjectWithRepair(rawText);
+    } catch (_) {
+      return null;
+    }
   }
 
   /// Deterministic cross-platform FNV-1a seed from [id] (unlike `String.hashCode`,
@@ -1125,108 +1176,158 @@ class LokaraWorldGenPlan {
     return s.replaceAll(RegExp(r'[\s,\{\[\:]+$'), '').trim();
   }
 
-  /// Builds the full deterministic 7-layer world build pipeline using **1 `READY`
-  /// model per category** from [request.roster] (prompting download only if an
-  /// entire category has 0 `READY` models).
+  /// Builds the full deterministic **9-layer sequential specialized-model**
+  /// photoreal world pipeline using the highest-quality `READY` model per
+  /// category from [request.roster] (one model loaded → work → checkpoint → unload).
   static List<LokaraWorldExecutionStep> buildDefaultExecutionSteps(
     LokaraWorldGenRequest request, {
     required String storyModelId,
   }) {
     final roster = request.roster;
-    final worldReady =
-        LokaraCategoryModelResolver.readyModelForCategory(roster, 'World') ??
+    final worldReady = LokaraCategoryModelResolver.readyModelForCategory(
+            roster, 'World') ??
         LokaraCategoryModelResolver.readyModelForCategory(roster, 'Story') ??
         (roster.any((r) => r.modelId == storyModelId && r.status == 'READY')
             ? storyModelId
             : LokaraCategoryModelResolver.recommendedDownloadForCategory(
-                    roster,
-                    'World',
-                  ) ??
-                  storyModelId);
+                  roster,
+                  'World',
+                ) ??
+                storyModelId);
+    final detailReady = LokaraCategoryModelResolver.readyModelForCategory(
+          roster,
+          'Character',
+        ) ??
+        worldReady;
+    final imageModel =
+        LokaraCategoryModelResolver.readyModelForCategory(roster, 'Image') ??
+            roster
+                .where(
+                  (r) =>
+                      r.servesCategory('Image') &&
+                      r.status == 'INCOMPATIBLE_BUNDLE',
+                )
+                .map((r) => r.modelId)
+                .firstOrNull ??
+            LokaraCategoryModelResolver.recommendedDownloadForCategory(
+              roster,
+              'Image',
+            ) ??
+            'realistic_vision_v6_lcm';
     final upscaleModel =
         LokaraCategoryModelResolver.readyModelForCategory(roster, 'Upscale') ??
-        LokaraCategoryModelResolver.recommendedDownloadForCategory(
-          roster,
-          'Upscale',
-        ) ??
-        'realesrgan_x4plus';
+            roster
+                .where(
+                  (r) =>
+                      r.servesCategory('Upscale') && r.status == 'WRONG_FORMAT',
+                )
+                .map((r) => r.modelId)
+                .firstOrNull ??
+            LokaraCategoryModelResolver.recommendedDownloadForCategory(
+              roster,
+              'Upscale',
+            ) ??
+            'realesrgan_x4plus';
     final depthModel =
         LokaraCategoryModelResolver.readyModelForCategory(roster, 'Depth') ??
-        LokaraCategoryModelResolver.recommendedDownloadForCategory(
-          roster,
-          'Depth',
-        ) ??
-        'depth_anything_v2_small';
-    final voiceReady = LokaraCategoryModelResolver.readyModelForCategory(
-      roster,
-      'Voice',
-    );
+            LokaraCategoryModelResolver.recommendedDownloadForCategory(
+              roster,
+              'Depth',
+            ) ??
+            'depth_anything_v2_small';
     final wid = request.worldId;
 
     return [
       LokaraWorldExecutionStep(
         stepIndex: 1,
         layerId: 'world_spec',
-        title: 'World Spec & Micro-Element Layout',
+        title: 'World Spec & Geological Layout',
         assignedModelId: worldReady,
         fallbackModelIds: const [],
         promptPayload:
-            'Produce concrete terrain elevations, coastline/water level, flora clusters, boulders, lighting mood, sun elevation, fog density, and micro-details for "${request.worldName}" (${request.theme.title}, disallow_low_poly=${request.theme.disallowLowPoly}).',
+            'Produce concrete terrain elevations, coastline/water level, cliff strata, ridge height, lighting mood, sun elevation, and fog density for "${request.worldName}" (${request.theme.title}, disallow_low_poly=${request.theme.disallowLowPoly}).',
         dependsOn: const [],
         outputTarget: 'worlds/$wid/layers/world_spec.json',
       ),
       LokaraWorldExecutionStep(
         stepIndex: 2,
-        layerId: 'rust_terrain_pbr',
-        title: 'Generate Rust 3D World Mesh (.glb)',
-        assignedModelId: 'rust_world_builder',
+        layerId: 'micro_detail_director',
+        title: 'Botanical, Rock & Micro-Detail Pass',
+        assignedModelId: detailReady,
         fallbackModelIds: const [],
-        promptPayload: 'Build high-tessellation smooth-normal binary glTF 2.0 world geometry (terrain strata, water surface, coastal rocks, forest flora, grounded markers) using lokara_core.',
+        promptPayload:
+            'Define dense multi-tier flora (canopy_density, tree_count, undergrowth_density, boulder_count, moss_factor, foliage_palette, rock_palette, water_tint, wetness) and grounded micro-details for "${request.worldName}" so Rust builds rich non-cartoon PBR geometry.',
         dependsOn: const ['world_spec'],
-        outputTarget: 'worlds/$wid/scene/world.glb',
+        outputTarget: 'worlds/$wid/layers/micro_detail_director.json',
       ),
       LokaraWorldExecutionStep(
         stepIndex: 3,
+        layerId: 'rust_terrain_pbr',
+        title: 'Generate High-Detail Rust 3D Mesh (.glb)',
+        assignedModelId: 'rust_world_builder',
+        fallbackModelIds: const [],
+        promptPayload:
+            'Build high-tessellation smooth-normal binary glTF 2.0 world geometry (strata terrain, organic multi-tier trees, ferns, shrubs, boulders, driftwood, shoreline foam, seamless 256px PBR maps) using lokara_core.',
+        dependsOn: const ['world_spec', 'micro_detail_director'],
+        outputTarget: 'worlds/$wid/scene/world.glb',
+      ),
+      LokaraWorldExecutionStep(
+        stepIndex: 4,
         layerId: 'vista_plate',
         title: 'Capture Filament Key-Vista Plate',
         assignedModelId: 'filament_vista_capture',
         fallbackModelIds: const [],
-        promptPayload: 'Render key establishing camera vista from the assembled 3D world into plates/key_vista.png for ONNX 4× finishing and depth extraction.',
+        promptPayload:
+            'Render upright establishing PBR vista from the assembled 3D world into plates/key_vista.png for SD 1.5 concept finishing, ONNX 4× upscale, and depth relief.',
         dependsOn: const ['rust_terrain_pbr'],
         outputTarget: 'worlds/$wid/plates/key_vista.png',
       ),
       LokaraWorldExecutionStep(
-        stepIndex: 4,
+        stepIndex: 5,
+        layerId: 'photoreal_plate_diffusion',
+        title: 'Photoreal Concept Plate (SD 1.5 MNN)',
+        assignedModelId: imageModel,
+        fallbackModelIds: const [],
+        promptPayload:
+            'Load SD 1.5 MNN diffusion alone in RAM to generate a photorealistic establishing mood & surface reference plate for "${request.worldName}", checkpoint to plates/sd15_plate.png, then unload immediately.',
+        dependsOn: const ['vista_plate'],
+        outputTarget: 'worlds/$wid/plates/sd15_plate.png',
+      ),
+      LokaraWorldExecutionStep(
+        stepIndex: 6,
         layerId: 'upscale_plate',
         title: '4× Photoreal Plate Finish (ONNX)',
         assignedModelId: upscaleModel,
         fallbackModelIds: const [],
-        promptPayload: 'Run tiled ONNX 4× super-resolution over plates/key_vista.png and release session RAM immediately after checkpoint.',
+        promptPayload:
+            'Run tiled ONNX 4× super-resolution over the vista/reference plate and release session RAM immediately after checkpoint.',
         dependsOn: const ['vista_plate'],
         outputTarget: 'worlds/$wid/plates/key_vista_4x.png',
       ),
       LokaraWorldExecutionStep(
-        stepIndex: 5,
+        stepIndex: 7,
         layerId: 'depth_relief',
         title: 'Extract Depth Relief Map (ONNX)',
         assignedModelId: depthModel,
         fallbackModelIds: const [],
-        promptPayload: 'Estimate normalized scene depth map from the key-vista plate to support parallax/atmospheric depth cues, then unload.',
+        promptPayload:
+            'Estimate normalized high-resolution depth relief map from the upright key-vista plate to drive atmospheric depth auditing, then unload.',
         dependsOn: const ['vista_plate'],
         outputTarget: 'worlds/$wid/maps/depth_relief.png',
       ),
       LokaraWorldExecutionStep(
-        stepIndex: 6,
+        stepIndex: 8,
         layerId: 'animation_narration',
-        title: 'Motion Path & Narration Cue',
-        assignedModelId: voiceReady ?? 'system_tts_rig',
+        title: 'Motion Path & Narration Cue (Rust IK)',
+        assignedModelId: 'system_tts_rig',
         fallbackModelIds: const [],
-        promptPayload: 'Validate grounded Traveller camera/character path in Rust lokara_core and attach narration timing cue for the world story.',
+        promptPayload:
+            'Validate grounded Traveller camera/character path in Rust lokara_core and write narration script cue (voice audio synthesis runs separately when TTS adapter is linked).',
         dependsOn: const ['rust_terrain_pbr'],
         outputTarget: 'worlds/$wid/layers/animation_narration.json',
       ),
       LokaraWorldExecutionStep(
-        stepIndex: 7,
+        stepIndex: 9,
         layerId: 'pbr_world_assembly',
         title: 'Assemble Google Filament PBR 3D World',
         assignedModelId: 'pbr_world_assembler',
@@ -1235,6 +1336,7 @@ class LokaraWorldGenPlan {
             'Load scene/world.glb into Google Filament 1.82.0 with ${request.theme.renderingProfile} ACES filmic tone mapping, PCF sun shadows, 3-band SH sky IBL, and height fog.',
         dependsOn: const [
           'rust_terrain_pbr',
+          'photoreal_plate_diffusion',
           'upscale_plate',
           'depth_relief',
           'animation_narration',
@@ -1258,15 +1360,15 @@ class LokaraWorldGenPlan {
     final Map<String, dynamic> storyObj = rawStory is Map
         ? Map<String, dynamic>.from(rawStory)
         : (rawStory is String && rawStory.trim().isNotEmpty
-              ? <String, dynamic>{'full_narrative': rawStory.trim()}
-              : const <String, dynamic>{});
+            ? <String, dynamic>{'full_narrative': rawStory.trim()}
+            : const <String, dynamic>{});
 
     final rawSpecs = decoded['world_specs'];
     final Map<String, dynamic> specsObj = rawSpecs is Map
         ? Map<String, dynamic>.from(rawSpecs)
         : (rawSpecs != null && rawSpecs.toString().trim().isNotEmpty
-              ? <String, dynamic>{'summary': rawSpecs.toString().trim()}
-              : const <String, dynamic>{});
+            ? <String, dynamic>{'summary': rawSpecs.toString().trim()}
+            : const <String, dynamic>{});
 
     final minuteEls = <String>[];
     final rawEls = decoded['minute_elements'];
@@ -1317,14 +1419,14 @@ class LokaraWorldGenPlan {
       return entry != null
           ? modelId
           : (LokaraCategoryModelResolver.readyModelForCategory(
-                  request.roster,
-                  'World',
-                ) ??
-                LokaraCategoryModelResolver.readyModelForCategory(
-                  request.roster,
-                  'Story',
-                ) ??
-                storyModelId);
+                request.roster,
+                'World',
+              ) ??
+              LokaraCategoryModelResolver.readyModelForCategory(
+                request.roster,
+                'Story',
+              ) ??
+              storyModelId);
     }
 
     final rawSteps = decoded['execution_steps'];
@@ -1381,8 +1483,7 @@ class LokaraWorldGenPlan {
         .where((s) => !kLokaraBuiltInWorldEngineIds.contains(s.assignedModelId))
         .cast<LokaraWorldExecutionStep?>()
         .firstWhere((_) => true, orElse: () => null);
-    final preferredSpecModel =
-        (firstLlmStep != null &&
+    final preferredSpecModel = (firstLlmStep != null &&
             rosterById[firstLlmStep.assignedModelId]?.status == 'READY')
         ? firstLlmStep.assignedModelId
         : '';
@@ -1404,8 +1505,7 @@ class LokaraWorldGenPlan {
       return st;
     }).toList();
 
-    final rawNarrative =
-        (storyObj['full_narrative'] as String?) ??
+    final rawNarrative = (storyObj['full_narrative'] as String?) ??
         (storyObj['logline'] as String?) ??
         trimmed;
     final cleanNarrative = stripEchoedJsonNoise(rawNarrative);
@@ -1426,8 +1526,7 @@ class LokaraWorldGenPlan {
       fullNarrative: cleanNarrative.isNotEmpty
           ? cleanNarrative
           : (cleanLogline.isNotEmpty ? cleanLogline : request.concept),
-      atmosphereNotes:
-          (storyObj['atmosphere_notes'] as String?) ??
+      atmosphereNotes: (storyObj['atmosphere_notes'] as String?) ??
           request.theme.promptDirective,
       worldSpecs: specsObj,
       minuteElements: minuteEls,
@@ -1521,8 +1620,8 @@ class LokaraWorldBuildEtaEstimator {
         activeStepIndex < steps.length &&
         liveTokPerSec > 0.1) {
       final activeFrac = activeStepFraction.clamp(0.0, 0.98);
-      final remainingActiveTokens = (activeExpectedTokens * (1.0 - activeFrac))
-          .clamp(0.0, 2000.0);
+      final remainingActiveTokens =
+          (activeExpectedTokens * (1.0 - activeFrac)).clamp(0.0, 2000.0);
       final activeRemSec = remainingActiveTokens / liveTokPerSec;
       var remWeightAfter = 0.0;
       for (var i = 0; i < steps.length; i++) {

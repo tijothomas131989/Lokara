@@ -1298,19 +1298,36 @@ class LokaraInferenceService : Service() {
             )
             persistTaskSnapshot(this, taskId, modelId, "running", "extracting", "Preparing $modelId bundle...", "", 0, 0L, 0.0, 0, availRamMb())
 
+            val precheck = LokaraModelStorageBridge.verifyModelLocation(this, modelId)
+            val preStatus = (precheck["status"] as? String) ?: "MISSING"
+            if (preStatus == "INCOMPATIBLE_BUNDLE" || preStatus == "WRONG_FORMAT") {
+                val msg = (precheck["reason"] as? String)
+                    ?: "$modelId archive format is incompatible with stock alibaba/MNN 3.2.0."
+                persistTaskSnapshot(this, taskId, modelId, "error", "error", msg, "", 0, 0L, 0.0, 0, availRamMb(), "MNN_BUNDLE_INCOMPATIBLE", msg)
+                emitEvent(mapOf("type" to "error", "taskId" to taskId, "modelId" to modelId, "code" to "MNN_BUNDLE_INCOMPATIBLE", "message" to msg))
+                return
+            }
+
             val stageDir = LokaraMnnRuntime.extractBundleSafely(this, modelId)
             if (stageDir == null) {
-                val msg = "Model archive for $modelId not found or unreadable on phone memory."
-                persistTaskSnapshot(this, taskId, modelId, "error", "error", msg, "", 0, 0L, 0.0, 0, availRamMb(), "MISSING", msg)
-                emitEvent(mapOf("type" to "error", "taskId" to taskId, "modelId" to modelId, "code" to "MISSING", "message" to msg))
+                val msg = (precheck["reason"] as? String)
+                    ?: "Model archive for $modelId not found or unreadable on phone memory."
+                persistTaskSnapshot(this, taskId, modelId, "error", "error", msg, "", 0, 0L, 0.0, 0, availRamMb(), preStatus, msg)
+                emitEvent(mapOf("type" to "error", "taskId" to taskId, "modelId" to modelId, "code" to preStatus, "message" to msg))
                 return
             }
 
             val missing = LokaraMnnRuntime.missingSd15Files(stageDir)
             if (missing.isNotEmpty()) {
-                val msg = "SD 1.5 bundle for $modelId is missing required files: ${missing.joinToString(", ")}. Ensure the archive contains MNN graphs + CLIP vocab.json & merges.txt."
-                persistTaskSnapshot(this, taskId, modelId, "error", "error", msg, "", 0, 0L, 0.0, 0, availRamMb(), "MNN_BUNDLE_INCOMPLETE", msg)
-                emitEvent(mapOf("type" to "error", "taskId" to taskId, "modelId" to modelId, "code" to "MNN_BUNDLE_INCOMPLETE", "message" to msg))
+                val isNezumi = LokaraMnnRuntime.isNezumiFormatDir(stageDir)
+                val msg = if (isNezumi) {
+                    "$modelId uses the nezumi-ai split-embedding format (clip_v2.mnn / token_emb.bin / vae_decoder_fp16.mnn / tokenizer.json), which cannot run on stock alibaba/MNN 3.2.0. Missing stock graphs: ${missing.joinToString(", ")}. Install the official alibaba/MNN SD 1.5 bundle from Model Hub."
+                } else {
+                    "SD 1.5 bundle for $modelId is missing required alibaba/MNN 3.2.0 files: ${missing.joinToString(", ")}."
+                }
+                val errCode = if (isNezumi) "MNN_BUNDLE_INCOMPATIBLE" else "MNN_BUNDLE_INCOMPLETE"
+                persistTaskSnapshot(this, taskId, modelId, "error", "error", msg, "", 0, 0L, 0.0, 0, availRamMb(), errCode, msg)
+                emitEvent(mapOf("type" to "error", "taskId" to taskId, "modelId" to modelId, "code" to errCode, "message" to msg))
                 return
             }
 

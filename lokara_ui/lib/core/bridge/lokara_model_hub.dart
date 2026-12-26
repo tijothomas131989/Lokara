@@ -23,7 +23,13 @@ enum LokaraDownloadState {
 }
 
 /// Live availability state of a remembered phone-memory AI model file.
-enum LokaraModelLocationStatus { ready, missing, permissionLost }
+enum LokaraModelLocationStatus {
+  ready,
+  missing,
+  permissionLost,
+  wrongFormat,
+  incompatibleBundle,
+}
 
 /// Remembered external phone-memory location for an AI model (loaded into RAM on demand).
 class LokaraModelLocation {
@@ -41,6 +47,7 @@ class LokaraModelLocation {
     this.persistableGranted = true,
     this.status = LokaraModelLocationStatus.ready,
     this.lastVerifiedUtc = '',
+    this.statusReason = '',
   });
 
   final String modelId;
@@ -56,35 +63,45 @@ class LokaraModelLocation {
   final bool persistableGranted;
   final LokaraModelLocationStatus status;
   final String lastVerifiedUtc;
+  final String statusReason;
 
   bool get isReady => status == LokaraModelLocationStatus.ready;
+  bool get isInvalidFormat =>
+      status == LokaraModelLocationStatus.wrongFormat ||
+      status == LokaraModelLocationStatus.incompatibleBundle;
   bool get needsRelink =>
       status == LokaraModelLocationStatus.missing ||
-      status == LokaraModelLocationStatus.permissionLost;
+      status == LokaraModelLocationStatus.permissionLost ||
+      isInvalidFormat;
 
   LokaraModelLocation copyWith({
     LokaraModelLocationStatus? status,
     bool? persistableGranted,
     String? lastVerifiedUtc,
-  }) => LokaraModelLocation(
-    modelId: modelId,
-    category: category,
-    fileName: fileName,
-    fileFormat: fileFormat,
-    uri: uri,
-    displayPath: displayPath,
-    sizeBytes: sizeBytes,
-    sha256: sha256,
-    storageKind: storageKind,
-    registeredAtUtc: registeredAtUtc,
-    persistableGranted: persistableGranted ?? this.persistableGranted,
-    status: status ?? this.status,
-    lastVerifiedUtc: lastVerifiedUtc ?? this.lastVerifiedUtc,
-  );
+    String? statusReason,
+  }) =>
+      LokaraModelLocation(
+        modelId: modelId,
+        category: category,
+        fileName: fileName,
+        fileFormat: fileFormat,
+        uri: uri,
+        displayPath: displayPath,
+        sizeBytes: sizeBytes,
+        sha256: sha256,
+        storageKind: storageKind,
+        registeredAtUtc: registeredAtUtc,
+        persistableGranted: persistableGranted ?? this.persistableGranted,
+        status: status ?? this.status,
+        lastVerifiedUtc: lastVerifiedUtc ?? this.lastVerifiedUtc,
+        statusReason: statusReason ?? this.statusReason,
+      );
 
   static LokaraModelLocationStatus parseStatus(String? raw) =>
       switch ((raw ?? 'READY').toUpperCase()) {
         'PERMISSION_LOST' => LokaraModelLocationStatus.permissionLost,
+        'WRONG_FORMAT' => LokaraModelLocationStatus.wrongFormat,
+        'INCOMPATIBLE_BUNDLE' => LokaraModelLocationStatus.incompatibleBundle,
         'MISSING' => LokaraModelLocationStatus.missing,
         _ => LokaraModelLocationStatus.ready,
       };
@@ -104,6 +121,8 @@ class LokaraModelLocation {
         persistableGranted: (m['persistableGranted'] as bool?) ?? true,
         status: parseStatus(m['status'] as String?),
         lastVerifiedUtc: (m['lastVerifiedUtc'] as String?) ?? '',
+        statusReason:
+            (m['statusReason'] as String?) ?? (m['reason'] as String?) ?? '',
       );
 }
 
@@ -146,7 +165,7 @@ class LokaraModelMetadata {
   final String displayName;
   final String taskCategory; // Primary category
   final List<String>
-  categories; // All categories served (one file, many categories!)
+      categories; // All categories served (one file, many categories!)
   final String agentRole;
   final String badge;
   final String publisher;
@@ -192,20 +211,20 @@ class LokaraModelMetadata {
 
   factory LokaraModelMetadata.fromRustJson(Map<String, dynamic> j) {
     String capTask(String raw) => switch (raw.toLowerCase()) {
-      'story' => 'Story',
-      'world' => 'World',
-      'character' => 'Character',
-      'camera' => 'Camera',
-      'vision' => 'Vision',
-      'depth' => 'Depth',
-      'image' => 'Image',
-      'upscale' => 'Upscale',
-      'threed' => '3D',
-      'cutout' => 'Cut-outs',
-      'indic' => 'Indian',
-      'studio_packs' => 'Studio Packs',
-      _ => 'Voice',
-    };
+          'story' => 'Story',
+          'world' => 'World',
+          'character' => 'Character',
+          'camera' => 'Camera',
+          'vision' => 'Vision',
+          'depth' => 'Depth',
+          'image' => 'Image',
+          'upscale' => 'Upscale',
+          'threed' => '3D',
+          'cutout' => 'Cut-outs',
+          'indic' => 'Indian',
+          'studio_packs' => 'Studio Packs',
+          _ => 'Voice',
+        };
     final primary = capTask((j['task_category'] as String?) ?? 'world');
     return LokaraModelMetadata(
       modelId: (j['model_id'] as String?) ?? '',
@@ -264,13 +283,14 @@ class LokaraModelDownloadTask {
     int? bytesDownloaded,
     int? totalBytes,
     String? message,
-  }) => LokaraModelDownloadTask(
-    modelId: modelId,
-    state: state ?? this.state,
-    bytesDownloaded: bytesDownloaded ?? this.bytesDownloaded,
-    totalBytes: totalBytes ?? this.totalBytes,
-    message: message ?? this.message,
-  );
+  }) =>
+      LokaraModelDownloadTask(
+        modelId: modelId,
+        state: state ?? this.state,
+        bytesDownloaded: bytesDownloaded ?? this.bytesDownloaded,
+        totalBytes: totalBytes ?? this.totalBytes,
+        message: message ?? this.message,
+      );
 }
 
 /// Phase 9 automatic agent-to-model assignment entry.
@@ -362,8 +382,7 @@ class LokaraModelManager extends ChangeNotifier {
           );
           if (rawLoc.modelId.isEmpty) continue;
           // Resolve canonical catalog ID even if an older build saved a filename key
-          final canonicalId =
-              findById(rawLoc.modelId)?.modelId ??
+          final canonicalId = findById(rawLoc.modelId)?.modelId ??
               inferCatalogModelId(rawLoc.fileName) ??
               rawLoc.modelId;
           final check = await LokaraPlatformChannels.resolveModelLocation(
@@ -375,8 +394,7 @@ class LokaraModelManager extends ChangeNotifier {
               : LokaraModelLocation.parseStatus(
                   (check?['status'] as String?) ?? 'MISSING',
                 );
-          final persistOk =
-              (check?['persistableGranted'] as bool?) ??
+          final persistOk = (check?['persistableGranted'] as bool?) ??
               rawLoc.persistableGranted;
           final verified = LokaraModelLocation(
             modelId: canonicalId,
@@ -392,6 +410,7 @@ class LokaraModelManager extends ChangeNotifier {
             persistableGranted: persistOk,
             status: status,
             lastVerifiedUtc: DateTime.now().toUtc().toIso8601String(),
+            statusReason: (check?['reason'] as String?) ?? '',
           );
           // Always preserve the remembered entry so UI shows Relink instead of resetting to Get!
           allLocations[canonicalId] = verified;
@@ -486,7 +505,7 @@ class LokaraModelManager extends ChangeNotifier {
   }
 
   Future<({bool ok, String message, String? uri})>
-  verifyModelReadyOnPhoneMemory(String modelId) async {
+      verifyModelReadyOnPhoneMemory(String modelId) async {
     if (!Platform.isAndroid) {
       return (
         ok: _installedIds.contains(modelId),
@@ -560,8 +579,7 @@ class LokaraModelManager extends ChangeNotifier {
       unawaited(
         LokaraIncidentLog.resolveBySubsystemPrefix('Model Downloader ($id)'),
       );
-      final filePath =
-          (event['filePath'] as String?) ??
+      final filePath = (event['filePath'] as String?) ??
           '${_resolvedModelsDir().path}/${meta.modelId}.${meta.fileFormat}';
       final uriStr = (event['uri'] as String?) ?? '';
       final storageKind = (event['storageKind'] as String?) ?? 'media_store';
@@ -600,8 +618,8 @@ class LokaraModelManager extends ChangeNotifier {
 
   Directory _resolvedModelsDir() =>
       managedRootPath != null && managedRootPath!.isNotEmpty
-      ? Directory('${managedRootPath!}/models')
-      : Directory('${Directory.systemTemp.path}/lokara_models');
+          ? Directory('${managedRootPath!}/models')
+          : Directory('${Directory.systemTemp.path}/lokara_models');
   Set<String> get loadedIds => Set.unmodifiable(_loadedIds);
   String? get statusMessage => _statusMessage;
 
@@ -678,13 +696,13 @@ class LokaraModelManager extends ChangeNotifier {
     final tier = totalRamMb < 5200
         ? '4 GB Safe'
         : totalRamMb < 7200
-        ? '6 GB Balanced'
-        : '8 GB+ Studio';
+            ? '6 GB Balanced'
+            : '8 GB+ Studio';
     final budgetMb = totalRamMb < 5200
         ? 2300
         : totalRamMb < 7200
-        ? 3100
-        : 3800;
+            ? 3100
+            : 3800;
 
     // Preferred picks per RAM tier honor the 22 Dec 2026 zero-duplicate shared core:
     // Starter pack (6.4 GB): Qwen3.5 2B + Gemma 4 E2B + Granite 4.1 3B.
@@ -712,18 +730,18 @@ class LokaraModelManager extends ChangeNotifier {
         isLow
             ? const ['granite_4_0_h_1b', 'minicpm5_1b', 'qwen3_5_2b']
             : isMid
-            ? const [
-                'granite_4_0_h_1b',
-                'smollm3_3b',
-                'granite_4_1_3b',
-                'qwen3_5_2b',
-              ]
-            : const [
-                'granite_4_1_3b',
-                'granite_4_0_h_1b',
-                'smollm3_3b',
-                'qwen3_5_2b',
-              ],
+                ? const [
+                    'granite_4_0_h_1b',
+                    'smollm3_3b',
+                    'granite_4_1_3b',
+                    'qwen3_5_2b',
+                  ]
+                : const [
+                    'granite_4_1_3b',
+                    'granite_4_0_h_1b',
+                    'smollm3_3b',
+                    'qwen3_5_2b',
+                  ],
       ),
       (
         'character_director',
@@ -793,11 +811,10 @@ class LokaraModelManager extends ChangeNotifier {
         }
       }
       if (picked == null) {
-        final fallback =
-            _catalog
-                .where((m) => !m.isLaptopPack && m.servesCategory(cat))
-                .toList()
-              ..sort((a, b) => a.estimatedRamMb.compareTo(b.estimatedRamMb));
+        final fallback = _catalog
+            .where((m) => !m.isLaptopPack && m.servesCategory(cat))
+            .toList()
+          ..sort((a, b) => a.estimatedRamMb.compareTo(b.estimatedRamMb));
         if (fallback.isNotEmpty) picked = fallback.first;
       }
       if (picked == null) continue;
@@ -941,8 +958,8 @@ class LokaraModelManager extends ChangeNotifier {
       final msg = meta.isLaptopPack
           ? 'Laptop-made Studio Pack — generate on laptop or attach a pack mirror & SHA-256'
           : meta.licenceFlag != null
-          ? 'Licence check / gated — review terms or attach an authorized mirror & SHA-256'
-          : 'Gated on Hugging Face — attach custom mirror & SHA-256';
+              ? 'Licence check / gated — review terms or attach an authorized mirror & SHA-256'
+              : 'Gated on Hugging Face — attach custom mirror & SHA-256';
       _tasks[modelId] = LokaraModelDownloadTask(
         modelId: modelId,
         state: LokaraDownloadState.queued,
@@ -1027,8 +1044,7 @@ class LokaraModelManager extends ChangeNotifier {
           throw HttpException('Server returned HTTP ${resp.statusCode}');
         }
         final isResume = resp.statusCode == HttpStatus.partialContent;
-        final totalBytes =
-            (resp.contentLength > 0
+        final totalBytes = (resp.contentLength > 0
                 ? resp.contentLength
                 : meta.downloadSizeMb * 1024 * 1024) +
             (isResume ? existingBytes : 0);
@@ -1087,8 +1103,7 @@ class LokaraModelManager extends ChangeNotifier {
         );
         if (verifyRaw != null) {
           final parsed = jsonDecode(verifyRaw) as Map<String, dynamic>;
-          final ok =
-              parsed['ok'] == true &&
+          final ok = parsed['ok'] == true &&
               (parsed['data'] as Map<String, dynamic>?)?['verified'] == true;
           if (!ok) {
             await partFile.delete();
@@ -1218,11 +1233,12 @@ class LokaraModelManager extends ChangeNotifier {
     required String modelId,
     required int availableStorageMb,
     bool onWifi = true,
-  }) => startDownload(
-    modelId: modelId,
-    availableStorageMb: availableStorageMb,
-    onWifi: onWifi,
-  );
+  }) =>
+      startDownload(
+        modelId: modelId,
+        availableStorageMb: availableStorageMb,
+        onWifi: onWifi,
+      );
 
   /// Safely deletes an installed model file and manifest record (`ERR_MODEL_IN_USE` guarded).
   String? deleteInstalledModel(String modelId, {bool inUse = false}) {
@@ -1254,7 +1270,7 @@ class LokaraModelManager extends ChangeNotifier {
 
   /// Queues the entire RAM-tier automatic specialist plan across all agent roles.
   Future<({int queued, int awaitingPin, int alreadyInstalled})>
-  autoSetupAgents({
+      autoSetupAgents({
     required int totalRamMb,
     required int availRamMb,
     required int availableStorageMb,
@@ -1356,7 +1372,7 @@ class LokaraModelManager extends ChangeNotifier {
 
   /// Imports/links a model file from shared phone memory via Android SAF picker (zero copy).
   Future<({bool ok, String message, bool persistableGranted})>
-  importModelForCategory(String category, {String modelId = ''}) async {
+      importModelForCategory(String category, {String modelId = ''}) async {
     final imported = await LokaraPlatformChannels.importModelFromPhoneMemory(
       category: category,
       modelId: modelId,
@@ -1377,8 +1393,7 @@ class LokaraModelManager extends ChangeNotifier {
     final fileName = (imported['fileName'] as String?) ?? resolvedId;
     final persistOk = (imported['persistableGranted'] as bool?) ?? true;
 
-    final matched =
-        (modelId.isNotEmpty ? findById(modelId) : null) ??
+    final matched = (modelId.isNotEmpty ? findById(modelId) : null) ??
         findById(resolvedId) ??
         findById(inferCatalogModelId(fileName) ?? '') ??
         _catalog.firstWhere(
@@ -1444,13 +1459,16 @@ class LokaraModelManager extends ChangeNotifier {
       licenseLabel: 'Apache 2.0',
       runtimeId: 'llama.cpp',
       contextCapacity: 32768,
-      recommendationReason: 'Fastest Apache-2.0 <1 GB story, narration-script & structured-JSON writer for Android CPUs.',
-      compatibilityUncertainty: 'Compact 1B model — best for focused story drafts; Malayalam quality is untested.',
+      recommendationReason:
+          'Fastest Apache-2.0 <1 GB story, narration-script & structured-JSON writer for Android CPUs.',
+      compatibilityUncertainty:
+          'Compact 1B model — best for focused story drafts; Malayalam quality is untested.',
       limitations: [
         'Text-only; pair with Kokoro 82M or Android TTS for spoken narration.',
       ],
       defaultInstalledHint: false,
-      downloadUrl: 'https://huggingface.co/openbmb/MiniCPM5-1B-GGUF/resolve/main/MiniCPM5-1B-Q4_K_M.gguf',
+      downloadUrl:
+          'https://huggingface.co/openbmb/MiniCPM5-1B-GGUF/resolve/main/MiniCPM5-1B-Q4_K_M.gguf',
       expectedSha256:
           '81b64d05a23b17b34c475f42b3e72fbde62d4b92cc34541f7a8031d0752deafa',
     ),
@@ -1473,13 +1491,16 @@ class LokaraModelManager extends ChangeNotifier {
       licenseLabel: 'Gemma Terms',
       runtimeId: 'llama.cpp',
       contextCapacity: 32768,
-      recommendationReason: 'Smallest Google Gemma 1B for fast story writing, dialogue & narration scripts (140+ languages).',
-      compatibilityUncertainty: 'Uses Google Gemma Terms (not Apache 2.0). Text-only; Malayalam quality is untested.',
+      recommendationReason:
+          'Smallest Google Gemma 1B for fast story writing, dialogue & narration scripts (140+ languages).',
+      compatibilityUncertainty:
+          'Uses Google Gemma Terms (not Apache 2.0). Text-only; Malayalam quality is untested.',
       limitations: [
         'Text-only; pair with Kokoro 82M or Android TTS for spoken narration.',
       ],
       defaultInstalledHint: false,
-      downloadUrl: 'https://huggingface.co/unsloth/gemma-3-1b-it-GGUF/resolve/main/gemma-3-1b-it-Q4_K_M.gguf',
+      downloadUrl:
+          'https://huggingface.co/unsloth/gemma-3-1b-it-GGUF/resolve/main/gemma-3-1b-it-Q4_K_M.gguf',
       expectedSha256:
           '8270790f3ab69fdfe860b7b64008d9a19986d8df7e407bb018184caa08798ebd',
     ),
@@ -1502,12 +1523,14 @@ class LokaraModelManager extends ChangeNotifier {
       licenseLabel: 'Apache 2.0',
       runtimeId: 'llama.cpp',
       contextCapacity: 32768,
-      recommendationReason: 'Fast Apache-2.0 hybrid 1B model tuned for structured world rules, JSON plans & shot lists.',
+      recommendationReason:
+          'Fast Apache-2.0 hybrid 1B model tuned for structured world rules, JSON plans & shot lists.',
       compatibilityUncertainty:
           'English & major global languages; Malayalam quality is untested.',
       limitations: ['Lighter creative prose than 3B+ models.'],
       defaultInstalledHint: false,
-      downloadUrl: 'https://huggingface.co/unsloth/granite-4.0-h-1b-GGUF/resolve/main/granite-4.0-h-1b-IQ4_XS.gguf',
+      downloadUrl:
+          'https://huggingface.co/unsloth/granite-4.0-h-1b-GGUF/resolve/main/granite-4.0-h-1b-IQ4_XS.gguf',
       expectedSha256:
           '07f96c187f4e149603309672658dbcf5fa193e4f3cea2e44cd979f20456dc0ce',
     ),
@@ -1533,12 +1556,14 @@ class LokaraModelManager extends ChangeNotifier {
       licenseLabel: 'Apache 2.0',
       runtimeId: 'llama.cpp',
       contextCapacity: 8192,
-      recommendationReason: 'Only Qwen kept in the catalogue. Light fallback across Story, World, Character & Camera.',
+      recommendationReason:
+          'Only Qwen kept in the catalogue. Light fallback across Story, World, Character & Camera.',
       compatibilityUncertainty:
           'Malayalam quality is untested for every language model here.',
       limitations: ['Best for concise prompts & fast mobile turnaround.'],
       defaultInstalledHint: false,
-      downloadUrl: 'https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf',
+      downloadUrl:
+          'https://huggingface.co/unsloth/Qwen3.5-2B-GGUF/resolve/main/Qwen3.5-2B-Q4_K_M.gguf',
       expectedSha256:
           'aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223',
     ),
@@ -1561,13 +1586,15 @@ class LokaraModelManager extends ChangeNotifier {
       licenseLabel: 'Apache 2.0',
       runtimeId: 'llama.cpp',
       contextCapacity: 131072,
-      recommendationReason: 'Reads text, images of any aspect ratio, and audio. 128K context & 140+ languages.',
+      recommendationReason:
+          'Reads text, images of any aspect ratio, and audio. 128K context & 140+ languages.',
       compatibilityUncertainty:
           'Build is ~3.1 GB (3,106 MB); Malayalam quality is untested.',
       limitations: [
         'Run alone in RAM (~3.0 GB) — never alongside another LLM.',
       ],
-      downloadUrl: 'https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_K_M.gguf',
+      downloadUrl:
+          'https://huggingface.co/unsloth/gemma-4-E2B-it-GGUF/resolve/main/gemma-4-E2B-it-Q4_K_M.gguf',
       expectedSha256:
           '740185b21d22ceb83a11c3aa62ad5842ef32c70f6096d756bbee85a1e4ec34b8',
     ),
@@ -1590,11 +1617,13 @@ class LokaraModelManager extends ChangeNotifier {
       licenseLabel: 'Apache 2.0',
       runtimeId: 'llama.cpp',
       contextCapacity: 32768,
-      recommendationReason: 'Strong structured world rules, layouts, and shot-list JSON output. Replaces Granite 4.0 Micro.',
+      recommendationReason:
+          'Strong structured world rules, layouts, and shot-list JSON output. Replaces Granite 4.0 Micro.',
       compatibilityUncertainty:
           'Lists 12 languages — none Indian. Use IndicTrans2 for Malayalam.',
       limitations: ['Run alone in RAM (~2.9 GB).'],
-      downloadUrl: 'https://huggingface.co/ibm-granite/granite-4.1-3b-GGUF/resolve/main/granite-4.1-3b-Q4_K_M.gguf',
+      downloadUrl:
+          'https://huggingface.co/ibm-granite/granite-4.1-3b-GGUF/resolve/main/granite-4.1-3b-Q4_K_M.gguf',
       expectedSha256:
           '662b0626cd58f443baea23559b469df6576a81d349649c59413b36a9fb32eb29',
     ),
@@ -1617,10 +1646,12 @@ class LokaraModelManager extends ChangeNotifier {
       licenseLabel: 'MIT',
       runtimeId: 'llama.cpp',
       contextCapacity: 131072,
-      recommendationReason: 'Strong reasoning and plot logic for its size across Story & Camera shot planning.',
+      recommendationReason:
+          'Strong reasoning and plot logic for its size across Story & Camera shot planning.',
       compatibilityUncertainty: 'Mostly English; needs ~3.4 GB RAM.',
       limitations: ['Best on 6–8 GB+ RAM devices.'],
-      downloadUrl: 'https://huggingface.co/unsloth/Phi-4-mini-instruct-GGUF/resolve/main/Phi-4-mini-instruct-Q4_K_M.gguf',
+      downloadUrl:
+          'https://huggingface.co/unsloth/Phi-4-mini-instruct-GGUF/resolve/main/Phi-4-mini-instruct-Q4_K_M.gguf',
       expectedSha256:
           '88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a',
     ),
@@ -1643,11 +1674,13 @@ class LokaraModelManager extends ChangeNotifier {
       licenseLabel: 'Apache 2.0',
       runtimeId: 'llama.cpp',
       contextCapacity: 262144,
-      recommendationReason: '3.4B LM + 0.4B vision encoder with 256K context for roles, moods, dialogue & references.',
+      recommendationReason:
+          '3.4B LM + 0.4B vision encoder with 256K context for roles, moods, dialogue & references.',
       compatibilityUncertainty:
           'Vision encoder mmproj file may need checking separately.',
       limitations: ['Run alone in RAM (~3.0 GB).'],
-      downloadUrl: 'https://huggingface.co/mistralai/Ministral-3-3B-Instruct-2512-GGUF/resolve/main/Ministral-3-3B-Instruct-2512-Q4_K_M.gguf',
+      downloadUrl:
+          'https://huggingface.co/mistralai/Ministral-3-3B-Instruct-2512-GGUF/resolve/main/Ministral-3-3B-Instruct-2512-Q4_K_M.gguf',
       expectedSha256:
           '9ed150d4367e68df0ac8e1540f6ddc65b42d0ee26378329d1ecbca60f93fc5f8',
     ),
@@ -1674,7 +1707,8 @@ class LokaraModelManager extends ChangeNotifier {
           'Balanced middle option for World & Environment layouts.',
       compatibilityUncertainty: 'Unverified on Malayalam text.',
       limitations: ['Run alone in RAM (~2.6 GB).'],
-      downloadUrl: 'https://huggingface.co/ggml-org/SmolLM3-3B-GGUF/resolve/main/SmolLM3-Q4_K_M.gguf',
+      downloadUrl:
+          'https://huggingface.co/ggml-org/SmolLM3-3B-GGUF/resolve/main/SmolLM3-Q4_K_M.gguf',
       expectedSha256:
           '8334b850b7bd46238c16b0c550df2138f0889bf433809008cc17a8b05761863e',
     ),
@@ -1702,7 +1736,8 @@ class LokaraModelManager extends ChangeNotifier {
       compatibilityUncertainty:
           'Less detailed than Gemma 4 E2B on dense scenes.',
       limitations: ['Basic OCR & object captioning.'],
-      downloadUrl: 'https://huggingface.co/ggml-org/SmolVLM2-500M-Video-Instruct-GGUF/resolve/main/SmolVLM2-500M-Video-Instruct-Q8_0.gguf',
+      downloadUrl:
+          'https://huggingface.co/ggml-org/SmolVLM2-500M-Video-Instruct-GGUF/resolve/main/SmolVLM2-500M-Video-Instruct-Q8_0.gguf',
       expectedSha256:
           '6f67b8036b2469fcd71728702720c6b51aebd759b78137a8120733b4d66438bc',
     ),
@@ -1729,12 +1764,14 @@ class LokaraModelManager extends ChangeNotifier {
       licenseLabel: 'Apache 2.0',
       runtimeId: 'onnx_runtime',
       contextCapacity: 518,
-      recommendationReason: 'Fast depth maps for terrain relief & 2.5D parallax scenes from a photo.',
+      recommendationReason:
+          'Fast depth maps for terrain relief & 2.5D parallax scenes from a photo.',
       compatibilityUncertainty:
           'Produces 2.5D parallax only — does not generate true 3D meshes.',
       limitations: ['Monocular relative depth.'],
       defaultInstalledHint: false,
-      downloadUrl: 'https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model_q4.onnx',
+      downloadUrl:
+          'https://huggingface.co/onnx-community/depth-anything-v2-small/resolve/main/onnx/model_q4.onnx',
       expectedSha256:
           '5d55b02762e1907589158af3e366bd61ddf648155852a07bbf5e3a074639fcf8',
     ),
@@ -1764,7 +1801,8 @@ class LokaraModelManager extends ChangeNotifier {
       limitations: [
         'Verify runtime format compatibility before production use.',
       ],
-      downloadUrl: 'https://huggingface.co/depth-anything/DA3-SMALL/resolve/main/model.safetensors',
+      downloadUrl:
+          'https://huggingface.co/depth-anything/DA3-SMALL/resolve/main/model.safetensors',
       expectedSha256:
           '364492e38a3a06d221ac75da7f6621ada3f2361cd24fde11ba79091e9f40efcf',
     ),
@@ -1791,7 +1829,8 @@ class LokaraModelManager extends ChangeNotifier {
           'Lowest RAM depth fallback for older Android devices.',
       compatibilityUncertainty: 'Softer edges than Depth Anything V2.',
       limitations: ['256×256 default input resolution.'],
-      downloadUrl: 'https://huggingface.co/Heliosoph/midas-small-onnx/resolve/main/midas_v21_small_256.onnx',
+      downloadUrl:
+          'https://huggingface.co/Heliosoph/midas-small-onnx/resolve/main/midas_v21_small_256.onnx',
       expectedSha256:
           'b0a5b3f12625137e626805167907fe0410665bec671685d59daaa2daab19f977',
     ),
@@ -1818,13 +1857,15 @@ class LokaraModelManager extends ChangeNotifier {
       licenseLabel: 'Apache 2.0',
       runtimeId: 'sherpa_onnx',
       contextCapacity: 512,
-      recommendationReason: 'Offline narration in 8 languages including Hindi (Malayalam not supported).',
+      recommendationReason:
+          'Offline narration in 8 languages including Hindi (Malayalam not supported).',
       compatibilityUncertainty:
           'Version 1.0 does NOT include Malayalam; use IndicF5 or Android TTS.',
       limitations: ['Optional voice pack; not required for world creation.'],
       optionalAddon: true,
       defaultInstalledHint: false,
-      downloadUrl: 'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/onnx/model_q4.onnx',
+      downloadUrl:
+          'https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/onnx/model_q4.onnx',
       expectedSha256:
           '04cf570cf9c4153694f76347ed4b9a48c1b59ff1de0999e6605d123966b197c7',
     ),
@@ -1850,12 +1891,14 @@ class LokaraModelManager extends ChangeNotifier {
       contextCapacity: 1024,
       recommendationReason:
           'Generates short ambient SFX cues locally (DiT Q4_K_M component).',
-      compatibilityUncertainty: 'Companion T5 encoder & Oobleck decoder GGUFs needed for full synthesis.',
+      compatibilityUncertainty:
+          'Companion T5 encoder & Oobleck decoder GGUFs needed for full synthesis.',
       limitations: [
         'Heavy compute on mid-range CPUs; community licence applies.',
       ],
       optionalAddon: true,
-      downloadUrl: 'https://huggingface.co/thepatch/stable-audio-open-small-GGUF/resolve/main/stable-audio-open-small-dit-0.3B-v1.0-Q4_K_M.gguf',
+      downloadUrl:
+          'https://huggingface.co/thepatch/stable-audio-open-small-GGUF/resolve/main/stable-audio-open-small-dit-0.3B-v1.0-Q4_K_M.gguf',
       expectedSha256:
           '540c8c5654859f8300ffce5c60d422e3977ee7344816602bde6e2469997568d5',
     ),
@@ -1878,11 +1921,13 @@ class LokaraModelManager extends ChangeNotifier {
       licenseLabel: 'MIT',
       runtimeId: 'whisper.cpp',
       contextCapacity: 448,
-      recommendationReason: 'Tiny offline listener for phones that cannot spare 3 GB RAM for Gemma 4 E2B.',
+      recommendationReason:
+          'Tiny offline listener for phones that cannot spare 3 GB RAM for Gemma 4 E2B.',
       compatibilityUncertainty: 'Background wind/music lowers accuracy.',
       limitations: ['Optional fallback STT pack.'],
       optionalAddon: true,
-      downloadUrl: 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin',
+      downloadUrl:
+          'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.bin',
       expectedSha256:
           '60ed5bc3dd14eea856493d334349b405782ddcaf0028d4b5df4088345fba2efe',
     ),
@@ -1911,13 +1956,16 @@ class LokaraModelManager extends ChangeNotifier {
           'Commercial use allowed under OpenRAIL-M terms & attribution.',
       runtimeId: 'mnn_diffusion',
       contextCapacity: 77,
-      recommendationReason: 'Best phone photorealistic SD 1.5 checkpoint (512 px; sharp to 896 px portraits).',
-      compatibilityUncertainty: 'Speed varies wildly: ~5–15 s on Snapdragon NPU vs ~25 min on Galaxy A54 CPU.',
+      recommendationReason:
+          'Best phone photorealistic SD 1.5 checkpoint (512 px; sharp to 896 px portraits).',
+      compatibilityUncertainty:
+          'Mouserat zip uses nezumi-ai layout (clip_v2.mnn/token_emb.bin/tokenizer.json), incompatible with stock alibaba/MNN 3.2.0 (needs text_encoder.mnn, unet.mnn, vae_decoder.mnn, vocab.json, merges.txt).',
       limitations: [
-        'Run first-launch speed check; prefer laptop pack on slow CPUs.',
+        'Requires stock alibaba/MNN SD 1.5 graph layout; use official taobao-mnn bundle until converter adapter ships.',
       ],
       optionalAddon: true,
-      downloadUrl: 'https://huggingface.co/Mouserat/Realistic_Vision_V6.0_B1-mnn/resolve/main/Realistic_Vision_V6.0_B1-int8-block32.zip',
+      downloadUrl:
+          'https://huggingface.co/Mouserat/Realistic_Vision_V6.0_B1-mnn/resolve/main/Realistic_Vision_V6.0_B1-int8-block32.zip',
       expectedSha256:
           '5354f07fd50206b1d10d10feeade1018a9595e9c886cc9ddcd9b0f2ad5a52965',
     ),
@@ -1938,17 +1986,20 @@ class LokaraModelManager extends ChangeNotifier {
       estimatedRamLabel: '~2.3 GB RAM',
       licenseSpdx: 'RAIL-M/RAIL++-M',
       licenseLabel: 'Check Licence',
-      licenceFlag: 'HF tag says RAIL-M while card text says RAIL++-M. Confirm before shipping.',
+      licenceFlag:
+          'HF tag says RAIL-M while card text says RAIL++-M. Confirm before shipping.',
       runtimeId: 'mnn_diffusion',
       contextCapacity: 77,
-      recommendationReason: 'Alternative photorealistic SD 1.5 8-bit MNN build for phone portraits & scenes.',
+      recommendationReason:
+          'Alternative photorealistic SD 1.5 8-bit MNN build for phone portraits & scenes.',
       compatibilityUncertainty:
-          'Resolve RAIL-M vs RAIL++-M terms before commercial ship.',
+          'Mouserat zip uses nezumi-ai layout, incompatible with stock alibaba/MNN 3.2.0; also verify RAIL-M vs RAIL++-M licence.',
       limitations: [
-        'Same chip-dependent CPU speed caveat as Realistic Vision V6.',
+        'Requires stock alibaba/MNN SD 1.5 graph layout; same CPU speed caveat as Realistic Vision V6.',
       ],
       optionalAddon: true,
-      downloadUrl: 'https://huggingface.co/Mouserat/CyberRealistic-mnn/resolve/main/CyberRealistic-mnn-int8-block32.zip',
+      downloadUrl:
+          'https://huggingface.co/Mouserat/CyberRealistic-mnn/resolve/main/CyberRealistic-mnn-int8-block32.zip',
       expectedSha256:
           '3fcd7c1bbc2a452a3f52fcae8edd54f3c212836cb8f1189ce422f8e9899bfa5a',
     ),
@@ -1969,11 +2020,13 @@ class LokaraModelManager extends ChangeNotifier {
       estimatedRamLabel: '~3.1 GB RAM',
       licenseSpdx: 'Apache-2.0 + Gemma',
       licenseLabel: 'Check Licence',
-      licenceFlag: 'Main model Apache-2.0, text encoder under Gemma ToU; verify 0.6B repo terms.',
+      licenceFlag:
+          'Main model Apache-2.0, text encoder under Gemma ToU; verify 0.6B repo terms.',
       runtimeId: 'mnn_diffusion',
       contextCapacity: 300,
       recommendationReason: '1024 px generation in 1 to 2 diffusion steps.',
-      compatibilityUncertainty: 'No single verified public phone bundle yet; text encoder folder is large.',
+      compatibilityUncertainty:
+          'No single verified public phone bundle yet; text encoder folder is large.',
       limitations: [
         'Import from phone memory once official licence check clears.',
       ],
@@ -2003,14 +2056,16 @@ class LokaraModelManager extends ChangeNotifier {
       licenceFlag: 'BSD-3-Clause (keep copyright notice on redistribution).',
       runtimeId: 'onnx_runtime',
       contextCapacity: 128,
-      recommendationReason: 'Verified 128 px tiled ONNX export — upscales 512 px phone images to ~2048 px via ONNX Runtime.',
+      recommendationReason:
+          'Verified 128 px tiled ONNX export — upscales 512 px phone images to ~2048 px via ONNX Runtime.',
       compatibilityUncertainty:
           'Tiled CPU inference takes longer on entry chips; keeps RAM low.',
       limitations: [
         'Generative upscaler: adds plausible texture detail rather than exact recovery.',
       ],
       optionalAddon: true,
-      downloadUrl: 'https://huggingface.co/latentdivergence/realesrgan-x4plus-onnx/resolve/main/real-esrgan-x4plus-128.onnx',
+      downloadUrl:
+          'https://huggingface.co/latentdivergence/realesrgan-x4plus-onnx/resolve/main/real-esrgan-x4plus-128.onnx',
       expectedSha256:
           '6a6f4a3d58553d40fdd443d9e5f4b2deb9b52bef1ec2947700fc2167ac876c7d',
     ),
@@ -2031,15 +2086,18 @@ class LokaraModelManager extends ChangeNotifier {
       estimatedRamLabel: '~0.3 GB RAM',
       licenseSpdx: 'BSD-3-Clause',
       licenseLabel: 'BSD-3',
-      licenceFlag: 'BSD-3-Clause; 50/50 denoised blend of official x4v3 + wdn checkpoints.',
+      licenceFlag:
+          'BSD-3-Clause; 50/50 denoised blend of official x4v3 + wdn checkpoints.',
       runtimeId: 'onnx_runtime',
       contextCapacity: 512,
-      recommendationReason: 'Ultra-light 4.6 MB dynamic-size 4× ONNX upscaler runnable directly on Android phones.',
+      recommendationReason:
+          'Ultra-light 4.6 MB dynamic-size 4× ONNX upscaler runnable directly on Android phones.',
       compatibilityUncertainty:
           'Process large images in tiles on <6 GB RAM devices.',
       limitations: ['Keep upstream BSD-3 attribution.'],
       optionalAddon: true,
-      downloadUrl: 'https://huggingface.co/Danielmm78/realesrgan-general-x4v3/resolve/main/realesr-general-x4v3-dn50.onnx',
+      downloadUrl:
+          'https://huggingface.co/Danielmm78/realesrgan-general-x4v3/resolve/main/realesr-general-x4v3-dn50.onnx',
       expectedSha256:
           '152a44621a7906878d0a580c0347e8bcce78bafeb949af99383fba13e81f253a',
     ),
@@ -2066,7 +2124,8 @@ class LokaraModelManager extends ChangeNotifier {
       licenseLabel: 'MIT (code)',
       runtimeId: 'onnx_runtime',
       contextCapacity: 512,
-      recommendationReason: 'Single-image to 3D object mesh (~23.5 s reported in an Arm phone test).',
+      recommendationReason:
+          'Single-image to 3D object mesh (~23.5 s reported in an Arm phone test).',
       compatibilityUncertainty:
           'Verify exact phone NPU/CPU latency on target hardware.',
       limitations: ['Run alone in RAM; export to phone memory.'],
@@ -2097,8 +2156,10 @@ class LokaraModelManager extends ChangeNotifier {
       contextCapacity: 512,
       isSourceOnly: true,
       upstreamUrl: 'https://github.com/naver/anny',
-      recommendationReason: 'Parametric human bodies from infants to elders (avoids restricted SMPL family).',
-      compatibilityUncertainty: 'Anny ships as a PyTorch Python package (v0.6.2), not a phone-runnable ONNX/GGUF file yet. Mobile rig adapter is pending; use our built-in procedural rig today.',
+      recommendationReason:
+          'Parametric human bodies from infants to elders (avoids restricted SMPL family).',
+      compatibilityUncertainty:
+          'Anny ships as a PyTorch Python package (v0.6.2), not a phone-runnable ONNX/GGUF file yet. Mobile rig adapter is pending; use our built-in procedural rig today.',
       limitations: [
         'Apache 2.0 code + CC0 MakeHuman/FaceUnits assets (optional smplx topology excluded).',
         'Link a converted local rig pack once exported from desktop.',
@@ -2128,12 +2189,14 @@ class LokaraModelManager extends ChangeNotifier {
       licenseLabel: 'Apache 2.0',
       runtimeId: 'onnx_runtime',
       contextCapacity: 1024,
-      recommendationReason: 'Tracks objects across video frames (16 FPS reported on iPhone 15 Pro Max).',
+      recommendationReason:
+          'Tracks objects across video frames (16 FPS reported on iPhone 15 Pro Max).',
       compatibilityUncertainty:
           'ONNX repo splits encoder, decoder & .onnx_data companion files.',
       limitations: ['Download full 3-part bundle for live video tracking.'],
       optionalAddon: true,
-      downloadUrl: 'https://huggingface.co/onnx-community/EdgeTAM-ONNX/resolve/main/onnx/vision_encoder_int8.onnx',
+      downloadUrl:
+          'https://huggingface.co/onnx-community/EdgeTAM-ONNX/resolve/main/onnx/vision_encoder_int8.onnx',
       expectedSha256:
           '6fcb9c571a04188a01df15a1be1100c546d143f08294a8e0078e66dd83eaf3cf',
     ),
@@ -2161,7 +2224,8 @@ class LokaraModelManager extends ChangeNotifier {
           'Encoder/decoder variants available in upstream repo.',
       limitations: ['Still-image cut-outs (use EdgeTAM for video).'],
       optionalAddon: true,
-      downloadUrl: 'https://huggingface.co/PulpCut/mobilesam-onnx/resolve/main/mobile_sam.onnx',
+      downloadUrl:
+          'https://huggingface.co/PulpCut/mobilesam-onnx/resolve/main/mobile_sam.onnx',
       expectedSha256:
           '558b6d4a4e56a53c0b7fe62c42fda42da28f57da9cc4491628fe6f3d85c4a014',
     ),
@@ -2218,12 +2282,14 @@ class LokaraModelManager extends ChangeNotifier {
       contextCapacity: 512,
       recommendationReason:
           'English ↔ Malayalam & all 22 scheduled Indian languages.',
-      compatibilityUncertainty: 'Malayalam quality is untested locally; verify companion SRC/TGT files.',
+      compatibilityUncertainty:
+          'Malayalam quality is untested locally; verify companion SRC/TGT files.',
       limitations: [
         'Pair with model.SRC & model.TGT tokenizers for inference.',
       ],
       optionalAddon: true,
-      downloadUrl: 'https://huggingface.co/zaidwhys/indictrans2-en-indic-dist-200M-ct2-int8/resolve/main/model.bin',
+      downloadUrl:
+          'https://huggingface.co/zaidwhys/indictrans2-en-indic-dist-200M-ct2-int8/resolve/main/model.bin',
       expectedSha256:
           'c2cbf665f6a11655291641f6cf4bf047bd86bdec0c7ea368f948bc8a01b27c8d',
     ),
@@ -2244,11 +2310,14 @@ class LokaraModelManager extends ChangeNotifier {
       estimatedRamLabel: '~1.5 GB RAM',
       licenseSpdx: 'MIT (check data)',
       licenseLabel: 'Gated / Check',
-      licenceFlag: 'Hugging Face page is gated & training data licences need review before shipping.',
+      licenceFlag:
+          'Hugging Face page is gated & training data licences need review before shipping.',
       runtimeId: 'mnn_audio',
       contextCapacity: 512,
-      recommendationReason: 'Malayalam voice synthesis using a short reference clip (0.4B params).',
-      compatibilityUncertainty: 'One ONNX test was not realtime on Apple M1 CPU — benchmark on target phone.',
+      recommendationReason:
+          'Malayalam voice synthesis using a short reference clip (0.4B params).',
+      compatibilityUncertainty:
+          'One ONNX test was not realtime on Apple M1 CPU — benchmark on target phone.',
       limitations: [
         'Requires explicit access & phone-memory import while gated.',
       ],
@@ -2275,10 +2344,12 @@ class LokaraModelManager extends ChangeNotifier {
       contextCapacity: 448,
       recommendationReason:
           'Fine-tuned Malayalam speech-to-text listening model (Apache-2.0).',
-      compatibilityUncertainty: 'Reported WER ~37.6%–43.5% on sajilck benchmarks; test real Malayalam audio.',
+      compatibilityUncertainty:
+          'Reported WER ~37.6%–43.5% on sajilck benchmarks; test real Malayalam audio.',
       limitations: ['Larger than Whisper Base (57 MB).'],
       optionalAddon: true,
-      downloadUrl: 'https://huggingface.co/vrclc/Whisper-small-Malayalam/resolve/main/model.safetensors',
+      downloadUrl:
+          'https://huggingface.co/vrclc/Whisper-small-Malayalam/resolve/main/model.safetensors',
       expectedSha256:
           '5c1c8ccd0392d16c300a7c49d3c02132a828bf7c4de36ccea20c35154b7f65d5',
     ),
@@ -2303,10 +2374,12 @@ class LokaraModelManager extends ChangeNotifier {
       estimatedRamLabel: 'Laptop GPU',
       licenseSpdx: 'Apache-2.0 (check)',
       licenseLabel: 'Check Licence',
-      licenceFlag: 'Bundle lists Qwen text encoder & FLUX-1-dev NC licence among parts — skip NC files.',
+      licenceFlag:
+          'Bundle lists Qwen text encoder & FLUX-1-dev NC licence among parts — skip NC files.',
       runtimeId: 'laptop_pack',
       contextCapacity: 1024,
-      recommendationReason: 'Ultra-photorealistic 1024 px hero-shot picture packs built on laptop.',
+      recommendationReason:
+          'Ultra-photorealistic 1024 px hero-shot picture packs built on laptop.',
       compatibilityUncertainty:
           'Not for direct phone generation; import finished picture packs.',
       limitations: ['6B params (~3.9 GB main + 2.3 GB encoder + 0.32 GB VAE).'],
@@ -2332,7 +2405,8 @@ class LokaraModelManager extends ChangeNotifier {
       licenseLabel: 'MIT',
       runtimeId: 'laptop_pack',
       contextCapacity: 1024,
-      recommendationReason: '3D assets with full PBR materials generated on laptop & imported as packs.',
+      recommendationReason:
+          '3D assets with full PBR materials generated on laptop & imported as packs.',
       compatibilityUncertainty:
           'Official minimum 24 GB VRAM (6–8 GB VRAM quantized reported).',
       limitations: ['Hunyuan3D 2.1 excluded due to EU/UK/SK licence limits.'],
@@ -2358,7 +2432,8 @@ class LokaraModelManager extends ChangeNotifier {
       licenseLabel: 'Apache 2.0',
       runtimeId: 'laptop_pack',
       contextCapacity: 512,
-      recommendationReason: '480p ~5 s cinematic clips rendered on laptop & imported into Timeline.',
+      recommendationReason:
+          '480p ~5 s cinematic clips rendered on laptop & imported into Timeline.',
       compatibilityUncertainty: 'Requires ~8.19 GB laptop GPU memory.',
       limitations: ['Laptop-generated video pack only.'],
       isLaptopPack: true,

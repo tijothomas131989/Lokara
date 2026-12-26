@@ -47,6 +47,9 @@ pub struct WorldGlbRequest {
     /// Optional approved Story LLM `world_specs` JSON driving elevation, biome, water, and props.
     #[serde(default)]
     pub world_specs: Option<serde_json::Value>,
+    /// Optional app quality profile (`draft`, `balanced`, `high`, `studio`, `ultra`).
+    #[serde(default)]
+    pub quality_profile: Option<String>,
 }
 
 fn sanitize_finite(v: f32, fallback: f32, min_v: f32, max_v: f32) -> f32 {
@@ -250,30 +253,31 @@ impl GlbPrimitive {
                 d[2] * 5.8 + d[1] * 4.2,
                 2,
             );
-            let lobe = ((d[0] * 5.2 + d[2] * 4.4).sin() * (d[1] * 4.1).cos()).abs() * 0.30;
-            let disp = (0.50 + n * 0.56 + n2 * 0.22 + lobe).clamp(0.42, 1.55);
+            let lobe = ((d[0] * 4.8 + d[2] * 4.2).sin() * (d[1] * 3.7).cos()).abs() * 0.34;
+            let disp = (0.52 + n * 0.52 + n2 * 0.24 + lobe).clamp(0.46, 1.48);
             let sx = d[0] * disp * scale[0];
-            let sy_p = d[1] * disp * scale[1] * 0.86;
+            let sy_p = d[1] * disp * scale[1];
             let sz = d[2] * disp * scale[2];
             let rx = sx * cy - sz * sy;
             let rz = sx * sy + sz * cy;
             local_pos.push([rx + offset[0], sy_p + offset[1], rz + offset[2]]);
         }
         let local_nrm = compute_smooth_normals(&local_pos, &mesh.indices);
-        for (i, p) in local_pos.iter().enumerate() {
-            let n = local_nrm[i];
-            let v = &mesh.vertices[i];
-            let h_ao = ((p[1] - offset[1]) / scale[1].max(0.25) + 0.6).clamp(0.0, 1.0);
-            let sky_ao = (0.30 + 0.44 * ((n[1] + 0.9) * 0.52) + 0.34 * h_ao).clamp(0.24, 1.04);
+        for (idx, p) in local_pos.iter().enumerate() {
+            let n = local_nrm[idx];
+            let v = &mesh.vertices[idx];
+            let h_ao = ((p[1] - offset[1]) / scale[1].max(0.25) + 0.65).clamp(0.0, 1.0);
+            let sky_ao = (0.22 + 0.48 * ((n[1] + 0.92) * 0.52) + 0.42 * h_ao).clamp(0.18, 1.06);
+            let warm = 0.92 + h_ao * 0.16;
             let tip = [
-                (base_color[0] * 1.10 * sky_ao).min(0.86),
-                (base_color[1] * 1.04 * sky_ao).min(0.88),
-                (base_color[2] * 0.86 * sky_ao).min(0.76),
+                (base_color[0] * warm * sky_ao).min(0.84),
+                (base_color[1] * (0.96 + h_ao * 0.08) * sky_ao).min(0.86),
+                (base_color[2] * 0.80 * sky_ao).min(0.68),
             ];
             self.positions.push(*p);
             self.normals.push(n);
             self.colors.push([tip[0], tip[1], tip[2], 1.0]);
-            self.uvs.push([v.uv[0] * 3.0, v.uv[1] * 3.0]);
+            self.uvs.push([v.uv[0] * 3.5, v.uv[1] * 3.5]);
         }
         for &idx in &mesh.indices {
             self.indices.push(base + idx);
@@ -605,10 +609,44 @@ pub fn export_world_glb(
         || concept_lc.contains("villager")
         || concept_lc.contains("woman")
         || concept_lc.contains("man");
+    let is_jungle = concept_lc.contains("jungle")
+        || concept_lc.contains("rainforest")
+        || concept_lc.contains("tropical")
+        || concept_lc.contains("amazon")
+        || concept_lc.contains("canopy");
     let has_forest = !has_desert
+        || is_jungle
         || concept_lc.contains("forest")
         || concept_lc.contains("tree")
         || concept_lc.contains("plant");
+
+    let micro_obj = req
+        .world_specs
+        .as_ref()
+        .and_then(|s| s.get("micro_detail_director"));
+    let micro_tree_count = micro_obj
+        .and_then(|m| m.get("tree_count"))
+        .and_then(|v| v.as_u64())
+        .map(|v| v.clamp(24, 160) as usize);
+    let micro_rock_count = micro_obj
+        .and_then(|m| m.get("boulder_count"))
+        .and_then(|v| v.as_u64())
+        .map(|v| v.clamp(16, 96) as usize);
+    let profile_lc = req
+        .quality_profile
+        .as_deref()
+        .unwrap_or("balanced")
+        .to_ascii_lowercase();
+    let default_res = if !req.disallow_low_poly {
+        48
+    } else if profile_lc.contains("studio")
+        || profile_lc.contains("ultra")
+        || profile_lc.contains("high")
+    {
+        140
+    } else {
+        116
+    };
 
     let spec_elev_m = req
         .world_specs
@@ -625,10 +663,7 @@ pub fn export_world_glb(
         .and_then(|v| v.as_f64())
         .map(|v| v as f32);
 
-    let res = req
-        .resolution
-        .unwrap_or(if req.disallow_low_poly { 92 } else { 42 })
-        .clamp(24, 112);
+    let res = req.resolution.unwrap_or(default_res).clamp(24, 160);
     let size_m = sanitize_finite(req.size_m.unwrap_or(96.0), 96.0, 32.0, 180.0);
     let mountain_h = sanitize_finite(
         req.mountain_height_m
@@ -649,8 +684,8 @@ pub fn export_world_glb(
         || concept_lc.contains("river")
         || concept_lc.contains("lake");
 
-    // Generate embedded 128×128 seamless PBR textures (fast on mobile, massive realism jump).
-    let tex_size = if req.disallow_low_poly { 128 } else { 64 };
+    // Generate embedded 256×256 seamless PBR textures for photoreal worlds (64×64 low-poly).
+    let tex_size = if req.disallow_low_poly { 256 } else { 64 };
     let tex_suite = generate_world_pbr_textures(tex_size, req.seed);
 
     // Texture indices match encode_glb's ordered array:
@@ -662,22 +697,22 @@ pub fn export_world_glb(
             name: "terrain_pbr",
             base_color: [1.0, 1.0, 1.0, 1.0],
             metallic: if theme == "scifi" { 0.35 } else { 0.02 },
-            roughness: if theme == "scifi" { 0.42 } else { 0.90 },
+            roughness: if theme == "scifi" { 0.42 } else { 0.88 },
             double_sided: false,
             alpha_blend: false,
             base_color_tex: Some(0),
-            normal_tex: Some((1, 0.95)),
+            normal_tex: Some((1, 1.15)),
             mr_tex: Some(2),
         },
         GlbMaterial {
             name: "water_pbr",
             base_color: [1.0, 1.0, 1.0, 1.0],
-            metallic: 0.12,
-            roughness: 0.14,
+            metallic: 0.08,
+            roughness: 0.06,
             double_sided: true,
             alpha_blend: true,
             base_color_tex: None,
-            normal_tex: Some((3, 0.34)),
+            normal_tex: Some((3, 0.46)),
             mr_tex: None,
         },
         GlbMaterial {
@@ -824,14 +859,15 @@ pub fn export_world_glb(
                 water.indices.extend_from_slice(&[a, c, b, b, c, d]);
             }
         }
-        // Distant outer horizon skirt so orbiting never reveals an empty white cut-off slab edge.
+        // Distant outer horizon skirt blended smoothly into deep water tone so
+        // orbiting never reveals a stark dark olive slab edge.
         let inner = size_m * 0.495;
         let outer = 190.0f32;
-        let skirt_y = water_level - 0.10;
+        let skirt_y = water_level - 0.16;
         let skirt_col = if is_coastal {
-            [0.02, 0.10, 0.18, 1.0]
+            [0.02, 0.10, 0.18, 0.92]
         } else {
-            [0.06, 0.11, 0.08, 1.0]
+            [0.02, 0.08, 0.11, 0.88]
         };
         let strips = [
             // North (-Z)
@@ -879,7 +915,7 @@ pub fn export_world_glb(
         water.normals = compute_smooth_normals(&water.positions, &water.indices);
     }
 
-    // 3. Fractured boulders, organic palms + branched forest trees, grass tufts, driftwood & figures.
+    // 3. Fractured boulders, organic palms + voluminous multi-tier jungle trees, shrubs & undergrowth.
     let mut rng = DeterministicRng::from_seed(req.seed.wrapping_add(77));
     let mut rocks = GlbPrimitive::new("CoastalBoulders", 2);
     let mut trunks = GlbPrimitive::new("TreeTrunks", 3);
@@ -888,16 +924,16 @@ pub fn export_world_glb(
 
     let rock_base = generate_uv_sphere(
         1.0,
-        if req.disallow_low_poly { 10 } else { 6 },
-        if req.disallow_low_poly { 14 } else { 8 },
+        if req.disallow_low_poly { 11 } else { 6 },
+        if req.disallow_low_poly { 16 } else { 8 },
     );
     let trunk_base = generate_cylinder(0.20, 1.0, if req.disallow_low_poly { 10 } else { 6 });
     let crown_base = generate_uv_sphere(
         1.0,
-        if req.disallow_low_poly { 9 } else { 5 },
-        if req.disallow_low_poly { 12 } else { 7 },
+        if req.disallow_low_poly { 10 } else { 5 },
+        if req.disallow_low_poly { 14 } else { 7 },
     );
-    let limb_base = generate_cylinder(0.09, 1.0, 6);
+    let limb_base = generate_cylinder(0.09, 1.0, 7);
     let head_base = generate_uv_sphere(0.11, 8, 10);
     let torso_base = generate_cylinder(0.13, 0.48, 8);
     let leg_base = generate_cylinder(0.055, 0.78, 7);
@@ -905,8 +941,8 @@ pub fn export_world_glb(
 
     // Fractured craggy boulders & coastal rock clusters
     let mut boulder_count = 0usize;
-    let rock_targets = if req.disallow_low_poly { 48 } else { 20 };
-    for idx in 0..220 {
+    let rock_targets = micro_rock_count.unwrap_or(if req.disallow_low_poly { 64 } else { 20 });
+    for idx in 0..320 {
         if boulder_count >= rock_targets {
             break;
         }
@@ -916,44 +952,55 @@ pub fn export_world_glb(
         if y < water_level - 0.35 || y > mountain_h * 0.85 {
             continue;
         }
-        let r = rng.range_f32(0.45, 2.25);
-        let sy = r * rng.range_f32(0.56, 0.94);
-        let shade = rng.range_f32(0.38, 0.62);
+        let r = rng.range_f32(0.42, 2.35);
+        let sy = r * rng.range_f32(0.56, 0.96);
+        let shade = rng.range_f32(0.32, 0.56);
         rocks.append_displaced_rock(
             &rock_base,
             req.seed.wrapping_add(idx as u64 * 31),
-            [x, y + sy * 0.12, z],
+            [x, y + sy * 0.10, z],
             [
-                r * rng.range_f32(0.85, 1.45),
+                r * rng.range_f32(0.82, 1.48),
                 sy,
-                r * rng.range_f32(0.80, 1.35),
+                r * rng.range_f32(0.80, 1.38),
             ],
-            [shade, shade * 0.96, shade * 0.90],
+            [shade, shade * 0.97, shade * 0.91],
             rng.range_f32(0.0, std::f32::consts::TAU),
             water_level,
         );
         boulder_count += 1;
     }
 
-    // Coastal driftwood logs along upper beach line
-    if is_coastal && req.disallow_low_poly {
+    // Coastal driftwood / fallen mossy jungle logs
+    if (is_coastal || is_jungle) && req.disallow_low_poly {
         let mut logs = 0usize;
-        for _ in 0..80 {
-            if logs >= 10 {
+        let max_logs = if is_jungle { 18 } else { 10 };
+        for _ in 0..140 {
+            if logs >= max_logs {
                 break;
             }
-            let x = rng.range_f32(-size_m * 0.36, size_m * 0.36);
-            let z = rng.range_f32(-size_m * 0.12, size_m * 0.28);
+            let x = rng.range_f32(-size_m * 0.38, size_m * 0.38);
+            let z = rng.range_f32(-size_m * 0.32, size_m * 0.30);
             let y = sample_world_height(req.seed, x, z, size_m, mountain_h, is_coastal, has_desert);
-            if y < water_level + 0.55 || y > water_level + 1.9 {
+            let min_l = if is_coastal {
+                water_level + 0.55
+            } else {
+                water_level + 0.80
+            };
+            let max_l = if is_jungle {
+                mountain_h * 0.42
+            } else {
+                water_level + 2.1
+            };
+            if y < min_l || y > max_l {
                 continue;
             }
-            let len = rng.range_f32(1.8, 3.6);
+            let len = rng.range_f32(2.0, 4.4);
             trunks.append_mesh_with_color(
                 &trunk_base,
-                [x, y + 0.08, z],
-                [0.52, len, 0.44],
-                [0.42, 0.36, 0.29],
+                [x, y + 0.10, z],
+                [0.58, len, 0.48],
+                [0.34, 0.28, 0.21],
                 rng.range_f32(0.0, std::f32::consts::TAU),
                 1.48,
             );
@@ -961,23 +1008,32 @@ pub fn export_world_glb(
         }
     }
 
-    // Coastal palms on beach edge + branched irregular forest trees inland
+    // Coastal palms on beach edge + voluminous multi-tier jungle/broadleaf trees inland
     let mut tree_count = 0usize;
     if has_forest {
-        let tree_targets = if req.disallow_low_poly { 92 } else { 40 };
-        for t_idx in 0..480 {
+        let default_trees = if req.disallow_low_poly {
+            if is_jungle {
+                132
+            } else {
+                104
+            }
+        } else {
+            40
+        };
+        let tree_targets = micro_tree_count.unwrap_or(default_trees);
+        for t_idx in 0..720 {
             if tree_count >= tree_targets {
                 break;
             }
-            let x = rng.range_f32(-size_m * 0.44, size_m * 0.44);
-            let z = rng.range_f32(-size_m * 0.44, size_m * 0.44);
+            let x = rng.range_f32(-size_m * 0.45, size_m * 0.45);
+            let z = rng.range_f32(-size_m * 0.45, size_m * 0.45);
             let y = sample_world_height(req.seed, x, z, size_m, mountain_h, is_coastal, has_desert);
             let min_tree_y = if is_coastal {
                 water_level + 1.55
             } else {
-                water_level + 0.75
+                water_level + 0.72
             };
-            if y < min_tree_y || y > mountain_h * 0.64 {
+            if y < min_tree_y || y > mountain_h * 0.66 {
                 continue;
             }
             let hx = sample_world_height(
@@ -998,7 +1054,7 @@ pub fn export_world_glb(
                 is_coastal,
                 has_desert,
             );
-            if (hx - y).abs() > 0.92 || (hz - y).abs() > 0.92 {
+            if (hx - y).abs() > 1.05 || (hz - y).abs() > 1.05 {
                 continue;
             }
             let yaw = rng.range_f32(0.0, std::f32::consts::TAU);
@@ -1006,8 +1062,8 @@ pub fn export_world_glb(
             // Beachline curved coconut palms (smooth tapered silhouette, weathered taupe-grey bark).
             if is_coastal && y < water_level + 3.45 {
                 let segs = 6usize;
-                let total_h = rng.range_f32(4.8, 7.6);
-                let lean = rng.range_f32(0.14, 0.32);
+                let total_h = rng.range_f32(5.2, 8.2);
+                let lean = rng.range_f32(0.14, 0.34);
                 let dir_x = yaw.sin();
                 let dir_z = yaw.cos();
                 let mut cx = x;
@@ -1020,13 +1076,13 @@ pub fn export_world_glb(
                     let nx = cx + dir_x * seg_h * tilt.sin();
                     let ny = cy + seg_h * tilt.cos();
                     let nz = cz + dir_z * seg_h * tilt.sin();
-                    let radius_s = 1.04 - sf * 0.42;
-                    let bark_shade = 0.88 + sf * 0.16;
+                    let radius_s = 1.12 - sf * 0.48;
+                    let bark_shade = 0.84 + sf * 0.16;
                     trunks.append_mesh_with_color(
                         &trunk_base,
                         [(cx + nx) * 0.5, (cy + ny) * 0.5, (cz + nz) * 0.5],
                         [radius_s, seg_h * 1.18, radius_s],
-                        [0.46 * bark_shade, 0.42 * bark_shade, 0.36 * bark_shade],
+                        [0.42 * bark_shade, 0.38 * bark_shade, 0.32 * bark_shade],
                         yaw,
                         tilt,
                     );
@@ -1034,89 +1090,144 @@ pub fn export_world_glb(
                     cy = ny;
                     cz = nz;
                 }
-                let fronds = if req.disallow_low_poly { 10 } else { 6 };
+                let fronds = if req.disallow_low_poly { 12 } else { 6 };
                 for f in 0..fronds {
                     let fy = yaw
                         + (f as f32 / fronds as f32) * std::f32::consts::TAU
                         + rng.range_f32(-0.18, 0.18);
                     let pitch = if f % 2 == 0 {
-                        rng.range_f32(0.28, 0.56)
+                        rng.range_f32(0.26, 0.56)
                     } else {
                         rng.range_f32(0.06, 0.28)
                     };
-                    let g = rng.range_f32(0.36, 0.52);
+                    let g = rng.range_f32(0.32, 0.48);
                     foliage.append_palm_frond(
                         [cx, cy, cz],
                         fy,
                         pitch,
-                        rng.range_f32(2.6, 3.8),
-                        rng.range_f32(0.38, 0.56),
-                        [g * 0.56, g, g * 0.28],
+                        rng.range_f32(2.8, 4.1),
+                        rng.range_f32(0.42, 0.62),
+                        [g * 0.52, g, g * 0.25],
                     );
                 }
             } else {
-                // Multi-branched broadleaf/coastal tree with asymmetric displaced leaf tufts.
-                let tree_h = rng.range_f32(3.2, 6.2);
-                let lean = rng.range_f32(-0.08, 0.08);
+                // Multi-tier organic rainforest/broadleaf tree:
+                // flared root buttress + curved tapering trunk + steep rising limbs
+                // + overlapping rounded multi-lobe crown clusters (zero flat green pancakes!).
+                let is_emergent = is_jungle && (t_idx % 5 == 0);
+                let tree_h = if is_emergent {
+                    rng.range_f32(6.8, 10.6)
+                } else {
+                    rng.range_f32(4.2, 7.6)
+                };
+                let lean = rng.range_f32(-0.12, 0.12);
+                let base_r = rng.range_f32(1.15, 1.65) * if is_emergent { 1.25 } else { 1.0 };
+                // Root flare collar
                 trunks.append_mesh_with_color(
                     &trunk_base,
-                    [x, y + tree_h * 0.36, z],
-                    [
-                        rng.range_f32(0.9, 1.35),
-                        tree_h * 0.78,
-                        rng.range_f32(0.9, 1.35),
-                    ],
-                    [0.28, 0.20, 0.14],
+                    [x, y + 0.48, z],
+                    [base_r * 1.45, 1.2, base_r * 1.45],
+                    [0.24, 0.18, 0.12],
+                    yaw,
+                    lean * 0.5,
+                );
+                // Lower + upper tapering trunk segments
+                let mid_h = tree_h * 0.46;
+                let lx = x + yaw.sin() * mid_h * lean.sin() * 0.65;
+                let lz = z + yaw.cos() * mid_h * lean.sin() * 0.65;
+                trunks.append_mesh_with_color(
+                    &trunk_base,
+                    [x, y + mid_h * 0.52, z],
+                    [base_r, mid_h * 1.12, base_r],
+                    [0.27, 0.20, 0.13],
                     yaw,
                     lean,
                 );
-                let branches = if req.disallow_low_poly { 4 } else { 2 };
+                trunks.append_mesh_with_color(
+                    &trunk_base,
+                    [lx, y + tree_h * 0.66, lz],
+                    [base_r * 0.68, tree_h * 0.48, base_r * 0.68],
+                    [0.30, 0.22, 0.15],
+                    yaw + 0.35,
+                    -lean * 0.6,
+                );
+                let branches = if req.disallow_low_poly {
+                    if is_jungle {
+                        6
+                    } else {
+                        5
+                    }
+                } else {
+                    3
+                };
                 for b in 0..branches {
                     let bf = b as f32;
                     let byaw = yaw
                         + bf * (std::f32::consts::TAU / branches as f32)
-                        + rng.range_f32(-0.35, 0.35);
-                    let spread = rng.range_f32(0.85, 1.65);
-                    let bh = tree_h * rng.range_f32(0.62, 0.94);
-                    let bx = x + byaw.sin() * spread;
-                    let bz = z + byaw.cos() * spread;
+                        + rng.range_f32(-0.42, 0.42);
+                    let spread = rng.range_f32(1.05, 2.35) * if is_emergent { 1.25 } else { 1.0 };
+                    let bh = tree_h * rng.range_f32(0.56, 0.90);
+                    let bx = lx + byaw.sin() * spread;
+                    let bz = lz + byaw.cos() * spread;
                     trunks.append_mesh_with_color(
                         &limb_base,
                         [
-                            x + byaw.sin() * spread * 0.45,
-                            y + bh - 0.35,
-                            z + byaw.cos() * spread * 0.45,
+                            lx + byaw.sin() * spread * 0.44,
+                            y + bh - 0.32,
+                            lz + byaw.cos() * spread * 0.44,
                         ],
-                        [0.95, spread * 1.15, 0.95],
-                        [0.28, 0.20, 0.14],
+                        [0.88, spread * 1.25, 0.88],
+                        [0.27, 0.20, 0.14],
                         byaw,
-                        0.72,
+                        rng.range_f32(0.38, 0.82),
                     );
-                    let g = rng.range_f32(0.24, 0.36);
-                    let warm = rng.range_f32(0.50, 0.64);
-                    let rad = rng.range_f32(1.05, 1.80);
+                    let g = rng.range_f32(0.20, 0.36);
+                    let warm = rng.range_f32(0.46, 0.64);
+                    let rad = rng.range_f32(1.10, 1.95) * if is_emergent { 1.20 } else { 1.0 };
+                    // Main rounded organic bough cluster (height 0.78..1.16 of radius — NO flat pancakes)
                     foliage.append_displaced_foliage_tuft(
                         &crown_base,
                         req.seed.wrapping_add((t_idx * 17 + b * 7) as u64),
-                        [bx, y + bh + rad * 0.24, bz],
+                        [bx, y + bh + rad * 0.36, bz],
                         [
-                            rad * 1.12,
-                            rad * rng.range_f32(0.46, 0.72),
-                            rad * rng.range_f32(0.88, 1.18),
+                            rad * rng.range_f32(0.90, 1.22),
+                            rad * rng.range_f32(0.76, 1.14),
+                            rad * rng.range_f32(0.86, 1.18),
                         ],
-                        [g * warm, g, g * 0.34],
+                        [g * warm, g, g * 0.32],
                         byaw,
                     );
+                    // Secondary offset sub-cluster breaks silhouette organically
+                    if req.disallow_low_poly && (b % 2 == 0 || is_jungle) {
+                        let sub_r = rad * rng.range_f32(0.58, 0.80);
+                        let syaw = byaw + rng.range_f32(-0.85, 0.85);
+                        foliage.append_displaced_foliage_tuft(
+                            &crown_base,
+                            req.seed.wrapping_add((t_idx * 29 + b * 13) as u64),
+                            [
+                                bx + syaw.sin() * rad * 0.62,
+                                y + bh + rad * rng.range_f32(0.05, 0.68),
+                                bz + syaw.cos() * rad * 0.62,
+                            ],
+                            [
+                                sub_r * 1.08,
+                                sub_r * rng.range_f32(0.72, 1.08),
+                                sub_r * 0.96,
+                            ],
+                            [g * warm * 0.94, g * 1.04, g * 0.30],
+                            syaw,
+                        );
+                    }
                 }
-                // Irregular upper crown tuft
-                let g_top = rng.range_f32(0.26, 0.39);
-                let top_r = rng.range_f32(1.3, 2.0);
+                // Tall irregular sunlit central crown dome
+                let g_top = rng.range_f32(0.24, 0.40);
+                let top_r = rng.range_f32(1.45, 2.30) * if is_emergent { 1.25 } else { 1.0 };
                 foliage.append_displaced_foliage_tuft(
                     &crown_base,
                     req.seed.wrapping_add(t_idx as u64 * 53),
-                    [x, y + tree_h * 0.94, z],
-                    [top_r * 1.1, top_r * 0.56, top_r * 0.95],
-                    [g_top * 0.60, g_top, g_top * 0.34],
+                    [lx, y + tree_h * 0.92, lz],
+                    [top_r * 1.04, top_r * 0.86, top_r * 0.98],
+                    [g_top * 0.58, g_top, g_top * 0.32],
                     yaw,
                 );
             }
@@ -1124,30 +1235,61 @@ pub fn export_world_glb(
         }
     }
 
-    // Lush inland coastal grass tufts (strictly above dry beach sand — zero black sand triangles)
+    // Forest-floor broadleaf shrubs & fern undergrowth + lush layered grass tufts
     if req.disallow_low_poly {
-        let mut tufts = 0usize;
-        for _ in 0..420 {
-            if tufts >= 110 {
+        let mut shrubs = 0usize;
+        let max_shrubs = if is_jungle { 72 } else { 42 };
+        for s_idx in 0..460 {
+            if shrubs >= max_shrubs {
                 break;
             }
-            let x = rng.range_f32(-size_m * 0.42, size_m * 0.42);
-            let z = rng.range_f32(-size_m * 0.42, size_m * 0.42);
+            let x = rng.range_f32(-size_m * 0.44, size_m * 0.44);
+            let z = rng.range_f32(-size_m * 0.44, size_m * 0.44);
             let y = sample_world_height(req.seed, x, z, size_m, mountain_h, is_coastal, has_desert);
-            let min_grass_y = if is_coastal {
-                water_level + 2.55
+            let min_s = if is_coastal {
+                water_level + 2.1
             } else {
-                water_level + 0.95
+                water_level + 0.72
             };
-            if y < min_grass_y || y > mountain_h * 0.45 {
+            if y < min_s || y > mountain_h * 0.52 {
                 continue;
             }
-            let g = rng.range_f32(0.40, 0.56);
+            let sr = rng.range_f32(0.55, 1.35);
+            let sg = rng.range_f32(0.18, 0.34);
+            foliage.append_displaced_foliage_tuft(
+                &crown_base,
+                req.seed.wrapping_add(900 + s_idx as u64 * 19),
+                [x, y + sr * 0.32, z],
+                [sr * 1.15, sr * rng.range_f32(0.68, 0.95), sr * 1.05],
+                [sg * 0.56, sg, sg * 0.28],
+                rng.range_f32(0.0, std::f32::consts::TAU),
+            );
+            shrubs += 1;
+        }
+
+        let mut tufts = 0usize;
+        let max_tufts = if is_jungle { 240 } else { 150 };
+        for _ in 0..760 {
+            if tufts >= max_tufts {
+                break;
+            }
+            let x = rng.range_f32(-size_m * 0.43, size_m * 0.43);
+            let z = rng.range_f32(-size_m * 0.43, size_m * 0.43);
+            let y = sample_world_height(req.seed, x, z, size_m, mountain_h, is_coastal, has_desert);
+            let min_grass_y = if is_coastal {
+                water_level + 2.40
+            } else {
+                water_level + 0.85
+            };
+            if y < min_grass_y || y > mountain_h * 0.48 {
+                continue;
+            }
+            let g = rng.range_f32(0.32, 0.52);
             foliage.append_grass_tuft(
                 [x, y - 0.04, z],
-                rng.range_f32(0.75, 1.35),
+                rng.range_f32(0.85, 1.65),
                 rng.range_f32(0.0, std::f32::consts::TAU),
-                [g * 0.62, g, g * 0.32],
+                [g * 0.56, g, g * 0.28],
             );
             tufts += 1;
         }
@@ -1565,6 +1707,7 @@ mod tests {
             water_level_m: Some(0.0),
             mountain_height_m: Some(20.0),
             world_specs: None,
+            quality_profile: None,
         };
         let res = export_world_glb(&req, &out_path).expect("GLB export should succeed");
         assert!(out_path.exists());
@@ -1615,11 +1758,50 @@ mod tests {
                 "terrain": { "elevation_m": 220 },
                 "hydrology": { "type": "coastal bay", "water_level_m": 0.25 }
             })),
+            quality_profile: Some("balanced".into()),
         };
         let res = export_world_glb(&req, &out_path).expect("NaN inputs must be sanitized");
         assert!(res.is_coastal);
         assert!(res.has_water);
         assert_eq!(res.texture_count, 10);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn exports_jungle_with_micro_detail_director_and_dense_canopy() {
+        let dir = std::env::temp_dir().join(format!(
+            "lokara_world_glb_jungle_{}",
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let out_path = dir.join("scene/world.glb");
+        let req = WorldGlbRequest {
+            world_name: "Jungle".into(),
+            concept: "Dense photorealistic tropical rainforest with river and mossy boulders"
+                .into(),
+            theme: "photorealistic".into(),
+            disallow_low_poly: true,
+            seed: 21079,
+            resolution: Some(40),
+            size_m: Some(96.0),
+            water_level_m: Some(0.0),
+            mountain_height_m: Some(21.0),
+            world_specs: Some(json!({
+                "micro_detail_director": {
+                    "tree_count": 120,
+                    "boulder_count": 56
+                }
+            })),
+            quality_profile: Some("studio".into()),
+        };
+        let res = export_world_glb(&req, &out_path).expect("jungle GLB export should succeed");
+        assert!(out_path.exists());
+        assert_eq!(res.texture_count, 10);
+        assert!(res.tree_count >= 100);
+        assert!(res.boulder_count >= 48);
+        assert!(res.triangle_count > 100_000);
         let _ = fs::remove_dir_all(&dir);
     }
 }
