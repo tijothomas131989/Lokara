@@ -980,10 +980,15 @@ class _WorldGeneratorPipelineScreenState
           _buildActiveStepFraction = 0.40;
           _plan = _plan!.copyWith(executionSteps: List.from(steps));
         });
-        // Give the live LokaraFilamentWorldPreviewCard a beat to attach and load world.glb.
-        await Future<void>.delayed(const Duration(milliseconds: 520));
+        // Give the live LokaraFilamentWorldPreviewCard time to mount & attach after world.glb export.
+        LokaraFilamentWorldPreviewCardState? previewState =
+            _previewKey.currentState;
+        for (var wait = 0; wait < 12 && previewState == null; wait++) {
+          await Future<void>.delayed(const Duration(milliseconds: 220));
+          if (!mounted) break;
+          previewState = _previewKey.currentState;
+        }
         bool captured = false;
-        final previewState = _previewKey.currentState;
         if (previewState != null) {
           captured = await previewState.captureSnapshot(outVista);
         } else {
@@ -1004,11 +1009,14 @@ class _WorldGeneratorPipelineScreenState
                 'Captured establishing PBR frame to plates/key_vista.png.',
           );
         } else {
+          final probe = await LokaraPlatformChannels.probeFilamentStatus();
+          final reason = probe?['initError']?.toString();
           steps[i] = step.copyWith(
             status: LokaraWorldStepStatus.skipped,
             elapsedMs: stepWatch.elapsedMilliseconds,
-            outputSummary:
-                'Viewport capture skipped (no active Android GPU surface).',
+            outputSummary: (reason != null && reason.isNotEmpty)
+                ? 'Viewport capture skipped: $reason'
+                : 'Viewport capture skipped (no active Android GPU surface).',
           );
         }
         setState(() {

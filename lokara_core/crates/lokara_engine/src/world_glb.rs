@@ -195,10 +195,8 @@ impl GlbPrimitive {
                 dir[2] * 2.7 + dir[1],
                 3,
             );
-            // Flatten bottom slightly and carve crisp fracture ledges for real geology look.
-            let strata = (dir[1] * 3.8 + n1 * 1.4).sin() * 0.08;
-            let bottom_flatten = if dir[1] < -0.35 { 0.72 } else { 1.0 };
-            let disp = (0.72 + n1 * 0.30 + n2 * 0.24 + strata).clamp(0.55, 1.35);
+            let bottom_flatten = if dir[1] < -0.35 { 0.80 } else { 1.0 };
+            let disp = (0.74 + n1 * 0.28 + n2 * 0.26).clamp(0.58, 1.32);
             let sx = dir[0] * disp * scale[0];
             let sy_p = dir[1] * disp * bottom_flatten * scale[1];
             let sz = dir[2] * disp * scale[2];
@@ -670,23 +668,23 @@ pub fn export_world_glb(
         GlbMaterial {
             name: "water_pbr",
             base_color: [1.0, 1.0, 1.0, 1.0],
-            metallic: 0.14,
-            roughness: 0.07,
+            metallic: 0.12,
+            roughness: 0.14,
             double_sided: true,
             alpha_blend: true,
             base_color_tex: None,
-            normal_tex: Some((3, 0.92)),
+            normal_tex: Some((3, 0.34)),
             mr_tex: None,
         },
         GlbMaterial {
             name: "rock_pbr",
             base_color: [1.0, 1.0, 1.0, 1.0],
-            metallic: 0.05,
-            roughness: 0.84,
+            metallic: 0.03,
+            roughness: 0.88,
             double_sided: false,
             alpha_blend: false,
             base_color_tex: Some(4),
-            normal_tex: Some((5, 1.25)),
+            normal_tex: Some((5, 0.65)),
             mr_tex: None,
         },
         GlbMaterial {
@@ -697,18 +695,18 @@ pub fn export_world_glb(
             double_sided: false,
             alpha_blend: false,
             base_color_tex: Some(6),
-            normal_tex: Some((7, 1.35)),
+            normal_tex: Some((7, 0.72)),
             mr_tex: None,
         },
         GlbMaterial {
             name: "foliage_pbr",
             base_color: [1.0, 1.0, 1.0, 1.0],
             metallic: 0.0,
-            roughness: 0.72,
+            roughness: 0.76,
             double_sided: true,
             alpha_blend: false,
             base_color_tex: Some(8),
-            normal_tex: Some((9, 1.05)),
+            normal_tex: Some((9, 0.55)),
             mr_tex: None,
         },
         GlbMaterial {
@@ -782,26 +780,24 @@ pub fn export_world_glb(
                 let ground_y =
                     sample_world_height(req.seed, x, z, size_m, mountain_h, is_coastal, has_desert);
                 let depth = (water_level - ground_y).max(0.0);
-                let swell = ((x * 0.22 + z * 0.16).sin() * 0.09)
-                    + ((x * 0.48 - z * 0.39).cos() * 0.045)
-                    + ((x * 0.11 - z * 0.26).sin() * 0.06);
-                let swell_scaled = swell * (depth / 1.1).clamp(0.08, 1.0);
+                let swell =
+                    ((x * 0.14 + z * 0.11).sin() * 0.055) + ((x * 0.29 - z * 0.23).cos() * 0.025);
+                let swell_scaled = swell * (depth / 1.4).clamp(0.05, 1.0);
                 water.positions.push([x, water_level + swell_scaled, z]);
-                water.uvs.push([u * 14.0, v * 14.0]);
+                water.uvs.push([u * 5.0, v * 5.0]);
 
-                let deep_t = (depth / 2.8).clamp(0.0, 1.0);
-                let shallow_col = [0.09, 0.46, 0.50];
-                let deep_col = [0.02, 0.16, 0.26];
+                let deep_t = (depth / 3.4).clamp(0.0, 1.0);
+                let shallow_col = [0.10, 0.38, 0.44];
+                let deep_col = [0.03, 0.14, 0.24];
                 let base_w = lerp_rgb(shallow_col, deep_col, deep_t);
-                // White frothy surf foam hugging the real shoreline contour.
-                let foam_noise = fbm_2d(req.seed.wrapping_add(777), x * 0.42, z * 0.42, 3);
-                let foam_band = if depth > 0.0 && depth < 0.72 {
-                    ((1.0 - (depth / 0.72)).powf(1.2) * (0.65 + foam_noise * 0.55)).clamp(0.0, 0.92)
+                let foam_noise = fbm_2d(req.seed.wrapping_add(777), x * 0.55, z * 0.55, 3);
+                let foam_band = if depth > 0.0 && depth < 0.46 {
+                    ((1.0 - (depth / 0.46)).powf(1.6) * (0.45 + foam_noise * 0.65)).clamp(0.0, 0.78)
                 } else {
                     0.0
                 };
-                let rgb = lerp_rgb(base_w, [0.90, 0.94, 0.96], foam_band);
-                let alpha = (depth / 0.45).clamp(0.0, 0.92).max(foam_band * 0.85);
+                let rgb = lerp_rgb(base_w, [0.88, 0.92, 0.95], foam_band);
+                let alpha = (depth / 0.55).clamp(0.0, 0.88).max(foam_band * 0.72);
                 water.colors.push([rgb[0], rgb[1], rgb[2], alpha]);
             }
         }
@@ -854,9 +850,9 @@ pub fn export_world_glb(
         if y < water_level - 0.35 || y > mountain_h * 0.85 {
             continue;
         }
-        let r = rng.range_f32(0.45, 2.55);
-        let sy = r * rng.range_f32(0.38, 0.78);
-        let shade = rng.range_f32(0.32, 0.56);
+        let r = rng.range_f32(0.45, 2.25);
+        let sy = r * rng.range_f32(0.56, 0.94);
+        let shade = rng.range_f32(0.38, 0.62);
         rocks.append_displaced_rock(
             &rock_base,
             req.seed.wrapping_add(idx as u64 * 31),
@@ -1021,15 +1017,15 @@ pub fn export_world_glb(
                         &limb_base,
                         [
                             x + byaw.sin() * spread * 0.45,
-                            bh - 0.35,
+                            y + bh - 0.35,
                             z + byaw.cos() * spread * 0.45,
                         ],
                         [0.95, spread * 1.15, 0.95],
-                        [0.26, 0.19, 0.13],
+                        [0.28, 0.20, 0.14],
                         byaw,
                         0.72,
                     );
-                    let g = rng.range_f32(0.24, 0.42);
+                    let g = rng.range_f32(0.32, 0.50);
                     let rad = rng.range_f32(1.05, 1.75);
                     foliage.append_displaced_foliage_tuft(
                         &crown_base,
@@ -1040,19 +1036,19 @@ pub fn export_world_glb(
                             rad * rng.range_f32(0.55, 0.85),
                             rad * rng.range_f32(0.85, 1.15),
                         ],
-                        [g * 0.42, g, g * 0.26],
+                        [g * 0.48, g, g * 0.28],
                         byaw,
                     );
                 }
                 // Irregular upper crown tuft
-                let g_top = rng.range_f32(0.28, 0.46);
+                let g_top = rng.range_f32(0.36, 0.54);
                 let top_r = rng.range_f32(1.3, 1.95);
                 foliage.append_displaced_foliage_tuft(
                     &crown_base,
                     req.seed.wrapping_add(t_idx as u64 * 53),
                     [x, y + tree_h * 0.95, z],
                     [top_r, top_r * 0.65, top_r * 0.92],
-                    [g_top * 0.46, g_top, g_top * 0.28],
+                    [g_top * 0.50, g_top, g_top * 0.30],
                     yaw,
                 );
             }
@@ -1060,25 +1056,30 @@ pub fn export_world_glb(
         }
     }
 
-    // Lush beach grass / fern tufts for micro ground cover
+    // Lush inland coastal grass tufts (strictly above dry beach sand — zero black sand triangles)
     if req.disallow_low_poly {
         let mut tufts = 0usize;
         for _ in 0..420 {
-            if tufts >= 140 {
+            if tufts >= 110 {
                 break;
             }
             let x = rng.range_f32(-size_m * 0.42, size_m * 0.42);
             let z = rng.range_f32(-size_m * 0.42, size_m * 0.42);
             let y = sample_world_height(req.seed, x, z, size_m, mountain_h, is_coastal, has_desert);
-            if y < water_level + 1.2 || y > mountain_h * 0.45 {
+            let min_grass_y = if is_coastal {
+                water_level + 2.55
+            } else {
+                water_level + 0.95
+            };
+            if y < min_grass_y || y > mountain_h * 0.45 {
                 continue;
             }
-            let g = rng.range_f32(0.28, 0.44);
+            let g = rng.range_f32(0.40, 0.56);
             foliage.append_grass_tuft(
                 [x, y - 0.04, z],
-                rng.range_f32(0.8, 1.55),
+                rng.range_f32(0.75, 1.35),
                 rng.range_f32(0.0, std::f32::consts::TAU),
-                [g * 0.56, g, g * 0.28],
+                [g * 0.62, g, g * 0.32],
             );
             tufts += 1;
         }

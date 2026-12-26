@@ -218,51 +218,47 @@ pub fn generate_world_pbr_textures(size: u32, seed: u64) -> WorldPbrTextures {
     let terrain_normal = height_to_normal_png(size, &t_h, 5.5);
     let terrain_mr = encode_png_rgb(size, size, &t_mr);
 
-    // 2. Water capillary & swell wave normal map (tileable layered sine waves + micro ripples).
+    // 2. Water isotropic multi-octave capillary ripples (smooth ocean glint, zero zebra stripes).
     let mut w_h = vec![0.0f32; s * s];
     for y in 0..s {
         let v = y as f32 * inv;
         for x in 0..s {
             let u = x as f32 * inv;
-            let swell1 = ((u * 2.0 + v * 1.0) * tau).sin() * 0.32;
-            let swell2 = ((u * -3.0 + v * 4.0) * tau + 0.9).sin() * 0.22;
-            let chop1 = ((u * 7.0 + v * -5.0) * tau + 1.7).sin() * 0.12;
-            let chop2 = ((u * -11.0 + v * 9.0) * tau + 2.4).sin() * 0.07;
-            let micro = tile_fbm(u, v, 16, 3, base_seed ^ 0x83) * 0.28;
-            w_h[y * s + x] = 0.5 + swell1 + swell2 + chop1 + chop2 + (micro - 0.14);
+            let macro_w = tile_fbm(u, v, 4, 3, base_seed ^ 0x83);
+            let mid_w = tile_fbm(u + 0.31, v + 0.17, 10, 3, base_seed ^ 0x97);
+            let fine_w = tile_noise(u, v, 28, base_seed ^ 0xAB);
+            w_h[y * s + x] = macro_w * 0.52 + mid_w * 0.34 + fine_w * 0.14;
         }
     }
-    let water_normal = height_to_normal_png(size, &w_h, 4.2);
+    let water_normal = height_to_normal_png(size, &w_h, 1.65);
 
-    // 3. Stratified granite/basalt rock albedo + sharp fractured normal map.
+    // 3. Organic isotropic granite/basalt rock albedo + natural weathering (zero horizontal rings).
     let mut r_h = vec![0.0f32; s * s];
     let mut r_rgb = vec![0u8; s * s * 3];
     for y in 0..s {
         let v = y as f32 * inv;
         for x in 0..s {
             let u = x as f32 * inv;
-            let fbm = tile_fbm(u, v, 5, 4, base_seed ^ 0xA1);
-            let strata = (((v * 7.0 + fbm * 1.6) * tau).sin() * 0.5 + 0.5).powf(0.7);
-            let crack_raw = (tile_noise(u, v, 12, base_seed ^ 0xB5) - 0.5).abs() * 2.0;
-            let crack = crack_raw.powf(0.35);
+            let macro_r = tile_fbm(u, v, 5, 4, base_seed ^ 0xA1);
+            let med_r = tile_fbm(u + 0.23, v + 0.41, 12, 3, base_seed ^ 0xB5);
             let grain = tile_noise(u, v, 48, base_seed ^ 0xC9);
-            let h = (strata * 0.42 + fbm * 0.34 + grain * 0.24) * (0.55 + 0.45 * crack);
+            let h = macro_r * 0.46 + med_r * 0.32 + grain * 0.22;
             r_h[y * s + x] = h;
-            let lichen = ((tile_fbm(u, v, 8, 3, base_seed ^ 0xD1) - 0.62) * 3.0).clamp(0.0, 1.0);
-            let shade = 0.42 + h * 0.56;
+            let lichen = ((tile_fbm(u, v, 7, 3, base_seed ^ 0xD1) - 0.60) * 2.4).clamp(0.0, 0.55);
+            let shade = 0.56 + h * 0.42;
             let i = (y * s + x) * 3;
-            let r = shade * (1.0 - lichen * 0.22) + lichen * 0.10;
-            let g = shade * 0.99 + lichen * 0.18;
-            let b = shade * 0.94 - lichen * 0.08;
+            let r = shade * (1.0 - lichen * 0.16) + lichen * 0.08;
+            let g = shade * 0.98 + lichen * 0.14;
+            let b = shade * 0.92 - lichen * 0.06;
             r_rgb[i] = to_u8(r);
             r_rgb[i + 1] = to_u8(g);
             r_rgb[i + 2] = to_u8(b);
         }
     }
     let rock_albedo = encode_png_rgb(size, size, &r_rgb);
-    let rock_normal = height_to_normal_png(size, &r_h, 7.5);
+    let rock_normal = height_to_normal_png(size, &r_h, 3.6);
 
-    // 4. Furrowed tree bark albedo + deep vertical ridge normal map.
+    // 4. Furrowed tree bark albedo + natural vertical ridge normal map.
     let mut b_h = vec![0.0f32; s * s];
     let mut b_rgb = vec![0u8; s * s * 3];
     for y in 0..s {
@@ -270,20 +266,20 @@ pub fn generate_world_pbr_textures(size: u32, seed: u64) -> WorldPbrTextures {
         for x in 0..s {
             let u = x as f32 * inv;
             let warp = tile_fbm(u, v, 6, 3, base_seed ^ 0xE2);
-            let ridge = ((u * 14.0 + warp * 0.9) * tau).sin() * 0.5 + 0.5;
+            let ridge = ((u * 12.0 + warp * 0.9) * tau).sin() * 0.5 + 0.5;
             let fibers = tile_noise(u, v, 32, base_seed ^ 0xF3);
-            let h = ridge.powf(0.65) * 0.68 + fibers * 0.22 + warp * 0.10;
+            let h = ridge.powf(0.75) * 0.60 + fibers * 0.25 + warp * 0.15;
             b_h[y * s + x] = h;
             let i = (y * s + x) * 3;
-            b_rgb[i] = to_u8(0.32 + h * 0.46);
-            b_rgb[i + 1] = to_u8(0.24 + h * 0.34);
-            b_rgb[i + 2] = to_u8(0.18 + h * 0.25);
+            b_rgb[i] = to_u8(0.42 + h * 0.44);
+            b_rgb[i + 1] = to_u8(0.32 + h * 0.34);
+            b_rgb[i + 2] = to_u8(0.24 + h * 0.25);
         }
     }
     let bark_albedo = encode_png_rgb(size, size, &b_rgb);
-    let bark_normal = height_to_normal_png(size, &b_h, 8.0);
+    let bark_normal = height_to_normal_png(size, &b_h, 4.8);
 
-    // 5. Dense mottled botanical leaf-cluster foliage texture (rich natural shadow pockets).
+    // 5. Lush sunlit botanical leaf-cluster foliage texture (warm tips, soft shadows — no black silhouettes).
     let mut f_h = vec![0.0f32; s * s];
     let mut f_rgb = vec![0u8; s * s * 3];
     for y in 0..s {
@@ -295,16 +291,15 @@ pub fn generate_world_pbr_textures(size: u32, seed: u64) -> WorldPbrTextures {
             let speck = tile_noise(u, v, 64, base_seed ^ 0x789);
             let h = clump * 0.38 + leaves * 0.42 + speck * 0.20;
             f_h[y * s + x] = h;
-            // High-contrast dark interior cavities vs sunlit leaf tips kill the "green sphere" look.
-            let lit = ((h - 0.28) * 1.45).clamp(0.18, 1.0);
+            let lit = (0.52 + (h - 0.25) * 0.72).clamp(0.48, 1.0);
             let i = (y * s + x) * 3;
-            f_rgb[i] = to_u8(lit * (0.64 + speck * 0.22));
-            f_rgb[i + 1] = to_u8(lit * (0.94 + leaves * 0.08));
-            f_rgb[i + 2] = to_u8(lit * (0.50 + clump * 0.16));
+            f_rgb[i] = to_u8(lit * (0.72 + speck * 0.18));
+            f_rgb[i + 1] = to_u8(lit * (0.96 + leaves * 0.06));
+            f_rgb[i + 2] = to_u8(lit * (0.56 + clump * 0.14));
         }
     }
     let foliage_albedo = encode_png_rgb(size, size, &f_rgb);
-    let foliage_normal = height_to_normal_png(size, &f_h, 7.0);
+    let foliage_normal = height_to_normal_png(size, &f_h, 3.8);
 
     WorldPbrTextures {
         terrain_albedo,

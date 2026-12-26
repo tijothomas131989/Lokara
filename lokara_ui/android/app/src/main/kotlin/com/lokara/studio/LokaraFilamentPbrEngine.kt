@@ -1,6 +1,8 @@
 package com.lokara.studio
 
 import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
 import android.view.Surface
 import com.google.android.filament.Camera
 import com.google.android.filament.ColorGrading
@@ -25,6 +27,8 @@ import java.io.File
 import java.io.FileOutputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -342,14 +346,14 @@ class LokaraFilamentPbrEngine {
         val ground: FloatArray
         when (environmentMood) {
             "noon_clear" -> {
-                zenith = floatArrayOf(0.16f, 0.44f, 0.86f)
-                horizon = floatArrayOf(0.68f, 0.82f, 0.94f)
-                ground = floatArrayOf(0.14f, 0.24f, 0.30f)
+                zenith = floatArrayOf(0.14f, 0.44f, 0.90f)
+                horizon = floatArrayOf(0.68f, 0.84f, 0.96f)
+                ground = floatArrayOf(0.16f, 0.26f, 0.32f)
             }
             "dusk", "blue_hour" -> {
-                zenith = floatArrayOf(0.10f, 0.14f, 0.34f)
-                horizon = floatArrayOf(0.64f, 0.42f, 0.46f)
-                ground = floatArrayOf(0.08f, 0.10f, 0.16f)
+                zenith = floatArrayOf(0.10f, 0.16f, 0.38f)
+                horizon = floatArrayOf(0.74f, 0.46f, 0.42f)
+                ground = floatArrayOf(0.09f, 0.11f, 0.18f)
             }
             "cyber_night" -> {
                 zenith = floatArrayOf(0.03f, 0.06f, 0.16f)
@@ -357,14 +361,14 @@ class LokaraFilamentPbrEngine {
                 ground = floatArrayOf(0.02f, 0.04f, 0.08f)
             }
             "alpine_mist", "morning_mist" -> {
-                zenith = floatArrayOf(0.32f, 0.48f, 0.64f)
-                horizon = floatArrayOf(0.74f, 0.80f, 0.84f)
+                zenith = floatArrayOf(0.28f, 0.50f, 0.72f)
+                horizon = floatArrayOf(0.78f, 0.84f, 0.89f)
                 ground = floatArrayOf(0.22f, 0.28f, 0.32f)
             }
             else -> {
-                zenith = floatArrayOf(0.18f, 0.42f, 0.76f)
-                horizon = floatArrayOf(0.84f, 0.76f, 0.66f)
-                ground = floatArrayOf(0.16f, 0.22f, 0.26f)
+                zenith = floatArrayOf(0.14f, 0.42f, 0.82f)
+                horizon = floatArrayOf(0.88f, 0.82f, 0.72f)
+                ground = floatArrayOf(0.18f, 0.24f, 0.28f)
             }
         }
         skybox?.let { eng.destroySkybox(it) }
@@ -387,10 +391,10 @@ class LokaraFilamentPbrEngine {
 
         val fog = View.FogOptions().apply {
             enabled = fogEnabled
-            density = (fogDensity * 0.018f).coerceIn(0.001f, 0.035f)
-            distance = 24.0f
-            maximumOpacity = 0.65f
-            heightFalloff = 0.14f
+            density = (fogDensity * 0.0085f).coerceIn(0.001f, 0.016f)
+            distance = 54.0f
+            maximumOpacity = 0.38f
+            heightFalloff = 0.12f
             color = floatArrayOf(horizon[0], horizon[1], horizon[2])
         }
         vw.fogOptions = fog
@@ -405,35 +409,35 @@ class LokaraFilamentPbrEngine {
             .quality(ColorGrading.QualityLevel.MEDIUM)
             .toneMapper(tm)
             .contrast(1.08f)
-            .saturation(1.08f)
-            .exposure(0.10f)
+            .saturation(1.10f)
+            .exposure(0.12f)
             .build(eng)
         vw.colorGrading = colorGrading
     }
 
     /**
-     * Returns an auto-framed orbit camera derived from the loaded GLB's real bounding box
-     * so large 92m+ coastal/mountain worlds never clip inside terrain or trees on frame 1.
+     * Returns an auto-framed cinematic establishing orbit camera derived from the loaded GLB's
+     * real bounding box so the sky horizon, peaks, forest, beach, and surf compose naturally.
      */
     fun recommendedCameraFrame(): Map<String, Double>? {
         val asset = activeAsset ?: return null
         return try {
             val box = asset.boundingBox
             val cx = box.center[0].toDouble()
-            val cy = (box.center[1] * 0.55).toDouble()
+            val cy = (box.center[1] * 0.62).toDouble().coerceAtLeast(3.2)
             val cz = box.center[2].toDouble()
             val hx = box.halfExtent[0].toDouble()
             val hy = box.halfExtent[1].toDouble()
             val hz = box.halfExtent[2].toDouble()
             val radius = kotlin.math.sqrt(hx * hx + hy * hy + hz * hz).coerceAtLeast(8.0)
-            val dist = (radius * 1.45).coerceIn(22.0, 118.0)
+            val dist = (radius * 1.18).coerceIn(22.0, 96.0)
             mapOf(
                 "targetX" to cx,
                 "targetY" to cy,
                 "targetZ" to cz,
                 "distance" to dist,
-                "yaw" to 0.58,
-                "pitch" to 0.38
+                "yaw" to 0.52,
+                "pitch" to 0.22
             )
         } catch (_: Throwable) {
             null
@@ -547,13 +551,26 @@ class LokaraFilamentPbrEngine {
         targetZ: Float,
         outputPath: String
     ): Boolean {
-        val eng = engine ?: return false
-        val ren = renderer ?: return false
-        val sc = swapChain ?: return false
-        val vw = view ?: return false
+        val eng = engine ?: run {
+            initError = "Snapshot failed: Filament engine null"
+            return false
+        }
+        val ren = renderer ?: run {
+            initError = "Snapshot failed: Filament renderer null"
+            return false
+        }
+        val sc = swapChain ?: run {
+            initError = "Snapshot failed: Filament swapChain null"
+            return false
+        }
+        val vw = view ?: run {
+            initError = "Snapshot failed: Filament view null"
+            return false
+        }
         val w = lastWidth.coerceAtLeast(64)
         val h = lastHeight.coerceAtLeast(64)
         return try {
+            initError = null
             camera?.lookAt(
                 eyeX.toDouble(),
                 eyeY.toDouble(),
@@ -565,17 +582,42 @@ class LokaraFilamentPbrEngine {
                 1.0,
                 0.0
             )
-            if (!ren.beginFrame(sc, System.nanoTime())) return false
+            // Retry beginFrame because Filament's frame pacing may skip a single frame
+            // right after renderFrame() finished on Mali-G68.
+            var started = false
+            for (attempt in 0 until 10) {
+                if (ren.beginFrame(sc, System.nanoTime())) {
+                    started = true
+                    break
+                }
+                Thread.sleep(24)
+            }
+            if (!started) {
+                initError = "Snapshot failed: Filament beginFrame returned false after 10 retries"
+                return false
+            }
             ren.render(vw)
             val buf = ByteBuffer.allocateDirect(w * h * 4).order(ByteOrder.nativeOrder())
+            val latch = CountDownLatch(1)
             val pbd = Texture.PixelBufferDescriptor(
                 buf,
                 Texture.Format.RGBA,
-                Texture.Type.UBYTE
+                Texture.Type.UBYTE,
+                1,
+                0,
+                0,
+                0,
+                Handler(Looper.getMainLooper()),
+                Runnable { latch.countDown() }
             )
             ren.readPixels(0, 0, w, h, pbd)
             ren.endFrame()
             eng.flushAndWait()
+            val signaled = latch.await(3000, TimeUnit.MILLISECONDS)
+            if (!signaled) {
+                initError = "Snapshot warning: readPixels callback timed out after 3s (w=$w, h=$h)"
+                return false
+            }
 
             buf.rewind()
             val rgba = ByteArray(w * h * 4)
@@ -608,9 +650,13 @@ class LokaraFilamentPbrEngine {
             }
             if (scaled !== bmp) scaled.recycle()
             bmp.recycle()
-            outFile.exists()
+            val ok = outFile.exists() && outFile.length() > 128
+            if (!ok) {
+                initError = "Snapshot failed: output PNG empty (${outFile.length()} bytes)"
+            }
+            ok
         } catch (t: Throwable) {
-            initError = t.message ?: t.javaClass.simpleName
+            initError = "Snapshot exception: ${t.message ?: t.javaClass.simpleName}"
             false
         }
     }

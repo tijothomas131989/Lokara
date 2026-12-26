@@ -180,7 +180,12 @@ class LokaraProjectProgressReport {
         } else {
           buf.writeln('  Generated Worlds (${bundles.length}):');
           for (final b in bundles) {
-            if (activePlan != null && b.worldId == activePlan.worldId) continue;
+            if (activePlan != null && b.worldId == activePlan.worldId) {
+              buf.writeln(
+                '  * ${maskTitle(b.worldName)} (${b.worldId}) — shown in ACTIVE WORLD GENERATION above',
+              );
+              continue;
+            }
             final dir = LokaraWorldBundleStore.bundleDir(
               controller.runtimeDataDir,
               p.projectId,
