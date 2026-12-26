@@ -730,24 +730,66 @@ class LokaraInferenceService : Service() {
         modelId: String
     ): Pair<String, File?> {
         if (displayPath.startsWith("/") && File(displayPath).canRead()) {
+            validateOnnxHeader(File(displayPath), modelId)
             return Pair(displayPath, null)
         }
         val stageDir = File(cacheDir, "onnx_stage").apply { mkdirs() }
         val safe = modelId.replace(Regex("[^a-zA-Z0-9._-]"), "_")
         val staged = File(stageDir, "${safe}_${System.nanoTime()}.onnx")
-        val input = contentResolver.openInputStream(Uri.parse(uriStr))
-            ?: throw IllegalStateException("Cannot open ONNX model stream for $modelId.")
-        input.use { src ->
-            FileOutputStream(staged).use { dst ->
-                val buf = ByteArray(256 * 1024)
-                var read = src.read(buf)
-                while (read > 0) {
-                    dst.write(buf, 0, read)
-                    read = src.read(buf)
+        try {
+            val input = contentResolver.openInputStream(Uri.parse(uriStr))
+                ?: throw IllegalStateException("Cannot open ONNX model stream for $modelId.")
+            input.use { src ->
+                FileOutputStream(staged).use { dst ->
+                    val buf = ByteArray(256 * 1024)
+                    var read = src.read(buf)
+                    while (read > 0) {
+                        dst.write(buf, 0, read)
+                        read = src.read(buf)
+                    }
+                    dst.fd.sync()
                 }
             }
+            validateOnnxHeader(staged, modelId)
+            return Pair(staged.absolutePath, staged)
+        } catch (t: Throwable) {
+            try {
+                staged.delete()
+            } catch (_: Throwable) {}
+            throw t
         }
-        return Pair(staged.absolutePath, staged)
+    }
+
+    private fun validateOnnxHeader(file: File, modelId: String) {
+        val len = file.length()
+        if (len < 4096L) {
+            throw IllegalStateException(
+                "$modelId file is truncated or empty ($len bytes). Re-download it in Model Hub."
+            )
+        }
+        val head = ByteArray(64)
+        val n = file.inputStream().use { it.read(head) }.coerceAtLeast(0)
+        val ascii = String(head, 0, n, Charsets.US_ASCII)
+        if (ascii.startsWith("version https://git-lfs")) {
+            throw IllegalStateException(
+                "$modelId is a Git LFS pointer text file ($len bytes), not the ONNX weights. Re-download in Model Hub."
+            )
+        }
+        if (ascii.startsWith("<!DOCTYPE", ignoreCase = true) ||
+            ascii.startsWith("<html", ignoreCase = true) ||
+            ascii.startsWith("{\"error")
+        ) {
+            throw IllegalStateException(
+                "$modelId contains an HTTP error page ($len bytes) instead of an ONNX model. Re-download in Model Hub."
+            )
+        }
+        if (n >= 4 && head[0] == 0x50.toByte() && head[1] == 0x4B.toByte() &&
+            head[2] == 0x03.toByte() && head[3] == 0x04.toByte()
+        ) {
+            throw IllegalStateException(
+                "$modelId is a ZIP/PyTorch (.pth/.zip) archive ($len bytes), not an .onnx model."
+            )
+        }
     }
 
     private fun saveBitmapAtomicPng(bmp: Bitmap, outputPath: String): File {
@@ -1044,7 +1086,16 @@ class LokaraInferenceService : Service() {
             val opts = OrtSession.SessionOptions().apply {
                 setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(2, 4))
             }
-            session = env.createSession(localPath, opts)
+            session = try {
+                env.createSession(localPath, opts)
+            } catch (t: Throwable) {
+                val fLen = File(localPath).length()
+                val mb = (fLen / (1024.0 * 1024.0))
+                throw IllegalStateException(
+                    "ONNX load failed for $modelId (${String.format("%.2f", mb)} MB, $fLen bytes): ${t.message}. Re-download $modelId or install Real-ESRGAN general x4v3 in Model Hub.",
+                    t
+                )
+            }
 
             // Safe 128 px tile ceiling protects 6–8 GB phones from Java/native OOM spikes.
             val tileSize = inspectSquareInputSize(session, 128)

@@ -670,15 +670,16 @@ class LokaraFilamentPbrEngine {
             val hz = box.halfExtent[2].toDouble()
             val radius = kotlin.math.sqrt(hx * hx + hy * hy + hz * hz).coerceAtLeast(0.5)
             val isLandscape = radius > 12.0
+            val hasHorizonSkirt = radius > 95.0
             val cy = if (isLandscape) {
-                (box.center[1] * 0.62).toDouble().coerceAtLeast(3.2)
+                (box.center[1] * 0.55).toDouble().coerceIn(2.6, 8.0)
             } else {
                 box.center[1].toDouble()
             }
-            val dist = if (isLandscape) {
-                (radius * 1.18).coerceIn(22.0, 260.0)
-            } else {
-                (radius * 2.6).coerceIn(2.0, 32.0)
+            val dist = when {
+                hasHorizonSkirt -> 44.0
+                isLandscape -> (radius * 0.92).coerceIn(22.0, 56.0)
+                else -> (radius * 2.6).coerceIn(2.0, 32.0)
             }
             val farPlane = (radius * 16.0).coerceIn(600.0, 2400.0)
             val nearPlane = (radius * 0.004).coerceIn(0.05, 0.5)
@@ -689,8 +690,8 @@ class LokaraFilamentPbrEngine {
                 "targetY" to cy,
                 "targetZ" to cz,
                 "distance" to dist,
-                "yaw" to if (isLandscape) 0.52 else 0.65,
-                "pitch" to if (isLandscape) 0.22 else 0.28
+                "yaw" to if (isLandscape) 0.48 else 0.65,
+                "pitch" to if (isLandscape) 0.17 else 0.28
             )
         } catch (_: Throwable) {
             null

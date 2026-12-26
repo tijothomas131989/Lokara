@@ -243,11 +243,17 @@ impl GlbPrimitive {
         let mut local_pos = Vec::with_capacity(mesh.vertices.len());
         for v in &mesh.vertices {
             let d = v.position;
-            let n = fbm_2d(seed, d[0] * 2.6 + d[1] * 1.4, d[2] * 2.6 - d[1] * 1.1, 3);
-            let lobe = ((d[0] * 4.5 + d[2] * 3.8).sin() * (d[1] * 3.5).cos()).abs() * 0.22;
-            let disp = (0.68 + n * 0.48 + lobe).clamp(0.55, 1.42);
+            let n = fbm_2d(seed, d[0] * 3.1 + d[1] * 1.8, d[2] * 3.1 - d[1] * 1.5, 3);
+            let n2 = fbm_2d(
+                seed.wrapping_add(97),
+                d[0] * 5.8,
+                d[2] * 5.8 + d[1] * 4.2,
+                2,
+            );
+            let lobe = ((d[0] * 5.2 + d[2] * 4.4).sin() * (d[1] * 4.1).cos()).abs() * 0.30;
+            let disp = (0.50 + n * 0.56 + n2 * 0.22 + lobe).clamp(0.42, 1.55);
             let sx = d[0] * disp * scale[0];
-            let sy_p = d[1] * disp * scale[1];
+            let sy_p = d[1] * disp * scale[1] * 0.86;
             let sz = d[2] * disp * scale[2];
             let rx = sx * cy - sz * sy;
             let rz = sx * sy + sz * cy;
@@ -257,17 +263,17 @@ impl GlbPrimitive {
         for (i, p) in local_pos.iter().enumerate() {
             let n = local_nrm[i];
             let v = &mesh.vertices[i];
-            // Bake vertical canopy AO: dark sheltered underside, sunlit warm olive/emerald tops.
-            let sky_ao = (0.48 + 0.56 * ((n[1] + 0.85) * 0.55)).clamp(0.40, 1.12);
+            let h_ao = ((p[1] - offset[1]) / scale[1].max(0.25) + 0.6).clamp(0.0, 1.0);
+            let sky_ao = (0.30 + 0.44 * ((n[1] + 0.9) * 0.52) + 0.34 * h_ao).clamp(0.24, 1.04);
             let tip = [
-                (base_color[0] * 1.18 * sky_ao).min(0.95),
-                (base_color[1] * 1.08 * sky_ao).min(0.95),
-                (base_color[2] * 0.92 * sky_ao).min(0.95),
+                (base_color[0] * 1.10 * sky_ao).min(0.86),
+                (base_color[1] * 1.04 * sky_ao).min(0.88),
+                (base_color[2] * 0.86 * sky_ao).min(0.76),
             ];
             self.positions.push(*p);
             self.normals.push(n);
             self.colors.push([tip[0], tip[1], tip[2], 1.0]);
-            self.uvs.push([v.uv[0] * 2.5, v.uv[1] * 2.5]);
+            self.uvs.push([v.uv[0] * 3.0, v.uv[1] * 3.0]);
         }
         for &idx in &mesh.indices {
             self.indices.push(base + idx);
@@ -784,18 +790,28 @@ pub fn export_world_glb(
                 water.positions.push([x, water_level + swell_scaled, z]);
                 water.uvs.push([u * 5.0, v * 5.0]);
 
-                let deep_t = (depth / 3.4).clamp(0.0, 1.0);
-                let shallow_col = [0.10, 0.38, 0.44];
-                let deep_col = [0.03, 0.14, 0.24];
+                let deep_t = (depth / if is_coastal { 3.4 } else { 2.6 }).clamp(0.0, 1.0);
+                let shallow_col = if is_coastal {
+                    [0.08, 0.30, 0.35]
+                } else {
+                    [0.08, 0.22, 0.20]
+                };
+                let deep_col = if is_coastal {
+                    [0.02, 0.11, 0.19]
+                } else {
+                    [0.02, 0.08, 0.11]
+                };
                 let base_w = lerp_rgb(shallow_col, deep_col, deep_t);
                 let foam_noise = fbm_2d(req.seed.wrapping_add(777), x * 0.55, z * 0.55, 3);
-                let foam_band = if depth > 0.0 && depth < 0.46 {
-                    ((1.0 - (depth / 0.46)).powf(1.6) * (0.45 + foam_noise * 0.65)).clamp(0.0, 0.78)
+                let foam_band = if is_coastal && depth > 0.0 && depth < 0.44 {
+                    ((1.0 - (depth / 0.44)).powf(1.6) * (0.42 + foam_noise * 0.62)).clamp(0.0, 0.72)
+                } else if !is_coastal && depth > 0.0 && depth < 0.22 {
+                    ((1.0 - (depth / 0.22)).powf(2.0) * (0.14 + foam_noise * 0.22)).clamp(0.0, 0.20)
                 } else {
                     0.0
                 };
-                let rgb = lerp_rgb(base_w, [0.88, 0.92, 0.95], foam_band);
-                let alpha = (depth / 0.55).clamp(0.0, 0.88).max(foam_band * 0.72);
+                let rgb = lerp_rgb(base_w, [0.80, 0.85, 0.86], foam_band);
+                let alpha = (depth / 0.55).clamp(0.0, 0.90).max(foam_band * 0.65);
                 water.colors.push([rgb[0], rgb[1], rgb[2], alpha]);
             }
         }
@@ -807,6 +823,58 @@ pub fn export_world_glb(
                 let d = c + 1;
                 water.indices.extend_from_slice(&[a, c, b, b, c, d]);
             }
+        }
+        // Distant outer horizon skirt so orbiting never reveals an empty white cut-off slab edge.
+        let inner = size_m * 0.495;
+        let outer = 190.0f32;
+        let skirt_y = water_level - 0.10;
+        let skirt_col = if is_coastal {
+            [0.02, 0.10, 0.18, 1.0]
+        } else {
+            [0.06, 0.11, 0.08, 1.0]
+        };
+        let strips = [
+            // North (-Z)
+            (
+                [-outer, skirt_y, -outer],
+                [outer, skirt_y, -outer],
+                [-outer, skirt_y, -inner],
+                [outer, skirt_y, -inner],
+            ),
+            // South (+Z)
+            (
+                [-outer, skirt_y, inner],
+                [outer, skirt_y, inner],
+                [-outer, skirt_y, outer],
+                [outer, skirt_y, outer],
+            ),
+            // West (-X)
+            (
+                [-outer, skirt_y, -inner],
+                [-inner, skirt_y, -inner],
+                [-outer, skirt_y, inner],
+                [-inner, skirt_y, inner],
+            ),
+            // East (+X)
+            (
+                [inner, skirt_y, -inner],
+                [outer, skirt_y, -inner],
+                [inner, skirt_y, inner],
+                [outer, skirt_y, inner],
+            ),
+        ];
+        for (p0, p1, p2, p3) in strips {
+            let b = water.positions.len() as u32;
+            water.positions.extend_from_slice(&[p0, p1, p2, p3]);
+            water
+                .uvs
+                .extend_from_slice(&[[0.0, 0.0], [4.0, 0.0], [0.0, 4.0], [4.0, 4.0]]);
+            water
+                .colors
+                .extend_from_slice(&[skirt_col, skirt_col, skirt_col, skirt_col]);
+            water
+                .indices
+                .extend_from_slice(&[b, b + 2, b + 1, b + 1, b + 2, b + 3]);
         }
         water.normals = compute_smooth_normals(&water.positions, &water.indices);
     }
@@ -1024,30 +1092,31 @@ pub fn export_world_glb(
                         byaw,
                         0.72,
                     );
-                    let g = rng.range_f32(0.32, 0.50);
-                    let rad = rng.range_f32(1.05, 1.75);
+                    let g = rng.range_f32(0.24, 0.36);
+                    let warm = rng.range_f32(0.50, 0.64);
+                    let rad = rng.range_f32(1.05, 1.80);
                     foliage.append_displaced_foliage_tuft(
                         &crown_base,
                         req.seed.wrapping_add((t_idx * 17 + b * 7) as u64),
-                        [bx, y + bh + rad * 0.28, bz],
+                        [bx, y + bh + rad * 0.24, bz],
                         [
-                            rad,
-                            rad * rng.range_f32(0.55, 0.85),
-                            rad * rng.range_f32(0.85, 1.15),
+                            rad * 1.12,
+                            rad * rng.range_f32(0.46, 0.72),
+                            rad * rng.range_f32(0.88, 1.18),
                         ],
-                        [g * 0.48, g, g * 0.28],
+                        [g * warm, g, g * 0.34],
                         byaw,
                     );
                 }
                 // Irregular upper crown tuft
-                let g_top = rng.range_f32(0.36, 0.54);
-                let top_r = rng.range_f32(1.3, 1.95);
+                let g_top = rng.range_f32(0.26, 0.39);
+                let top_r = rng.range_f32(1.3, 2.0);
                 foliage.append_displaced_foliage_tuft(
                     &crown_base,
                     req.seed.wrapping_add(t_idx as u64 * 53),
-                    [x, y + tree_h * 0.95, z],
-                    [top_r, top_r * 0.65, top_r * 0.92],
-                    [g_top * 0.50, g_top, g_top * 0.30],
+                    [x, y + tree_h * 0.94, z],
+                    [top_r * 1.1, top_r * 0.56, top_r * 0.95],
+                    [g_top * 0.60, g_top, g_top * 0.34],
                     yaw,
                 );
             }
