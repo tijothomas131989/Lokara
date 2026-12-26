@@ -333,41 +333,39 @@ impl GlbPrimitive {
     }
 
     fn append_grass_tuft(&mut self, origin: [f32; 3], scale: f32, yaw_rad: f32, color: [f32; 3]) {
-        for blade in 0..3 {
-            let ang = yaw_rad + blade as f32 * (std::f32::consts::PI / 3.0);
-            let rx = ang.cos() * 0.34 * scale;
-            let rz = ang.sin() * 0.34 * scale;
-            let h = 0.58 * scale;
+        let blades = 5usize;
+        for blade in 0..blades {
+            let ang = yaw_rad + blade as f32 * (std::f32::consts::TAU / blades as f32);
+            let dx = ang.cos();
+            let dz = ang.sin();
+            let rx = -dz * 0.09 * scale;
+            let rz = dx * 0.09 * scale;
+            let reach = (0.28 + (blade % 2) as f32 * 0.14) * scale;
+            let h = (0.34 + ((blade * 7) % 3) as f32 * 0.08) * scale;
             let base = self.positions.len() as u32;
-            let dark = [color[0] * 0.65, color[1] * 0.65, color[2] * 0.65, 1.0];
+            let dark = [color[0] * 0.62, color[1] * 0.64, color[2] * 0.58, 1.0];
             let lit = [
-                (color[0] * 1.18).min(0.95),
-                (color[1] * 1.15).min(0.95),
-                (color[2] * 0.95).min(0.95),
+                (color[0] * 1.12).min(0.88),
+                (color[1] * 1.10).min(0.88),
+                (color[2] * 0.90).min(0.82),
                 1.0,
             ];
             self.positions
                 .push([origin[0] - rx, origin[1], origin[2] - rz]);
             self.positions
                 .push([origin[0] + rx, origin[1], origin[2] + rz]);
-            self.positions
-                .push([origin[0] - rx * 0.35, origin[1] + h, origin[2] - rz * 0.35]);
-            self.positions
-                .push([origin[0] + rx * 0.35, origin[1] + h, origin[2] + rz * 0.35]);
-            for _ in 0..4 {
-                self.normals.push([0.0, 1.0, 0.0]);
-            }
-            self.colors.extend_from_slice(&[dark, dark, lit, lit]);
-            self.uvs
-                .extend_from_slice(&[[0.0, 0.0], [1.0, 0.0], [0.1, 1.0], [0.9, 1.0]]);
-            self.indices.extend_from_slice(&[
-                base,
-                base + 1,
-                base + 2,
-                base + 2,
-                base + 1,
-                base + 3,
+            self.positions.push([
+                origin[0] + dx * reach,
+                origin[1] + h,
+                origin[2] + dz * reach,
             ]);
+            for _ in 0..3 {
+                self.normals.push([dx * 0.25, 0.94, dz * 0.25]);
+            }
+            self.colors.extend_from_slice(&[dark, dark, lit]);
+            self.uvs
+                .extend_from_slice(&[[0.0, 0.0], [1.0, 0.0], [0.5, 1.0]]);
+            self.indices.extend_from_slice(&[base, base + 1, base + 2]);
         }
     }
 }
@@ -937,11 +935,11 @@ pub fn export_world_glb(
             }
             let yaw = rng.range_f32(0.0, std::f32::consts::TAU);
 
-            // Beachline curved coconut palms (real tropical coastal silhouette!).
+            // Beachline curved coconut palms (smooth tapered silhouette, weathered taupe-grey bark).
             if is_coastal && y < water_level + 3.45 {
-                let segs = 4usize;
-                let total_h = rng.range_f32(4.6, 7.2);
-                let lean = rng.range_f32(0.14, 0.34);
+                let segs = 6usize;
+                let total_h = rng.range_f32(4.8, 7.6);
+                let lean = rng.range_f32(0.14, 0.32);
                 let dir_x = yaw.sin();
                 let dir_z = yaw.cos();
                 let mut cx = x;
@@ -950,16 +948,17 @@ pub fn export_world_glb(
                 let seg_h = total_h / segs as f32;
                 for s in 0..segs {
                     let sf = s as f32 / segs as f32;
-                    let tilt = lean * (0.55 + sf * 0.9);
+                    let tilt = lean * (0.48 + sf * 0.95);
                     let nx = cx + dir_x * seg_h * tilt.sin();
                     let ny = cy + seg_h * tilt.cos();
                     let nz = cz + dir_z * seg_h * tilt.sin();
-                    let radius_s = 1.0 - sf * 0.38;
+                    let radius_s = 1.04 - sf * 0.42;
+                    let bark_shade = 0.88 + sf * 0.16;
                     trunks.append_mesh_with_color(
                         &trunk_base,
                         [(cx + nx) * 0.5, (cy + ny) * 0.5, (cz + nz) * 0.5],
-                        [radius_s, seg_h * 1.12, radius_s],
-                        [0.40, 0.31, 0.22],
+                        [radius_s, seg_h * 1.18, radius_s],
+                        [0.46 * bark_shade, 0.42 * bark_shade, 0.36 * bark_shade],
                         yaw,
                         tilt,
                     );
@@ -967,24 +966,24 @@ pub fn export_world_glb(
                     cy = ny;
                     cz = nz;
                 }
-                let fronds = if req.disallow_low_poly { 8 } else { 6 };
+                let fronds = if req.disallow_low_poly { 10 } else { 6 };
                 for f in 0..fronds {
                     let fy = yaw
                         + (f as f32 / fronds as f32) * std::f32::consts::TAU
-                        + rng.range_f32(-0.2, 0.2);
+                        + rng.range_f32(-0.18, 0.18);
                     let pitch = if f % 2 == 0 {
                         rng.range_f32(0.28, 0.56)
                     } else {
-                        rng.range_f32(0.05, 0.28)
+                        rng.range_f32(0.06, 0.28)
                     };
-                    let g = rng.range_f32(0.32, 0.48);
+                    let g = rng.range_f32(0.36, 0.52);
                     foliage.append_palm_frond(
                         [cx, cy, cz],
                         fy,
                         pitch,
-                        rng.range_f32(2.4, 3.6),
-                        rng.range_f32(0.38, 0.54),
-                        [g * 0.46, g, g * 0.24],
+                        rng.range_f32(2.6, 3.8),
+                        rng.range_f32(0.38, 0.56),
+                        [g * 0.56, g, g * 0.28],
                     );
                 }
             } else {
@@ -1089,10 +1088,10 @@ pub fn export_world_glb(
     let mut figure_count = 0usize;
     if has_people {
         let clothing = [
-            [0.72, 0.68, 0.62], // sand linen
-            [0.24, 0.34, 0.44], // muted denim slate
-            [0.58, 0.42, 0.34], // warm terracotta
-            [0.32, 0.40, 0.36], // sage olive
+            [0.74, 0.70, 0.63], // natural linen
+            [0.58, 0.50, 0.42], // warm khaki
+            [0.60, 0.44, 0.36], // muted terracotta
+            [0.36, 0.42, 0.36], // coastal sage
         ];
         let skin = [0.60, 0.43, 0.31];
         for _ in 0..160 {

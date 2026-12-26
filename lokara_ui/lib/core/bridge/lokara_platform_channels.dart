@@ -342,6 +342,38 @@ class LokaraPlatformChannels {
     }
   }
 
+  /// Renders a real establishing PBR snapshot PNG from [glbPath] on a dedicated
+  /// offscreen Filament 1.82.0 surface — independent of UI widget mount/scroll state.
+  static Future<Map<String, dynamic>?> captureGlbVista({
+    required String glbPath,
+    required String outputPath,
+    String environmentMood = 'golden_hour',
+    double sunElevationDeg = 28.0,
+    double fogDensity = 0.16,
+    String toneMapping = 'aces_filmic',
+    String? skyboxPhotoPath,
+  }) async {
+    try {
+      return await _viewportChannel.invokeMapMethod<String, dynamic>(
+        'captureGlbVista',
+        {
+          'glbPath': glbPath,
+          'outputPath': outputPath,
+          'environmentMood': environmentMood,
+          'sunElevationDeg': sunElevationDeg,
+          'fogDensity': fogDensity,
+          'toneMapping': toneMapping,
+          if (skyboxPhotoPath != null && skyboxPhotoPath.isNotEmpty)
+            'skyboxPhotoPath': skyboxPhotoPath,
+        },
+      );
+    } on MissingPluginException {
+      return null;
+    } on PlatformException catch (e) {
+      return {'ok': false, 'error': e.message ?? e.code};
+    }
+  }
+
   static Future<void> setShowAxes(bool showAxes) async {
     try {
       await _viewportChannel.invokeMethod<void>('setShowAxes', {

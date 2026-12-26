@@ -258,26 +258,26 @@ pub fn generate_world_pbr_textures(size: u32, seed: u64) -> WorldPbrTextures {
     let rock_albedo = encode_png_rgb(size, size, &r_rgb);
     let rock_normal = height_to_normal_png(size, &r_h, 3.6);
 
-    // 4. Furrowed tree bark albedo + natural vertical ridge normal map.
+    // 4. Weathered organic tree/palm bark albedo (natural taupe-grey fiber + horizontal growth rings, zero corduroy stripes).
     let mut b_h = vec![0.0f32; s * s];
     let mut b_rgb = vec![0u8; s * s * 3];
     for y in 0..s {
         let v = y as f32 * inv;
         for x in 0..s {
             let u = x as f32 * inv;
-            let warp = tile_fbm(u, v, 6, 3, base_seed ^ 0xE2);
-            let ridge = ((u * 12.0 + warp * 0.9) * tau).sin() * 0.5 + 0.5;
-            let fibers = tile_noise(u, v, 32, base_seed ^ 0xF3);
-            let h = ridge.powf(0.75) * 0.60 + fibers * 0.25 + warp * 0.15;
+            let grain = tile_fbm(u, v, 8, 3, base_seed ^ 0xE2);
+            let ring = tile_fbm(u * 0.5, v, 14, 2, base_seed ^ 0xC9);
+            let fibers = tile_noise(u, v, 36, base_seed ^ 0xF3);
+            let h = grain * 0.45 + ring * 0.35 + fibers * 0.20;
             b_h[y * s + x] = h;
             let i = (y * s + x) * 3;
-            b_rgb[i] = to_u8(0.42 + h * 0.44);
-            b_rgb[i + 1] = to_u8(0.32 + h * 0.34);
-            b_rgb[i + 2] = to_u8(0.24 + h * 0.25);
+            b_rgb[i] = to_u8(0.46 + h * 0.28);
+            b_rgb[i + 1] = to_u8(0.42 + h * 0.25);
+            b_rgb[i + 2] = to_u8(0.36 + h * 0.22);
         }
     }
     let bark_albedo = encode_png_rgb(size, size, &b_rgb);
-    let bark_normal = height_to_normal_png(size, &b_h, 4.8);
+    let bark_normal = height_to_normal_png(size, &b_h, 2.8);
 
     // 5. Lush sunlit botanical leaf-cluster foliage texture (warm tips, soft shadows — no black silhouettes).
     let mut f_h = vec![0.0f32; s * s];

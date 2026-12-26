@@ -980,21 +980,31 @@ class _WorldGeneratorPipelineScreenState
           _buildActiveStepFraction = 0.40;
           _plan = _plan!.copyWith(executionSteps: List.from(steps));
         });
-        // Give the live LokaraFilamentWorldPreviewCard time to mount & attach after world.glb export.
-        LokaraFilamentWorldPreviewCardState? previewState =
-            _previewKey.currentState;
-        for (var wait = 0; wait < 12 && previewState == null; wait++) {
-          await Future<void>.delayed(const Duration(milliseconds: 220));
-          if (!mounted) break;
-          previewState = _previewKey.currentState;
-        }
         bool captured = false;
-        if (previewState != null) {
-          captured = await previewState.captureSnapshot(outVista);
-        } else {
-          captured = await LokaraPlatformChannels.captureViewportSnapshot(
-            outVista,
+        String? captureErr;
+        if (activeGlbPath != null && File(activeGlbPath).existsSync()) {
+          final offRes = await LokaraPlatformChannels.captureGlbVista(
+            glbPath: activeGlbPath,
+            outputPath: outVista,
+            environmentMood: envMood,
+            sunElevationDeg: sunEl,
+            fogDensity: fogDens,
+            toneMapping: _plan!.theme.defaultToneMapping,
           );
+          if (offRes != null) {
+            captured = offRes['ok'] == true && File(outVista).existsSync();
+            captureErr = offRes['error']?.toString();
+          }
+        }
+        if (!captured) {
+          final previewState = _previewKey.currentState;
+          if (previewState != null) {
+            captured = await previewState.captureSnapshot(outVista);
+          } else {
+            captured = await LokaraPlatformChannels.captureViewportSnapshot(
+              outVista,
+            );
+          }
         }
         stepWatch.stop();
         if (captured && File(outVista).existsSync()) {
@@ -1010,7 +1020,9 @@ class _WorldGeneratorPipelineScreenState
           );
         } else {
           final probe = await LokaraPlatformChannels.probeFilamentStatus();
-          final reason = probe?['initError']?.toString();
+          final reason = (captureErr != null && captureErr.isNotEmpty)
+              ? captureErr
+              : probe?['initError']?.toString();
           steps[i] = step.copyWith(
             status: LokaraWorldStepStatus.skipped,
             elapsedMs: stepWatch.elapsedMilliseconds,

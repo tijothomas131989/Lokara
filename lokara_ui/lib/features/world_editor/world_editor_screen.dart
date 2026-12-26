@@ -1589,7 +1589,9 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       borderRadius: 20,
       padding: EdgeInsets.zero,
       child: SizedBox(
-        height: metrics.isMultiPane ? 500 : 390,
+        height: _viewportFullscreen
+            ? double.infinity
+            : (metrics.isMultiPane ? 500 : 390),
         child: LayoutBuilder(
           builder: (ctx, constraints) {
             final pxW = (constraints.maxWidth * dpr).round().clamp(64, 4096);
@@ -2985,8 +2987,8 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const LokaraSectionHeader(
-            title: 'Photoreal Assets & Skybox',
-            subtitle: 'Load scanned/baked glTF 2.0 (.glb) worlds (Blender, Poly Haven, TRELLIS.2) & real 360° sky photos straight into Filament',
+            title: 'Optional: External 3D Pack & Sky Photo',
+            subtitle: 'Attach your own .glb scan (Blender / Poly Haven / TRELLIS.2) or 360° sky photo — not an AI model download',
           ),
           const SizedBox(height: 10),
           Wrap(

@@ -147,7 +147,7 @@ class LokaraFilamentPbrEngine {
                         val ny = dy * invLen
                         val nz = dz * invLen
 
-                        val tSky = ny.coerceIn(0f, 1f).let { Math.pow(it.toDouble(), 0.58).toFloat() }
+                        val tSky = ny.coerceIn(0f, 1f).let { Math.pow(it.toDouble(), 0.52).toFloat() }
                         val tGnd = (-ny).coerceIn(0f, 1f).let { Math.pow(it.toDouble(), 0.55).toFloat() }
                         var r: Float
                         var g: Float
@@ -156,12 +156,17 @@ class LokaraFilamentPbrEngine {
                             r = horizon[0] + (zenith[0] - horizon[0]) * tSky
                             g = horizon[1] + (zenith[1] - horizon[1]) * tSky
                             b = horizon[2] + (zenith[2] - horizon[2]) * tSky
-                            // Soft sunlit cloud wisp band near upper sky
-                            val cloud = ((kotlin.math.sin((nx * 5.2 + nz * 3.1).toDouble()) * kotlin.math.cos((nz * 4.4 - nx * 2.7).toDouble())).toFloat() * 0.5f + 0.5f) *
-                                (1f - tSky) * ny.coerceIn(0f, 0.45f) * 0.48f
-                            r += (1.0f - r) * cloud * 0.42f
-                            g += (0.97f - g) * cloud * 0.40f
-                            b += (0.94f - b) * cloud * 0.36f
+                            // Layered soft coastal cumulus wisps near horizon & mid-sky
+                            val c1 = (kotlin.math.sin((nx * 4.2 + nz * 2.8 + 0.6).toDouble()) *
+                                kotlin.math.cos((nz * 3.7 - nx * 2.1).toDouble())).toFloat()
+                            val c2 = (kotlin.math.sin((nx * 9.5 - nz * 7.2).toDouble()) *
+                                kotlin.math.cos((nz * 8.1 + nx * 6.4).toDouble())).toFloat()
+                            val rawCloud = (c1 * 0.65f + c2 * 0.35f) * 0.5f + 0.5f
+                            val cloudBand = (ny.coerceIn(0f, 0.52f) / 0.52f) * (1f - (ny / 0.72f).coerceIn(0f, 1f))
+                            val cloud = ((rawCloud - 0.54f) / 0.46f).coerceIn(0f, 1f) * cloudBand * 1.15f
+                            r += (0.98f - r) * cloud * 0.62f
+                            g += (0.96f - g) * cloud * 0.60f
+                            b += (0.94f - b) * cloud * 0.56f
                         } else {
                             r = horizon[0] + (ground[0] - horizon[0]) * tGnd
                             g = horizon[1] + (ground[1] - horizon[1]) * tGnd
@@ -169,15 +174,16 @@ class LokaraFilamentPbrEngine {
                         }
                         // Crisp solar disc + warm Mie halo
                         val sunDot = (nx * sx + ny * sy + nz * sz).coerceIn(0f, 1f)
-                        val halo = Math.pow(sunDot.toDouble(), 14.0).toFloat() * 0.42f
-                        val disc = Math.pow(sunDot.toDouble(), 240.0).toFloat() * 1.15f
+                        val halo = Math.pow(sunDot.toDouble(), 18.0).toFloat() * 0.34f
+                        val disc = Math.pow(sunDot.toDouble(), 320.0).toFloat() * 1.0f
                         r = (r + sunColor[0] * (halo + disc)).coerceIn(0f, 1f)
                         g = (g + sunColor[1] * (halo + disc)).coerceIn(0f, 1f)
                         b = (b + sunColor[2] * (halo + disc)).coerceIn(0f, 1f)
 
-                        totalBuf.put((r * 255f).toInt().toByte())
-                        totalBuf.put((g * 255f).toInt().toByte())
-                        totalBuf.put((b * 255f).toInt().toByte())
+                        // Convert sRGB sky -> linear RGB for Filament RGBA8 cubemap + ACES.
+                        totalBuf.put((Math.pow(r.toDouble(), 2.2) * 255.0).toInt().coerceIn(0, 255).toByte())
+                        totalBuf.put((Math.pow(g.toDouble(), 2.2) * 255.0).toInt().coerceIn(0, 255).toByte())
+                        totalBuf.put((Math.pow(b.toDouble(), 2.2) * 255.0).toInt().coerceIn(0, 255).toByte())
                         totalBuf.put(255.toByte())
                     }
                 }
@@ -298,22 +304,22 @@ class LokaraFilamentPbrEngine {
                         val gf = (g0 * (1f - ty) + g1 * ty).coerceIn(0f, 255f)
                         val bf = (b0 * (1f - ty) + b1 * ty).coerceIn(0f, 255f)
 
-                        totalBuf.put(rf.toInt().toByte())
-                        totalBuf.put(gf.toInt().toByte())
-                        totalBuf.put(bf.toInt().toByte())
+                        val rLin = Math.pow((rf / 255f).toDouble(), 2.2)
+                        val gLin = Math.pow((gf / 255f).toDouble(), 2.2)
+                        val bLin = Math.pow((bf / 255f).toDouble(), 2.2)
+                        totalBuf.put((rLin * 255.0).toInt().coerceIn(0, 255).toByte())
+                        totalBuf.put((gLin * 255.0).toInt().coerceIn(0, 255).toByte())
+                        totalBuf.put((bLin * 255.0).toInt().coerceIn(0, 255).toByte())
                         totalBuf.put(255.toByte())
 
-                        // Subsample to estimate sky/horizon/ground average irradiance cleanly.
+                        // Subsample to estimate sky/horizon/ground linear average irradiance cleanly.
                         if (((x or y) and 7) == 0) {
-                            val rn = rf / 255.0
-                            val gn = gf / 255.0
-                            val bn = bf / 255.0
                             if (ny > 0.35f) {
-                                zR += rn; zG += gn; zB += bn; zCnt++
+                                zR += rLin; zG += gLin; zB += bLin; zCnt++
                             } else if (ny < -0.35f) {
-                                gR += rn; gG += gn; gB += bn; gCnt++
+                                gR += rLin; gG += gLin; gB += bLin; gCnt++
                             } else {
-                                hR += rn; hG += gn; hB += bn; hCnt++
+                                hR += rLin; hG += gLin; hB += bLin; hCnt++
                             }
                         }
                     }
@@ -577,9 +583,9 @@ class LokaraFilamentPbrEngine {
                 ground = floatArrayOf(0.22f, 0.28f, 0.32f)
             }
             else -> {
-                zenith = floatArrayOf(0.14f, 0.42f, 0.82f)
-                horizon = floatArrayOf(0.88f, 0.82f, 0.72f)
-                ground = floatArrayOf(0.18f, 0.24f, 0.28f)
+                zenith = floatArrayOf(0.12f, 0.44f, 0.86f)
+                horizon = floatArrayOf(0.68f, 0.82f, 0.94f)
+                ground = floatArrayOf(0.16f, 0.24f, 0.30f)
             }
         }
         val customPath = customSkyboxPath
@@ -587,7 +593,11 @@ class LokaraFilamentPbrEngine {
         if (!customPath.isNullOrBlank() && File(customPath).exists() && skyboxTexture != null && customSkyboxHorizon != null) {
             fogHorizon = customSkyboxHorizon!!
         } else if (!customPath.isNullOrBlank() && File(customPath).exists() && setSkyboxPhotoPath(customPath)) {
-            fogHorizon = customSkyboxHorizon ?: horizon
+            fogHorizon = customSkyboxHorizon ?: floatArrayOf(
+                Math.pow(horizon[0].toDouble(), 2.2).toFloat(),
+                Math.pow(horizon[1].toDouble(), 2.2).toFloat(),
+                Math.pow(horizon[2].toDouble(), 2.2).toFloat()
+            )
         } else {
             skybox?.let { eng.destroySkybox(it) }
             skyboxTexture?.let { eng.destroyTexture(it) }
@@ -603,18 +613,27 @@ class LokaraFilamentPbrEngine {
             skybox = if (nextSkyTex != null) {
                 Skybox.Builder().environment(nextSkyTex).build(eng)
             } else {
-                Skybox.Builder().color(horizon[0], horizon[1], horizon[2], 1.0f).build(eng)
+                Skybox.Builder().color(
+                    Math.pow(horizon[0].toDouble(), 2.2).toFloat(),
+                    Math.pow(horizon[1].toDouble(), 2.2).toFloat(),
+                    Math.pow(horizon[2].toDouble(), 2.2).toFloat(),
+                    1.0f
+                ).build(eng)
             }
             scn.skybox = skybox
-            fogHorizon = horizon
+            fogHorizon = floatArrayOf(
+                Math.pow(horizon[0].toDouble(), 2.2).toFloat(),
+                Math.pow(horizon[1].toDouble(), 2.2).toFloat(),
+                Math.pow(horizon[2].toDouble(), 2.2).toFloat()
+            )
         }
 
         val fog = View.FogOptions().apply {
             enabled = fogEnabled
-            density = (fogDensity * 0.0085f).coerceIn(0.001f, 0.016f)
-            distance = 54.0f
-            maximumOpacity = 0.38f
-            heightFalloff = 0.12f
+            density = (fogDensity * 0.0055f).coerceIn(0.0008f, 0.011f)
+            distance = 72.0f
+            maximumOpacity = 0.24f
+            heightFalloff = 0.14f
             color = floatArrayOf(fogHorizon[0], fogHorizon[1], fogHorizon[2])
         }
         vw.fogOptions = fog
@@ -628,9 +647,9 @@ class LokaraFilamentPbrEngine {
         colorGrading = ColorGrading.Builder()
             .quality(ColorGrading.QualityLevel.MEDIUM)
             .toneMapper(tm)
-            .contrast(1.08f)
-            .saturation(1.10f)
-            .exposure(0.12f)
+            .contrast(1.12f)
+            .saturation(1.16f)
+            .exposure(0.0f)
             .build(eng)
         vw.colorGrading = colorGrading
     }

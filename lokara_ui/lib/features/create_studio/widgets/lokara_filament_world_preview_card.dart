@@ -119,10 +119,10 @@ class LokaraFilamentWorldPreviewCardState
         _targetY = (orbit['targetY'] as num?)?.toDouble() ?? _targetY;
         _targetZ = (orbit['targetZ'] as num?)?.toDouble() ?? _targetZ;
         _distance = ((orbit['distance'] as num?)?.toDouble() ?? _distance)
-            .clamp(12.0, 155.0);
+            .clamp(1.5, 320.0);
         _yaw = (orbit['yaw'] as num?)?.toDouble() ?? _yaw;
         _pitch = ((orbit['pitch'] as num?)?.toDouble() ?? _pitch).clamp(
-          0.10,
+          0.08,
           1.38,
         );
       }
@@ -173,7 +173,7 @@ class LokaraFilamentWorldPreviewCardState
 
   void _nudgeZoom(double delta) {
     setState(() {
-      _distance = (_distance + delta).clamp(14.0, 155.0);
+      _distance = (_distance + delta).clamp(1.5, 320.0);
     });
     unawaited(
       LokaraPlatformChannels.updateOrbit(

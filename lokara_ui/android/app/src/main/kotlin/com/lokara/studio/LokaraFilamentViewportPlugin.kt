@@ -335,6 +335,34 @@ class LokaraFilamentViewportPlugin(
                 pendingSnapshotPath = outPath
                 pendingSnapshotResult = result
             }
+            "captureGlbVista" -> {
+                val glbPath = call.argument<String>("glbPath") ?: ""
+                val outPath = call.argument<String>("outputPath") ?: ""
+                val envMood = call.argument<String>("environmentMood") ?: environmentMood
+                val sunEl = (call.argument<Number>("sunElevationDeg")?.toFloat()) ?: sunElevationDeg
+                val fogDens = (call.argument<Number>("fogDensity")?.toFloat()) ?: fogDensity
+                val tm = call.argument<String>("toneMapping") ?: toneMappingMode
+                val skyPath = call.argument<String>("skyboxPhotoPath")?.takeIf { it.isNotBlank() }
+                    ?: activeSkyboxPhotoPath
+                if (glbPath.isBlank() || !File(glbPath).exists()) {
+                    result.success(mapOf("ok" to false, "error" to "GLB file not found: $glbPath"))
+                    return
+                }
+                if (outPath.isBlank()) {
+                    result.success(mapOf("ok" to false, "error" to "outputPath is required"))
+                    return
+                }
+                captureGlbVistaOffscreen(
+                    glbPath = glbPath,
+                    outputPath = outPath,
+                    environmentMood = envMood,
+                    sunElevationDeg = sunEl,
+                    fogDensity = fogDens,
+                    toneMapping = tm,
+                    skyboxPhotoPath = skyPath,
+                    result = result
+                )
+            }
             "disposeSurface" -> {
                 val reqTexId = call.argument<Number>("textureId")?.toLong()
                 val curTexId = surfaceEntry?.id()
@@ -364,6 +392,106 @@ class LokaraFilamentViewportPlugin(
         }
         renderThread = GlViewportThread(surface).apply { start() }
         return entry.id()
+    }
+
+    private val offscreenSnapshotBusy = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    private fun captureGlbVistaOffscreen(
+        glbPath: String,
+        outputPath: String,
+        environmentMood: String,
+        sunElevationDeg: Float,
+        fogDensity: Float,
+        toneMapping: String,
+        skyboxPhotoPath: String?,
+        result: MethodChannel.Result
+    ) {
+        if (!offscreenSnapshotBusy.compareAndSet(false, true)) {
+            result.success(mapOf("ok" to false, "error" to "Another offscreen snapshot is already running"))
+            return
+        }
+        val w = 960
+        val h = 540
+        val entry = try {
+            textureRegistry.createSurfaceTexture().also {
+                it.surfaceTexture().setDefaultBufferSize(w, h)
+            }
+        } catch (t: Throwable) {
+            offscreenSnapshotBusy.set(false)
+            result.success(mapOf("ok" to false, "error" to "createSurfaceTexture failed: ${t.message}"))
+            return
+        }
+        val offSurface = Surface(entry.surfaceTexture())
+        Thread({
+            var offEngine: LokaraFilamentPbrEngine? = null
+            var saved = false
+            var errMsg: String? = null
+            try {
+                offEngine = LokaraFilamentPbrEngine()
+                if (!offEngine.attachSurface(offSurface, w, h)) {
+                    errMsg = LokaraFilamentPbrEngine.initError ?: "Offscreen attachSurface failed"
+                } else {
+                    if (!skyboxPhotoPath.isNullOrBlank() && File(skyboxPhotoPath).exists()) {
+                        offEngine.setSkyboxPhotoPath(skyboxPhotoPath)
+                    }
+                    offEngine.applyLightingAndFog(
+                        environmentMood = environmentMood,
+                        sunElevationDeg = sunElevationDeg,
+                        sunAzimuthDeg = sunAzimuthDeg,
+                        fogEnabled = true,
+                        fogDensity = fogDensity,
+                        toneMapping = toneMapping,
+                        shadowsEnabled = true
+                    )
+                    if (!offEngine.loadGlbFromPath(glbPath)) {
+                        errMsg = LokaraFilamentPbrEngine.initError ?: "Offscreen GLB load failed"
+                    } else {
+                        val frame = offEngine.recommendedCameraFrame()
+                        val tx = (frame?.get("targetX") ?: 0.0).toFloat()
+                        val ty = (frame?.get("targetY") ?: 3.2).toFloat()
+                        val tz = (frame?.get("targetZ") ?: 0.0).toFloat()
+                        val dist = (frame?.get("distance") ?: 62.0).toFloat()
+                        val yaw = frame?.get("yaw") ?: 0.52
+                        val pitch = frame?.get("pitch") ?: 0.22
+                        val cy = (ty + dist * sin(pitch).toFloat()).coerceAtLeast(1.8f)
+                        val horiz = dist * cos(pitch).toFloat()
+                        val cx = tx + horiz * sin(yaw).toFloat()
+                        val cz = tz + horiz * cos(yaw).toFloat()
+
+                        for (warm in 0 until 3) {
+                            offEngine.renderFrame(cx, cy, cz, tx, ty, tz)
+                            Thread.sleep(24)
+                        }
+                        saved = offEngine.captureSnapshotPng(cx, cy, cz, tx, ty, tz, outputPath)
+                        if (!saved) {
+                            errMsg = LokaraFilamentPbrEngine.initError ?: "captureSnapshotPng returned false"
+                        }
+                    }
+                }
+            } catch (t: Throwable) {
+                errMsg = t.message ?: t.javaClass.simpleName
+            } finally {
+                try {
+                    offEngine?.destroy()
+                } catch (_: Throwable) {}
+                try {
+                    offSurface.release()
+                } catch (_: Throwable) {}
+                offscreenSnapshotBusy.set(false)
+                mainUiHandler.post {
+                    try {
+                        entry.release()
+                    } catch (_: Throwable) {}
+                    result.success(
+                        mapOf(
+                            "ok" to saved,
+                            "path" to outputPath,
+                            "error" to errMsg
+                        )
+                    )
+                }
+            }
+        }, "LokaraVistaSnapshot").start()
     }
 
     fun onHostPause() {
