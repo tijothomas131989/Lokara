@@ -45,6 +45,7 @@ class MainActivity : FlutterActivity() {
     private var backgroundChannel: MethodChannel? = null
     private var modelStorageChannel: MethodChannel? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val storageExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var lastCpuTotal: Long = 0L
     private var lastCpuIdle: Long = 0L
     private var pendingNotifPermResult: MethodChannel.Result? = null
@@ -588,15 +589,41 @@ class MainActivity : FlutterActivity() {
                     bridge.startFolderPicker(result)
                 }
                 "listModelLocations" -> {
-                    result.success(LokaraModelStorageBridge.getRegistrySnapshot(this))
+                    storageExecutor.execute {
+                        val snap = try {
+                            LokaraModelStorageBridge.getRegistrySnapshot(this)
+                        } catch (_: Throwable) {
+                            mapOf("defaultFolderUri" to "", "defaultFolderLabel" to "Download/LOKARA/Models", "models" to emptyMap<String, Any?>())
+                        }
+                        runOnUiThread { result.success(snap) }
+                    }
                 }
                 "resolveModelLocation" -> {
                     val modelId = call.argument<String>("modelId") ?: ""
-                    result.success(LokaraModelStorageBridge.verifyModelLocation(this, modelId))
+                    storageExecutor.execute {
+                        val res = try {
+                            LokaraModelStorageBridge.verifyModelLocation(this, modelId)
+                        } catch (t: Throwable) {
+                            mapOf(
+                                "exists" to false,
+                                "status" to "MISSING",
+                                "modelId" to modelId,
+                                "reason" to (t.message ?: "Unable to verify model location.")
+                            )
+                        }
+                        runOnUiThread { result.success(res) }
+                    }
                 }
                 "removeModelLocation" -> {
                     val modelId = call.argument<String>("modelId") ?: ""
-                    result.success(LokaraModelStorageBridge.removeModelLocation(this, modelId))
+                    storageExecutor.execute {
+                        val ok = try {
+                            LokaraModelStorageBridge.removeModelLocation(this, modelId)
+                        } catch (_: Throwable) {
+                            false
+                        }
+                        runOnUiThread { result.success(ok) }
+                    }
                 }
                 "importProjectBundle" -> {
                     val bridge = projectImportBridge
@@ -834,6 +861,7 @@ class MainActivity : FlutterActivity() {
         profileBridge?.shutdown()
         assetImportBridge?.shutdown()
         ttsHelper?.shutdown()
+        storageExecutor.shutdown()
         super.onDestroy()
     }
 }

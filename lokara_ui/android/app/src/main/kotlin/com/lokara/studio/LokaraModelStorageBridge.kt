@@ -263,39 +263,43 @@ class LokaraModelStorageBridge(private val activity: Activity) {
             uriStr: String,
             displayPath: String
         ): Pair<String, String>? {
-            val idLc = modelId.lowercase(Locale.US)
-            if (fileFormat == "onnx") {
-                val head = ByteArray(64)
-                val read = openLocationStream(context, uriStr, displayPath)?.use { it.read(head) } ?: return null
-                if (read < 16) {
-                    return Pair("WRONG_FORMAT", "$modelId is empty or truncated ($read bytes). Re-download in Model Hub.")
+            return try {
+                val idLc = modelId.lowercase(Locale.US)
+                if (fileFormat == "onnx") {
+                    val head = ByteArray(64)
+                    val read = openLocationStream(context, uriStr, displayPath)?.use { it.read(head) } ?: return null
+                    if (read < 16) {
+                        return Pair("WRONG_FORMAT", "$modelId is empty or truncated ($read bytes). Re-download in Model Hub.")
+                    }
+                    val ascii = String(head, 0, read, Charsets.US_ASCII)
+                    if (ascii.startsWith("version https://git-lfs")) {
+                        return Pair("WRONG_FORMAT", "$modelId is a Git LFS pointer text file, not ONNX weights. Re-download in Model Hub.")
+                    }
+                    if (ascii.startsWith("<!DOCTYPE", ignoreCase = true) ||
+                        ascii.startsWith("<html", ignoreCase = true) ||
+                        ascii.startsWith("{\"error")
+                    ) {
+                        return Pair("WRONG_FORMAT", "$modelId contains an HTML/JSON error page instead of ONNX weights. Re-download in Model Hub.")
+                    }
+                    if (head[0] == 0x50.toByte() && head[1] == 0x4B.toByte() &&
+                        head[2] == 0x03.toByte() && head[3] == 0x04.toByte()
+                    ) {
+                        return Pair(
+                            "WRONG_FORMAT",
+                            "$modelId is a ZIP/PyTorch (.pth/.zip) archive instead of an .onnx graph. Replace it with the verified ONNX file in Model Hub."
+                        )
+                    }
                 }
-                val ascii = String(head, 0, read, Charsets.US_ASCII)
-                if (ascii.startsWith("version https://git-lfs")) {
-                    return Pair("WRONG_FORMAT", "$modelId is a Git LFS pointer text file, not ONNX weights. Re-download in Model Hub.")
+                if ((idLc == "realistic_vision_v6_lcm" || idLc == "cyberrealistic_sd15") && fileFormat == "zip") {
+                    val inspected = LokaraMnnRuntime.inspectArchiveCompatibility(context, uriStr, displayPath)
+                    if (inspected != null) {
+                        return inspected
+                    }
                 }
-                if (ascii.startsWith("<!DOCTYPE", ignoreCase = true) ||
-                    ascii.startsWith("<html", ignoreCase = true) ||
-                    ascii.startsWith("{\"error")
-                ) {
-                    return Pair("WRONG_FORMAT", "$modelId contains an HTML/JSON error page instead of ONNX weights. Re-download in Model Hub.")
-                }
-                if (head[0] == 0x50.toByte() && head[1] == 0x4B.toByte() &&
-                    head[2] == 0x03.toByte() && head[3] == 0x04.toByte()
-                ) {
-                    return Pair(
-                        "WRONG_FORMAT",
-                        "$modelId is a ZIP/PyTorch (.pth/.zip) archive instead of an .onnx graph. Replace it with the verified ONNX file in Model Hub."
-                    )
-                }
+                null
+            } catch (_: Throwable) {
+                null
             }
-            if ((idLc == "realistic_vision_v6_lcm" || idLc == "cyberrealistic_sd15") && fileFormat == "zip") {
-                val inspected = LokaraMnnRuntime.inspectArchiveCompatibility(context, uriStr, displayPath)
-                if (inspected != null) {
-                    return inspected
-                }
-            }
-            return null
         }
 
         /**
