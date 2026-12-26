@@ -878,7 +878,10 @@ class LokaraFilamentPbrEngine {
             buf.get(rgba)
             val pixels = IntArray(w * h)
             for (y in 0 until h) {
-                val srcRow = (h - 1 - y) * w * 4
+                // Filament swapchain readPixels on Android SurfaceTexture already arrives
+                // top-down on Mali-G68; flipping with (h - 1 - y) inverted key_vista.png
+                // and caused downstream MiDaS/DepthAnything relief maps to be upside down.
+                val srcRow = y * w * 4
                 val dstRow = y * w
                 for (x in 0 until w) {
                     val i = srcRow + x * 4

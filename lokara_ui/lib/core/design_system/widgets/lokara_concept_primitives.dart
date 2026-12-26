@@ -1204,7 +1204,7 @@ class LokaraAppEmblem extends StatelessWidget {
             ).createShader(rect),
             child: ClipOval(
               child: Transform.scale(
-                scale: 1.22,
+                scale: 1.04,
                 child: Image.asset(
                   'assets/icons/lokara_icon.png',
                   width: size,

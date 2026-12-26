@@ -81,7 +81,11 @@ class LokaraModelStorageBridge(private val activity: Activity) {
             sha256: String,
             storageKind: String,
             persistableGranted: Boolean = true,
-            status: String = "READY"
+            status: String = "READY",
+            detectedFormat: String = "",
+            bundleLayout: String = "",
+            recommendedRuntime: String = "",
+            statusReason: String = ""
         ) {
             synchronized(registryLock) {
                 val root = loadRegistryLocked(context)
@@ -100,6 +104,10 @@ class LokaraModelStorageBridge(private val activity: Activity) {
                         put("storageKind", storageKind)
                         put("persistableGranted", persistableGranted)
                         put("status", status)
+                        put("detectedFormat", detectedFormat)
+                        put("bundleLayout", bundleLayout)
+                        put("recommendedRuntime", recommendedRuntime)
+                        put("statusReason", statusReason)
                         put("lastVerifiedUtc", nowUtcIso())
                         put("registeredAtUtc", nowUtcIso())
                     }
@@ -108,13 +116,25 @@ class LokaraModelStorageBridge(private val activity: Activity) {
             }
         }
 
-        private fun updateStatusLocked(context: Context, modelId: String, status: String, persistableGranted: Boolean) {
+        private fun updateStatusLocked(
+            context: Context,
+            modelId: String,
+            status: String,
+            persistableGranted: Boolean,
+            inspection: LokaraModelFormatPipeline.ModelInspectionResult? = null
+        ) {
             synchronized(registryLock) {
                 val root = loadRegistryLocked(context)
                 val models = root.optJSONObject("models") ?: return
                 val m = models.optJSONObject(modelId) ?: return
                 m.put("status", status)
                 m.put("persistableGranted", persistableGranted)
+                if (inspection != null) {
+                    m.put("detectedFormat", inspection.detectedFormat)
+                    m.put("bundleLayout", inspection.bundleLayout)
+                    m.put("recommendedRuntime", inspection.recommendedRuntime)
+                    m.put("statusReason", inspection.reason)
+                }
                 m.put("lastVerifiedUtc", nowUtcIso())
                 saveRegistryLocked(context, root)
             }
@@ -141,6 +161,10 @@ class LokaraModelStorageBridge(private val activity: Activity) {
                         "storageKind" to m.optString("storageKind"),
                         "persistableGranted" to m.optBoolean("persistableGranted", true),
                         "status" to m.optString("status", "READY"),
+                        "detectedFormat" to m.optString("detectedFormat", ""),
+                        "bundleLayout" to m.optString("bundleLayout", ""),
+                        "recommendedRuntime" to m.optString("recommendedRuntime", ""),
+                        "statusReason" to m.optString("statusReason", ""),
                         "lastVerifiedUtc" to m.optString("lastVerifiedUtc", m.optString("registeredAtUtc")),
                         "registeredAtUtc" to m.optString("registeredAtUtc")
                     )
@@ -178,6 +202,10 @@ class LokaraModelStorageBridge(private val activity: Activity) {
 
             try {
                 when {
+                    displayPath.startsWith("/") && File(displayPath).isDirectory -> {
+                        readable = File(displayPath).canRead()
+                        status = if (readable) "READY" else "MISSING"
+                    }
                     uriStr.startsWith("content://") -> {
                         val u = Uri.parse(uriStr)
                         if (storageKind == "saf_uri") {
@@ -206,10 +234,34 @@ class LokaraModelStorageBridge(private val activity: Activity) {
                 status = if (!persistableOk) "PERMISSION_LOST" else "MISSING"
             }
 
-            updateStatusLocked(context, modelId, status, persistableOk)
-            val reason = when (status) {
+            var detailReason: String? = null
+            var inspection: LokaraModelFormatPipeline.ModelInspectionResult? = null
+            if (readable) {
+                val fileFormat = ((entry["fileFormat"] as? String) ?: "").lowercase(Locale.US)
+                inspection = try {
+                    LokaraModelFormatPipeline.inspect(
+                        context = context,
+                        modelId = modelId,
+                        declaredFormat = fileFormat,
+                        uriStr = uriStr,
+                        displayPath = displayPath
+                    )
+                } catch (_: Throwable) {
+                    null
+                }
+                if (inspection != null && !inspection.isCompatible) {
+                    status = inspection.compatibilityStatus
+                    detailReason = inspection.reason
+                    readable = false
+                }
+            }
+
+            updateStatusLocked(context, modelId, status, persistableOk, inspection)
+            val reason = detailReason ?: inspection?.reason ?: when (status) {
                 "READY" -> "Ready on phone memory (loads into RAM on demand)."
                 "PERMISSION_LOST" -> "Android revoked access to this file. Tap Relink to grant access again."
+                "WRONG_FORMAT" -> "Downloaded file format does not match the required runtime format."
+                "INCOMPATIBLE_BUNDLE" -> "Model archive format is incompatible with stock alibaba/MNN 3.2.0."
                 else -> "File moved or deleted from phone memory. Tap Relink to locate it."
             }
             return mapOf(
@@ -222,7 +274,11 @@ class LokaraModelStorageBridge(private val activity: Activity) {
                 "storageKind" to storageKind,
                 "sizeBytes" to (entry["sizeBytes"] ?: 0L),
                 "sha256" to (entry["sha256"] ?: ""),
-                "reason" to reason
+                "reason" to reason,
+                "detectedFormat" to (inspection?.detectedFormat ?: entry["detectedFormat"] ?: ""),
+                "bundleLayout" to (inspection?.bundleLayout ?: entry["bundleLayout"] ?: ""),
+                "recommendedRuntime" to (inspection?.recommendedRuntime ?: entry["recommendedRuntime"] ?: ""),
+                "entryCount" to (inspection?.entryCount ?: 0)
             )
         }
 
@@ -543,7 +599,7 @@ class LokaraModelStorageBridge(private val activity: Activity) {
                 }
                 val ext = displayName.substringAfterLast('.', "gguf").lowercase(Locale.US)
                 val modelId = requestedModelId.ifBlank {
-                    inferCatalogModelId(displayName)
+                    LokaraModelFormatPipeline.inferCatalogModelId(displayName)
                         ?: displayName.substringBeforeLast('.').lowercase(Locale.US).replace(Regex("[^a-z0-9_]+"), "_")
                 }
 
@@ -564,6 +620,16 @@ class LokaraModelStorageBridge(private val activity: Activity) {
                 val sha = digest.digest().joinToString("") { "%02x".format(it) }
                 val displayPath = uri.lastPathSegment?.substringAfter(':') ?: displayName
 
+                // Run the unified O(1) format detection pipeline immediately on import
+                // instead of blindly marking any file READY.
+                val inspection = LokaraModelFormatPipeline.inspect(
+                    context = activity,
+                    modelId = modelId,
+                    declaredFormat = ext,
+                    uriStr = uri.toString(),
+                    displayPath = displayPath
+                )
+
                 recordModelLocation(
                     context = activity,
                     modelId = modelId,
@@ -576,7 +642,11 @@ class LokaraModelStorageBridge(private val activity: Activity) {
                     sha256 = sha,
                     storageKind = "saf_uri",
                     persistableGranted = persistableGranted,
-                    status = "READY"
+                    status = inspection.compatibilityStatus,
+                    detectedFormat = inspection.detectedFormat,
+                    bundleLayout = inspection.bundleLayout,
+                    recommendedRuntime = inspection.recommendedRuntime,
+                    statusReason = inspection.reason
                 )
 
                 activity.runOnUiThread {
@@ -592,7 +662,11 @@ class LokaraModelStorageBridge(private val activity: Activity) {
                             "sha256" to sha,
                             "storageKind" to "saf_uri",
                             "persistableGranted" to persistableGranted,
-                            "status" to "READY"
+                            "status" to inspection.compatibilityStatus,
+                            "detectedFormat" to inspection.detectedFormat,
+                            "bundleLayout" to inspection.bundleLayout,
+                            "recommendedRuntime" to inspection.recommendedRuntime,
+                            "statusReason" to inspection.reason
                         )
                     )
                 }
@@ -603,48 +677,6 @@ class LokaraModelStorageBridge(private val activity: Activity) {
             }
         }
         return true
-    }
-
-    private fun inferCatalogModelId(fileName: String): String? {
-        val norm = fileName.lowercase(Locale.US).replace(Regex("[^a-z0-9]+"), "")
-        val rules = listOf(
-            "qwen352b" to "qwen3_5_2b",
-            "qwen35" to "qwen3_5_2b",
-            "gemma4e2b" to "gemma_4_e2b",
-            "gemma4" to "gemma_4_e2b",
-            "granite413b" to "granite_4_1_3b",
-            "granite41" to "granite_4_1_3b",
-            "phi4mini" to "phi_4_mini_3_8b",
-            "ministral33b" to "ministral_3_3b",
-            "ministral3" to "ministral_3_3b",
-            "smollm3" to "smollm3_3b",
-            "smolvlm2500m" to "smolvlm2_500m",
-            "smolvlm2" to "smolvlm2_500m",
-            "depthanythingv2" to "depth_anything_v2_small",
-            "depthanything3" to "depth_anything_3_small",
-            "da3small" to "depth_anything_3_small",
-            "midasv21" to "midas_v2_1_small",
-            "midas" to "midas_v2_1_small",
-            "kokoro82m" to "kokoro_82m",
-            "kokoro" to "kokoro_82m",
-            "stableaudio" to "stable_audio_open_small",
-            "whispersmallml" to "whisper_small_ml",
-            "whispermalayalam" to "whisper_small_ml",
-            "whisperbase" to "whisper_base",
-            "realisticvision" to "realistic_vision_v6_lcm",
-            "cyberrealistic" to "cyberrealistic_sd15",
-            "sanasprint" to "sana_sprint_0_6b",
-            "realesrganx4" to "realesrgan_x4plus",
-            "x4v3" to "realesrgan_general_x4v3",
-            "triposr" to "triposr",
-            "anny" to "anny",
-            "edgetam" to "edgetam",
-            "mobilesam" to "mobilesam",
-            "u2netp" to "u2netp",
-            "indictrans2" to "indictrans2_distilled_200m",
-            "indicf5" to "indic_f5"
-        )
-        return rules.firstOrNull { norm.contains(it.first) }?.second
     }
 
     fun shutdown() {

@@ -49,12 +49,14 @@ object LokaraMnnRuntime {
     }
 
     /**
-     * Inspects a local `.zip` MNN model bundle without extracting giant tensors into RAM.
-     * Detects Zip-Slip entries and checks for SD 1.5 diffusion components.
+     * Inspects a local `.zip` MNN model bundle in O(1) time via the ZIP central
+     * directory without streaming or extracting giant tensors.
      */
     fun inspectBundleZip(context: Context, modelId: String): Map<String, Any?> {
         val verified = LokaraModelStorageBridge.verifyModelLocation(context, modelId)
-        if (verified["exists"] != true) {
+        val uriStr = (verified["uri"] as? String) ?: ""
+        val displayPath = (verified["displayPath"] as? String) ?: ""
+        if (uriStr.isBlank() && displayPath.isBlank()) {
             return mapOf(
                 "ok" to false,
                 "modelId" to modelId,
@@ -63,63 +65,49 @@ object LokaraMnnRuntime {
                 "mnnRuntimeLoaded" to ensureProbed()
             )
         }
-        val uriStr = (verified["uri"] as? String) ?: ""
-        val displayPath = (verified["displayPath"] as? String) ?: ""
-        val entries = ArrayList<String>()
-        var hasTextEncoder = false
-        var hasUnet = false
-        var hasVae = false
-        var hasTokenizer = false
-        var totalUncompressedBytes = 0L
-
         return try {
-            val stream = when {
-                displayPath.startsWith("/") && File(displayPath).canRead() -> File(displayPath).inputStream()
-                uriStr.startsWith("content://") -> context.contentResolver.openInputStream(Uri.parse(uriStr))
-                else -> null
-            } ?: return mapOf(
-                "ok" to false,
-                "modelId" to modelId,
-                "status" to "UNREADABLE",
-                "reason" to "Cannot open MNN archive stream.",
-                "mnnRuntimeLoaded" to ensureProbed()
-            )
-
-            stream.use { raw ->
-                ZipInputStream(raw.buffered(64 * 1024)).use { zis ->
-                    var entry = zis.nextEntry
-                    while (entry != null) {
-                        val name = entry.name
-                        if (!name.contains("..") && !name.startsWith("/") && !entry.isDirectory) {
-                            entries.add(name)
-                            if (entry.size > 0) totalUncompressedBytes += entry.size
-                            val lc = name.lowercase()
-                            if (lc.contains("text_encoder") && lc.endsWith(".mnn")) hasTextEncoder = true
-                            if (lc.contains("unet") && lc.endsWith(".mnn")) hasUnet = true
-                            if (lc.contains("vae") && lc.endsWith(".mnn")) hasVae = true
-                            if (lc.contains("tokenizer") || lc.contains("vocab") || lc.contains("merges")) {
-                                hasTokenizer = true
-                            }
-                        }
-                        zis.closeEntry()
-                        entry = zis.nextEntry
-                    }
+            val entries = LokaraModelFormatPipeline.readZipEntriesFast(context, uriStr, displayPath)
+                ?: return mapOf(
+                    "ok" to false,
+                    "modelId" to modelId,
+                    "status" to "UNREADABLE",
+                    "reason" to "Cannot read MNN archive central directory.",
+                    "mnnRuntimeLoaded" to ensureProbed()
+                )
+            var hasTextEncoder = false
+            var hasUnet = false
+            var hasVae = false
+            var hasTokenizer = false
+            var totalUncompressedBytes = 0L
+            for (e in entries) {
+                totalUncompressedBytes += e.uncompressedSize
+                val lc = e.path.lowercase()
+                if ((lc.contains("text_encoder") || lc.contains("clip")) && lc.endsWith(".mnn")) hasTextEncoder = true
+                if (lc.contains("unet") && lc.endsWith(".mnn")) hasUnet = true
+                if (lc.contains("vae") && lc.endsWith(".mnn")) hasVae = true
+                if (lc.contains("tokenizer") || lc.contains("vocab") || lc.contains("merges")) {
+                    hasTokenizer = true
                 }
             }
-            val complete = hasTextEncoder && hasUnet && hasVae
+            val inspection = LokaraModelFormatPipeline.inspect(context, modelId, "zip", uriStr, displayPath)
+            val complete = inspection.bundleLayout == "mnn_sd15_stock"
             mapOf(
                 "ok" to true,
                 "modelId" to modelId,
+                "bundleLayout" to inspection.bundleLayout,
+                "detectedFormat" to inspection.detectedFormat,
+                "recommendedRuntime" to inspection.recommendedRuntime,
                 "completeSd15Bundle" to complete,
                 "hasTextEncoder" to hasTextEncoder,
                 "hasUnet" to hasUnet,
                 "hasVaeDecoder" to hasVae,
                 "hasTokenizer" to hasTokenizer,
                 "entryCount" to entries.size,
-                "sampleEntries" to entries.take(12),
+                "sampleEntries" to entries.map { it.path }.take(12),
                 "totalUncompressedMb" to (totalUncompressedBytes / (1024L * 1024L)).toInt(),
                 "mnnRuntimeLoaded" to ensureProbed(),
-                "mnnRuntimeNote" to (loadError ?: "MNN diffusion runtime ready.")
+                "mnnRuntimeNote" to (loadError ?: "MNN diffusion runtime ready."),
+                "reason" to inspection.reason
             )
         } catch (t: Throwable) {
             mapOf(
@@ -146,19 +134,45 @@ object LokaraMnnRuntime {
         callback: ProgressCallback?
     ): Boolean
 
-    val requiredSd15Files: List<String> = listOf(
-        "text_encoder.mnn",
-        "unet.mnn",
-        "vae_decoder.mnn",
-        "vocab.json",
-        "merges.txt"
-    )
+    val requiredSd15Files: List<String> = LokaraModelFormatPipeline.requiredStockSd15Files
 
     fun missingSd15Files(dir: File): List<String> =
         requiredSd15Files.filter { name ->
             val f = File(dir, name)
             !f.exists() || f.length() == 0L
         }
+
+    /**
+     * Distinguishes stock `alibaba/MNN 3.2.0` SD 1.5 bundles (`text_encoder.mnn`,
+     * `unet.mnn`, `vae_decoder.mnn`, `vocab.json`, `merges.txt`) from incompatible
+     * `nezumi-ai` bundles (`clip_v2.mnn`, `token_emb.bin`, `pos_emb.bin`,
+     * `vae_decoder_fp16.mnn`, `tokenizer.json`).
+     */
+    fun isNezumiFormatDir(dir: File): Boolean {
+        val hasClipV2 = File(dir, "clip_v2.mnn").exists()
+        val hasSplitEmb = File(dir, "token_emb.bin").exists() || File(dir, "pos_emb.bin").exists()
+        val hasVaeFp16 = File(dir, "vae_decoder_fp16.mnn").exists()
+        return hasClipV2 || hasSplitEmb || (hasVaeFp16 && !File(dir, "vae_decoder.mnn").exists())
+    }
+
+    /**
+     * Delegates to [LokaraModelFormatPipeline.inspect] so SD 1.5 compatibility
+     * uses the single unified O(1) format detection pipeline.
+     */
+    fun inspectArchiveCompatibility(
+        context: Context,
+        uriStr: String,
+        displayPath: String
+    ): Pair<String, String>? {
+        val inspection = LokaraModelFormatPipeline.inspect(
+            context = context,
+            modelId = "sd15_bundle",
+            declaredFormat = "zip",
+            uriStr = uriStr,
+            displayPath = displayPath
+        )
+        return if (inspection.isCompatible) null else Pair(inspection.compatibilityStatus, inspection.reason)
+    }
 
     /**
      * Safely extracts a validated `.zip` MNN archive with Zip-Slip path guard so
@@ -168,13 +182,25 @@ object LokaraMnnRuntime {
      */
     fun extractBundleSafely(context: Context, modelId: String): File? {
         val verified = LokaraModelStorageBridge.verifyModelLocation(context, modelId)
-        if (verified["exists"] != true) return null
         val uriStr = (verified["uri"] as? String) ?: ""
         val displayPath = (verified["displayPath"] as? String) ?: ""
+        if (uriStr.isBlank() && displayPath.isBlank()) return null
+
+        // Direct non-ZIP directory bundle: use directly in-place with zero extraction/copy.
+        if (displayPath.startsWith("/")) {
+            val directDir = File(displayPath)
+            if (directDir.exists() && directDir.isDirectory && missingSd15Files(directDir).isEmpty()) {
+                return directDir
+            }
+        }
+
         val outDir = stageDir(context, modelId)
         val marker = File(outDir, ".extracted_ok")
         if (marker.exists() && missingSd15Files(outDir).isEmpty()) {
             return outDir
+        }
+        if (marker.exists()) {
+            try { marker.delete() } catch (_: Throwable) {}
         }
 
         val canonicalRoot = outDir.canonicalPath

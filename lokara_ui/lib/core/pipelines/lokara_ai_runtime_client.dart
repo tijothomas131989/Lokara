@@ -287,6 +287,35 @@ class LokaraAiRuntimeClient {
     }
   }
 
+  /// Keeps Android's `LokaraInferenceService` alive in foreground across sequential
+  /// multi-model steps so Android 12+ never throws ForegroundServiceStartNotAllowedException
+  /// if the screen locks or the user switches apps between models.
+  static Future<bool> beginPipelineSession({
+    String label = 'LOKARA 3D World Pipeline',
+  }) async {
+    try {
+      final ok = await _method.invokeMethod<bool>('beginPipelineSession', {
+        'label': label,
+      });
+      return ok ?? false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// Releases the continuous pipeline foreground session once all steps finish or cancel.
+  static Future<void> endPipelineSession() async {
+    try {
+      await _method.invokeMethod<bool>('endPipelineSession');
+    } on MissingPluginException {
+      // No-op on non-Android host
+    } on PlatformException {
+      // No-op if service already stopped
+    }
+  }
+
   /// Queries Android `LokaraInferenceService`'s atomic disk checkpoint for a specific [taskId].
   static Future<Map<String, dynamic>?> getTaskState(String taskId) async {
     if (taskId.isEmpty) return null;

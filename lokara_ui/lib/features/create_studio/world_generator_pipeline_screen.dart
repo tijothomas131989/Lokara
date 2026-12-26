@@ -105,15 +105,15 @@ class _WorldGeneratorPipelineScreenState
   bool _restoring = false;
 
   static const _preferredStoryModels = [
-    'minicpm5_1b',
-    'gemma_3_1b_it',
-    'granite_4_0_h_1b',
-    'gemma_4_e2b',
     'phi_4_mini_3_8b',
-    'qwen3_5_2b',
     'granite_4_1_3b',
-    'smollm3_3b',
     'ministral_3_3b',
+    'smollm3_3b',
+    'gemma_4_e2b',
+    'qwen3_5_2b',
+    'granite_4_0_h_1b',
+    'gemma_3_1b_it',
+    'minicpm5_1b',
   ];
 
   LokaraModelManager get _models => widget.controller.modelManager;
@@ -700,8 +700,8 @@ class _WorldGeneratorPipelineScreenState
         systemPrompt: LokaraWorldGenGrammar.storyArchitectSystemPrompt,
         userPrompt: compactPrompt,
         grammar: '',
-        maxTokens: 1280,
-        contextTokens: 2560,
+        maxTokens: 1600,
+        contextTokens: 3072,
         temperature: 0.35,
       );
       final done = await completer.future;
@@ -861,344 +861,631 @@ class _WorldGeneratorPipelineScreenState
       );
     }
 
-    for (var i = 0; i < steps.length; i++) {
-      if (!mounted || _cancelRequested) break;
-      final step = steps[i];
-      if (step.status == LokaraWorldStepStatus.checkpointed ||
-          step.status == LokaraWorldStepStatus.skipped) {
-        continue;
-      }
+    await LokaraAiRuntimeClient.beginPipelineSession(
+      label: 'Building ${approved.worldName}',
+    );
+    try {
+      for (var i = 0; i < steps.length; i++) {
+        if (!mounted || _cancelRequested) break;
+        final step = steps[i];
+        if (step.status == LokaraWorldStepStatus.checkpointed ||
+            step.status == LokaraWorldStepStatus.skipped) {
+          continue;
+        }
 
-      setState(() {
-        _buildActiveStepIdx = i;
-        _buildActiveStepFraction = 0.05;
-        _liveTokPerSec = 0.0;
-      });
-
-      // Layer: Rust lokara_core procedural binary glTF 2.0 (.glb) world builder.
-      if (step.assignedModelId == 'rust_world_builder') {
-        final stepWatch = Stopwatch()..start();
-        final outGlb = '$bundlePath/scene/world.glb';
-        steps[i] = step.copyWith(
-          status: LokaraWorldStepStatus.running,
-          usedModelId: 'rust_world_builder',
-        );
         setState(() {
-          _buildTransitionLabel = _transitionText('lokara_core (.glb)');
-          _activePhaseText = 'Building smooth-normal Rust 3D world.glb...';
-          _buildActiveStepFraction = 0.35;
-          _plan = _plan!.copyWith(executionSteps: List.from(steps));
+          _buildActiveStepIdx = i;
+          _buildActiveStepFraction = 0.05;
+          _liveTokPerSec = 0.0;
         });
-        await Future<void>.delayed(const Duration(milliseconds: 20));
-        final reqPayload = jsonEncode({
-          'world_name': approved.worldName,
-          'concept': _conceptCtrl.text.trim().isNotEmpty
-              ? _conceptCtrl.text.trim()
-              : approved.logline,
-          'theme': approved.theme.id,
-          'disallow_low_poly': approved.theme.disallowLowPoly,
-          'seed': LokaraWorldGenPlan.stableSeedFromId(approved.worldId),
-          'world_specs': approved.worldSpecs,
-        });
-        final rawRes = LokaraNativeBridge.instance.tryExportWorldGlb(
-          reqPayload,
-          outGlb,
-        );
-        stepWatch.stop();
-        if (rawRes != null) {
-          try {
-            final parsed = jsonDecode(rawRes);
-            final ok = parsed is Map && parsed['ok'] == true;
-            if (ok && File(outGlb).existsSync()) {
-              final data = parsed['data'] is Map
-                  ? Map<String, dynamic>.from(parsed['data'] as Map)
-                  : const <String, dynamic>{};
-              final tris = data['triangle_count'] ?? 0;
-              final trees = data['tree_count'] ?? 0;
-              final rocks = data['boulder_count'] ?? 0;
-              final bytesKb = ((data['bytes_written'] as num?) ?? 0) ~/ 1024;
-              activeGlbPath = outGlb;
-              _builtGlbPath = outGlb;
-              // Fresh GLB invalidates any prior run's cached vista/upscale/depth PNGs.
-              lastVistaImagePath = null;
-              _builtVistaPath = null;
-              _builtUpscaledPath = null;
-              _builtDepthPath = null;
-              steps[i] = step.copyWith(
-                status: LokaraWorldStepStatus.checkpointed,
-                usedModelId: 'rust_world_builder',
-                outputPath: outGlb,
-                elapsedMs: stepWatch.elapsedMilliseconds,
-                outputSummary:
-                    'Exported world.glb ($bytesKb KB · $tris tris · $trees trees · $rocks rocks).',
-              );
-            } else {
-              final err = parsed is Map
-                  ? (parsed['error']?.toString() ?? 'Rust GLB export failed')
-                  : 'Unexpected Rust GLB response';
+
+        // Layer: Rust lokara_core procedural binary glTF 2.0 (.glb) world builder.
+        if (step.assignedModelId == 'rust_world_builder') {
+          final stepWatch = Stopwatch()..start();
+          final outGlb = '$bundlePath/scene/world.glb';
+          steps[i] = step.copyWith(
+            status: LokaraWorldStepStatus.running,
+            usedModelId: 'rust_world_builder',
+          );
+          setState(() {
+            _buildTransitionLabel = _transitionText('lokara_core (.glb)');
+            _activePhaseText = 'Building smooth-normal Rust 3D world.glb...';
+            _buildActiveStepFraction = 0.35;
+            _plan = _plan!.copyWith(executionSteps: List.from(steps));
+          });
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          final mergedSpecs = Map<String, dynamic>.from(approved.worldSpecs);
+          for (final layerName in const [
+            'world_spec',
+            'micro_detail_director',
+          ]) {
+            final layerFile = File('$bundlePath/layers/$layerName.json');
+            if (!layerFile.existsSync()) continue;
+            try {
+              final decodedLayer = jsonDecode(await layerFile.readAsString());
+              if (decodedLayer is Map) {
+                final rawOut = decodedLayer['output_text']?.toString() ?? '';
+                final parsedLayer = rawOut.trim().isNotEmpty
+                    ? LokaraWorldGenPlan.decodeJsonObjectSafe(rawOut)
+                    : null;
+                if (parsedLayer != null && parsedLayer.isNotEmpty) {
+                  mergedSpecs[layerName] = parsedLayer;
+                }
+              }
+            } catch (_) {
+              // Keep base approved world_specs if a specialist layer emitted partial text.
+            }
+          }
+          final reqPayload = jsonEncode({
+            'world_name': approved.worldName,
+            'concept': _conceptCtrl.text.trim().isNotEmpty
+                ? _conceptCtrl.text.trim()
+                : approved.logline,
+            'theme': approved.theme.id,
+            'disallow_low_poly': approved.theme.disallowLowPoly,
+            'quality_profile':
+                widget.controller.activeProject.qualityTier.wireName,
+            'seed': LokaraWorldGenPlan.stableSeedFromId(approved.worldId),
+            'world_specs': mergedSpecs,
+          });
+          final rawRes = LokaraNativeBridge.instance.tryExportWorldGlb(
+            reqPayload,
+            outGlb,
+          );
+          stepWatch.stop();
+          if (rawRes != null) {
+            try {
+              final parsed = jsonDecode(rawRes);
+              final ok = parsed is Map && parsed['ok'] == true;
+              if (ok && File(outGlb).existsSync()) {
+                final data = parsed['data'] is Map
+                    ? Map<String, dynamic>.from(parsed['data'] as Map)
+                    : const <String, dynamic>{};
+                final tris = data['triangle_count'] ?? 0;
+                final trees = data['tree_count'] ?? 0;
+                final rocks = data['boulder_count'] ?? 0;
+                final bytesKb = ((data['bytes_written'] as num?) ?? 0) ~/ 1024;
+                activeGlbPath = outGlb;
+                _builtGlbPath = outGlb;
+                // Fresh GLB invalidates any prior run's cached vista/upscale/depth PNGs.
+                lastVistaImagePath = null;
+                _builtVistaPath = null;
+                _builtUpscaledPath = null;
+                _builtDepthPath = null;
+                steps[i] = step.copyWith(
+                  status: LokaraWorldStepStatus.checkpointed,
+                  usedModelId: 'rust_world_builder',
+                  outputPath: outGlb,
+                  elapsedMs: stepWatch.elapsedMilliseconds,
+                  outputSummary:
+                      'Exported world.glb ($bytesKb KB · $tris tris · $trees trees · $rocks rocks).',
+                );
+              } else {
+                final err = parsed is Map
+                    ? (parsed['error']?.toString() ?? 'Rust GLB export failed')
+                    : 'Unexpected Rust GLB response';
+                steps[i] = step.copyWith(
+                  status: LokaraWorldStepStatus.failed,
+                  error: err,
+                  elapsedMs: stepWatch.elapsedMilliseconds,
+                );
+              }
+            } catch (e) {
               steps[i] = step.copyWith(
                 status: LokaraWorldStepStatus.failed,
-                error: err,
+                error: e.toString(),
                 elapsedMs: stepWatch.elapsedMilliseconds,
+              );
+            }
+          } else {
+            steps[i] = step.copyWith(
+              status: LokaraWorldStepStatus.skipped,
+              elapsedMs: stepWatch.elapsedMilliseconds,
+              outputSummary: 'Skipped on non-native host (run APK on Android arm64 to export world.glb).',
+            );
+          }
+          _lastUnloadedModelId = 'lokara_core';
+          setState(() {
+            _buildActiveStepFraction = 1.0;
+            _plan = _plan!.copyWith(executionSteps: List.from(steps));
+          });
+          await persistProgress(i, _activePhaseText);
+          continue;
+        }
+
+        // Layer: Real Filament key-vista snapshot PNG capture for ONNX 4x & Depth.
+        if (step.assignedModelId == 'filament_vista_capture') {
+          final stepWatch = Stopwatch()..start();
+          final outVista = '$bundlePath/plates/key_vista.png';
+          steps[i] = step.copyWith(
+            status: LokaraWorldStepStatus.running,
+            usedModelId: 'filament_vista_capture',
+          );
+          setState(() {
+            _buildTransitionLabel = _transitionText('Filament 1.82.0 Snapshot');
+            _activePhaseText = 'Rendering live Filament camera vista to plates/key_vista.png...';
+            _buildActiveStepFraction = 0.40;
+            _plan = _plan!.copyWith(executionSteps: List.from(steps));
+          });
+          bool captured = false;
+          String? captureErr;
+          if (activeGlbPath != null && File(activeGlbPath).existsSync()) {
+            final offRes = await LokaraPlatformChannels.captureGlbVista(
+              glbPath: activeGlbPath,
+              outputPath: outVista,
+              environmentMood: envMood,
+              sunElevationDeg: sunEl,
+              fogDensity: fogDens,
+              toneMapping: _plan!.theme.defaultToneMapping,
+            );
+            if (offRes != null) {
+              captured = offRes['ok'] == true && File(outVista).existsSync();
+              captureErr = offRes['error']?.toString();
+            }
+          }
+          if (!captured) {
+            final previewState = _previewKey.currentState;
+            if (previewState != null) {
+              captured = await previewState.captureSnapshot(outVista);
+            } else {
+              captured = await LokaraPlatformChannels.captureViewportSnapshot(
+                outVista,
+              );
+            }
+          }
+          stepWatch.stop();
+          if (captured && File(outVista).existsSync()) {
+            lastVistaImagePath = outVista;
+            _builtVistaPath = outVista;
+            steps[i] = step.copyWith(
+              status: LokaraWorldStepStatus.checkpointed,
+              usedModelId: 'filament_vista_capture',
+              outputPath: outVista,
+              elapsedMs: stepWatch.elapsedMilliseconds,
+              outputSummary:
+                  'Captured establishing PBR frame to plates/key_vista.png.',
+            );
+          } else {
+            final probe = await LokaraPlatformChannels.probeFilamentStatus();
+            final reason = (captureErr != null && captureErr.isNotEmpty)
+                ? captureErr
+                : probe?['initError']?.toString();
+            steps[i] = step.copyWith(
+              status: LokaraWorldStepStatus.skipped,
+              elapsedMs: stepWatch.elapsedMilliseconds,
+              outputSummary: (reason != null && reason.isNotEmpty)
+                  ? 'Viewport capture skipped: $reason'
+                  : 'Viewport capture skipped (no active Android GPU surface).',
+            );
+          }
+          setState(() {
+            _buildActiveStepFraction = 1.0;
+            _plan = _plan!.copyWith(executionSteps: List.from(steps));
+          });
+          await persistProgress(i, _activePhaseText);
+          continue;
+        }
+
+        // Layer: Rust character path/IK validation + honest narration cue (voice audio synthesis runs separately when TTS adapter is linked).
+        if (step.assignedModelId == 'system_tts_rig' ||
+            (step.layerId == 'animation_narration' &&
+                step.assignedModelId == 'kokoro_82m')) {
+          final stepWatch = Stopwatch()..start();
+          steps[i] = step.copyWith(
+            status: LokaraWorldStepStatus.running,
+            usedModelId: 'system_tts_rig',
+          );
+          setState(() {
+            _buildTransitionLabel = _transitionText('Rust IK + Narration Cue');
+            _activePhaseText =
+                'Validating motion path & saving narration cue...';
+            _buildActiveStepFraction = 0.5;
+            _plan = _plan!.copyWith(executionSteps: List.from(steps));
+          });
+          final pathRaw = LokaraNativeBridge.instance.tryRunCharacterPathDemo(
+            LokaraWorldGenPlan.stableSeedFromId(approved.worldId),
+          );
+          final outPayload = <String, dynamic>{
+            'layer_id': step.layerId,
+            'voice_engine': 'script_cue_only',
+            'audio_synthesized': false,
+            'narration_text': approved.logline.isNotEmpty
+                ? approved.logline
+                : approved.storyTitle,
+            'character_path_ok': pathRaw != null,
+            'updated_at_utc': DateTime.now().toUtc().toIso8601String(),
+          };
+          await LokaraWorldBundleStore.saveLayerOutput(
+            dataRoot,
+            pid,
+            approved.worldId,
+            step.layerId,
+            outPayload,
+          );
+          stepWatch.stop();
+          steps[i] = step.copyWith(
+            status: LokaraWorldStepStatus.checkpointed,
+            usedModelId: 'system_tts_rig',
+            outputPath:
+                'worlds/${approved.worldId}/layers/${step.layerId}.json',
+            elapsedMs: stepWatch.elapsedMilliseconds,
+            outputSummary:
+                'Motion path validated (${pathRaw != null ? 'Rust IK' : 'queued'}) · narration cue saved (TTS audio adapter pending).',
+          );
+          setState(() {
+            _buildActiveStepFraction = 1.0;
+            _plan = _plan!.copyWith(executionSteps: List.from(steps));
+          });
+          await persistProgress(i, _activePhaseText);
+          continue;
+        }
+
+        // Layer: Final Google Filament 1.82.0 PBR World Assembly & Live Handoff.
+        if (step.assignedModelId == 'pbr_world_assembler') {
+          final stepWatch = Stopwatch()..start();
+          steps[i] = step.copyWith(
+            status: LokaraWorldStepStatus.running,
+            usedModelId: 'pbr_world_assembler',
+          );
+          setState(() {
+            _buildTransitionLabel = _transitionText('Filament 1.82.0 PBR');
+            _activePhaseText =
+                'Assembling ${_theme.title} Google Filament PBR world...';
+            _buildActiveStepFraction = 0.55;
+            _plan = _plan!.copyWith(executionSteps: List.from(steps));
+          });
+          final updatedPlan = _plan!.copyWith(executionSteps: List.from(steps));
+          await LokaraWorldBundleStore.savePbrBundle(
+            dataRoot,
+            pid,
+            updatedPlan,
+          );
+          if (activeGlbPath != null && File(activeGlbPath).existsSync()) {
+            await LokaraPlatformChannels.loadGlbAsset(activeGlbPath);
+          }
+          await LokaraPlatformChannels.applyWorldPbrBundle(
+            themeId: updatedPlan.theme.id,
+            environmentMood: envMood,
+            sunElevationDeg: sunEl,
+            fogDensity: fogDens,
+            toneMapping: updatedPlan.theme.defaultToneMapping,
+            shadowsEnabled: true,
+          );
+          stepWatch.stop();
+          steps[i] = steps[i].copyWith(
+            status: LokaraWorldStepStatus.checkpointed,
+            usedModelId: 'pbr_world_assembler',
+            elapsedMs: stepWatch.elapsedMilliseconds,
+            outputSummary:
+                'Assembled ${updatedPlan.theme.renderingProfile} PBR scene${activeGlbPath != null ? ' with world.glb' : ''}, ACES lighting, PCF shadows & height fog.',
+            outputPath:
+                'worlds/${updatedPlan.worldId}/scene/world_pbr_bundle.json',
+          );
+          setState(() {
+            _buildActiveStepFraction = 1.0;
+            _plan = _plan!.copyWith(executionSteps: List.from(steps));
+          });
+          await persistProgress(i, _activePhaseText);
+          continue;
+        }
+
+        // Ensure the assigned AI model is runnable & READY on device.
+        var targetId = step.assignedModelId;
+        final roleContract = LokaraSpecialistRoleContract.forLayer(
+          step.layerId,
+        );
+        if (roleContract != null && roleContract.llmOnly) {
+          final currentMeta = _models.findById(targetId);
+          if (currentMeta == null || currentMeta.runtimeId != 'llama.cpp') {
+            final rosterSnap = LokaraWorldGenRequest.buildRoster(_models);
+            final healedId =
+                LokaraCategoryModelResolver.readyModelForCategory(
+                  rosterSnap,
+                  'World',
+                ) ??
+                LokaraCategoryModelResolver.readyModelForCategory(
+                  rosterSnap,
+                  'Story',
+                );
+            if (healedId != null) {
+              targetId = healedId;
+              steps[i] = step.copyWith(assignedModelId: healedId);
+            }
+          }
+        }
+        final targetMeta = _models.findById(targetId);
+        final targetLoc = _models.locationFor(targetId);
+        final isGguf = targetMeta?.runtimeId == 'llama.cpp';
+        final isMnnDiffusion = targetMeta?.runtimeId == 'mnn_diffusion';
+        final isOnnxDepth =
+            !(roleContract?.llmOnly ?? false) &&
+            (targetId == 'depth_anything_v2_small' ||
+                targetId == 'midas_v2_1_small');
+        final isOnnxUpscale =
+            !(roleContract?.llmOnly ?? false) &&
+            (targetId == 'realesrgan_x4plus' ||
+                targetId == 'realesrgan_general_x4v3');
+
+        if (targetLoc != null && targetLoc.isInvalidFormat) {
+          steps[i] = step.copyWith(
+            status: LokaraWorldStepStatus.failed,
+            usedModelId: targetId,
+            error: targetLoc.statusReason.isNotEmpty
+                ? targetLoc.statusReason
+                : '${targetMeta?.displayName ?? targetId} failed format validation (${targetLoc.status.name}). Replace it in Model Hub.',
+          );
+          setState(
+            () => _plan = _plan!.copyWith(executionSteps: List.from(steps)),
+          );
+          await persistProgress(
+            i,
+            'Blocked: $targetId (${targetLoc.status.name})',
+          );
+          continue;
+        }
+
+        if ((!isGguf && !isMnnDiffusion && !isOnnxDepth && !isOnnxUpscale) ||
+            !_models.isInstalled(targetId)) {
+          steps[i] = step.copyWith(status: LokaraWorldStepStatus.waitingModel);
+          setState(
+            () => _plan = _plan!.copyWith(executionSteps: List.from(steps)),
+          );
+          final choice = await _showMissingModelSheet(
+            targetModelId: targetId,
+            roleLabel: step.title,
+            allowSkip: true,
+          );
+          if (!mounted) return;
+          if (choice == null || choice == '__SKIP__') {
+            steps[i] = step.copyWith(
+              status: LokaraWorldStepStatus.skipped,
+              outputSummary:
+                  (!isGguf && !isMnnDiffusion && !isOnnxDepth && !isOnnxUpscale)
+                  ? 'Skipped (native adapter pending for ${targetMeta?.displayName ?? targetId}).'
+                  : 'Skipped by user (category model unavailable).',
+            );
+            setState(
+              () => _plan = _plan!.copyWith(executionSteps: List.from(steps)),
+            );
+            await persistProgress(i, 'Skipped ${step.title}');
+            continue;
+          }
+          targetId = choice;
+        }
+
+        final activeMeta = _models.findById(targetId);
+        if (isMnnDiffusion) {
+          final outPng = '$bundlePath/plates/sd15_plate.png';
+          final taskId = 'mnn_${i}_${DateTime.now().millisecondsSinceEpoch}';
+          final comp = Completer<LokaraAiRuntimeEvent>();
+          final biomeCue = approved.worldSpecs['biome']?.toString() ?? '';
+          final geoCue = approved.worldSpecs['terrain']?.toString() ?? '';
+          final summary = approved.logline.trim().isNotEmpty
+              ? approved.logline.trim()
+              : approved.worldName.trim();
+          final promptParts = <String>[
+            'ultra photorealistic wide 35mm DSLR photograph of ${approved.worldName}',
+            summary,
+            if (biomeCue.isNotEmpty) biomeCue,
+            if (geoCue.isNotEmpty) geoCue,
+            if (approved.atmosphereNotes.isNotEmpty) approved.atmosphereNotes,
+            'natural global illumination, wet rock strata, dense organic foliage, ACES filmic lighting, zero cartoon, zero low poly',
+          ];
+          final prompt = promptParts.join(', ');
+          setState(() {
+            _activeTaskId = taskId;
+            _activeTaskCompleter = comp;
+            _buildTransitionLabel = _transitionText(
+              activeMeta?.displayName ?? targetId,
+            );
+            _activePhaseText =
+                'Loading ${activeMeta?.displayName ?? targetId} (MNN 3.2.0 SD 1.5, sequential RAM)...';
+            _buildActiveStepFraction = 0.15;
+            steps[i] = step.copyWith(
+              status: LokaraWorldStepStatus.loading,
+              usedModelId: targetId,
+            );
+            _plan = _plan!.copyWith(executionSteps: List.from(steps));
+          });
+          try {
+            await LokaraAiRuntimeClient.runMnnDiffusion(
+              taskId: taskId,
+              modelId: targetId,
+              prompt: prompt,
+              outputPath: outPng,
+              steps: 6,
+            );
+            final ev = await comp.future.timeout(
+              const Duration(minutes: 45),
+              onTimeout: () => LokaraAiRuntimeEvent(
+                type: 'error',
+                taskId: taskId,
+                modelId: targetId,
+                message: 'SD 1.5 diffusion timed out after 45 minutes.',
+              ),
+            );
+            if (!mounted) return;
+            if (ev.type == 'completed' && File(outPng).existsSync()) {
+              _builtVistaPath = outPng;
+              steps[i] = step.copyWith(
+                status: LokaraWorldStepStatus.checkpointed,
+                usedModelId: targetId,
+                outputPath: ev.outputPath ?? outPng,
+                elapsedMs: ev.elapsedMs,
+                outputSummary: 'Photoreal SD 1.5 plate generated via MNN 3.2.0 & unloaded from RAM.',
+              );
+            } else {
+              steps[i] = step.copyWith(
+                status: LokaraWorldStepStatus.failed,
+                usedModelId: targetId,
+                error: ev.message ?? 'MNN SD 1.5 diffusion failed.',
+              );
+            }
+          } catch (e) {
+            steps[i] = step.copyWith(
+              status: LokaraWorldStepStatus.failed,
+              usedModelId: targetId,
+              error: e.toString(),
+            );
+          }
+          _lastUnloadedModelId = targetId;
+          setState(() {
+            _buildActiveStepFraction = 1.0;
+            _plan = _plan!.copyWith(executionSteps: List.from(steps));
+          });
+          await persistProgress(i, _activePhaseText);
+          continue;
+        }
+        if (isOnnxUpscale &&
+            (targetId == 'realesrgan_x4plus' ||
+                targetId == 'realesrgan_general_x4v3')) {
+          if (lastVistaImagePath == null) {
+            steps[i] = step.copyWith(
+              status: LokaraWorldStepStatus.skipped,
+              outputSummary:
+                  'Skipped: key vista PNG plate unavailable for 4× upscaling.',
+            );
+            setState(
+              () => _plan = _plan!.copyWith(executionSteps: List.from(steps)),
+            );
+            await persistProgress(i, 'Skipped 4× upscale (no vista PNG)');
+            continue;
+          }
+          final outPng = '$bundlePath/plates/key_vista_4x.png';
+          final taskId =
+              'upscale_${i}_${DateTime.now().millisecondsSinceEpoch}';
+          final comp = Completer<LokaraAiRuntimeEvent>();
+          setState(() {
+            _activeTaskId = taskId;
+            _activeTaskCompleter = comp;
+            _buildTransitionLabel = _transitionText(
+              activeMeta?.displayName ?? targetId,
+            );
+            _activePhaseText =
+                'Upscaling vista 4× with ${activeMeta?.displayName ?? targetId} (ONNX)...';
+            _buildActiveStepFraction = 0.25;
+            steps[i] = step.copyWith(
+              status: LokaraWorldStepStatus.loading,
+              usedModelId: targetId,
+            );
+            _plan = _plan!.copyWith(executionSteps: List.from(steps));
+          });
+          try {
+            await LokaraAiRuntimeClient.runOnnxUpscale(
+              taskId: taskId,
+              modelId: targetId,
+              inputImagePath: lastVistaImagePath,
+              outputPath: outPng,
+            );
+            final ev = await comp.future;
+            if (!mounted) return;
+            if (ev.type == 'completed') {
+              _builtUpscaledPath = ev.outputPath ?? outPng;
+              steps[i] = step.copyWith(
+                status: LokaraWorldStepStatus.checkpointed,
+                usedModelId: targetId,
+                outputPath: ev.outputPath ?? outPng,
+                elapsedMs: ev.elapsedMs,
+                outputSummary:
+                    '4× ONNX super-resolution plate saved & session unloaded.',
+              );
+            } else {
+              steps[i] = step.copyWith(
+                status: LokaraWorldStepStatus.failed,
+                error: ev.message ?? 'Upscale inference failed.',
               );
             }
           } catch (e) {
             steps[i] = step.copyWith(
               status: LokaraWorldStepStatus.failed,
               error: e.toString(),
-              elapsedMs: stepWatch.elapsedMilliseconds,
             );
           }
-        } else {
-          steps[i] = step.copyWith(
-            status: LokaraWorldStepStatus.skipped,
-            elapsedMs: stepWatch.elapsedMilliseconds,
-            outputSummary: 'Skipped on non-native host (run APK on Android arm64 to export world.glb).',
-          );
+          _lastUnloadedModelId = targetId;
+          setState(() {
+            _buildActiveStepFraction = 1.0;
+            _plan = _plan!.copyWith(executionSteps: List.from(steps));
+          });
+          await persistProgress(i, _activePhaseText);
+          continue;
         }
-        _lastUnloadedModelId = 'lokara_core';
-        setState(() {
-          _buildActiveStepFraction = 1.0;
-          _plan = _plan!.copyWith(executionSteps: List.from(steps));
-        });
-        await persistProgress(i, _activePhaseText);
-        continue;
-      }
 
-      // Layer: Real Filament key-vista snapshot PNG capture for ONNX 4x & Depth.
-      if (step.assignedModelId == 'filament_vista_capture') {
-        final stepWatch = Stopwatch()..start();
-        final outVista = '$bundlePath/plates/key_vista.png';
-        steps[i] = step.copyWith(
-          status: LokaraWorldStepStatus.running,
-          usedModelId: 'filament_vista_capture',
-        );
-        setState(() {
-          _buildTransitionLabel = _transitionText('Filament 1.82.0 Snapshot');
-          _activePhaseText =
-              'Rendering live Filament camera vista to plates/key_vista.png...';
-          _buildActiveStepFraction = 0.40;
-          _plan = _plan!.copyWith(executionSteps: List.from(steps));
-        });
-        bool captured = false;
-        String? captureErr;
-        if (activeGlbPath != null && File(activeGlbPath).existsSync()) {
-          final offRes = await LokaraPlatformChannels.captureGlbVista(
-            glbPath: activeGlbPath,
-            outputPath: outVista,
-            environmentMood: envMood,
-            sunElevationDeg: sunEl,
-            fogDensity: fogDens,
-            toneMapping: _plan!.theme.defaultToneMapping,
-          );
-          if (offRes != null) {
-            captured = offRes['ok'] == true && File(outVista).existsSync();
-            captureErr = offRes['error']?.toString();
+        if (isOnnxDepth &&
+            (targetId == 'depth_anything_v2_small' ||
+                targetId == 'midas_v2_1_small')) {
+          if (lastVistaImagePath == null) {
+            steps[i] = step.copyWith(
+              status: LokaraWorldStepStatus.skipped,
+              outputSummary: 'Skipped: key vista PNG plate unavailable for depth relief extraction.',
+            );
+            setState(
+              () => _plan = _plan!.copyWith(executionSteps: List.from(steps)),
+            );
+            await persistProgress(i, 'Skipped depth map (no vista PNG)');
+            continue;
           }
-        }
-        if (!captured) {
-          final previewState = _previewKey.currentState;
-          if (previewState != null) {
-            captured = await previewState.captureSnapshot(outVista);
-          } else {
-            captured = await LokaraPlatformChannels.captureViewportSnapshot(
-              outVista,
+          final outPng = '$bundlePath/maps/depth_relief.png';
+          final taskId = 'depth_${i}_${DateTime.now().millisecondsSinceEpoch}';
+          final comp = Completer<LokaraAiRuntimeEvent>();
+          setState(() {
+            _activeTaskId = taskId;
+            _activeTaskCompleter = comp;
+            _buildTransitionLabel = _transitionText(
+              activeMeta?.displayName ?? targetId,
+            );
+            _activePhaseText =
+                'Extracting depth map with ${activeMeta?.displayName ?? targetId}...';
+            _buildActiveStepFraction = 0.28;
+            steps[i] = step.copyWith(
+              status: LokaraWorldStepStatus.loading,
+              usedModelId: targetId,
+            );
+            _plan = _plan!.copyWith(executionSteps: List.from(steps));
+          });
+          try {
+            await LokaraAiRuntimeClient.runOnnxDepth(
+              taskId: taskId,
+              modelId: targetId,
+              inputImagePath: lastVistaImagePath,
+              outputPath: outPng,
+            );
+            final ev = await comp.future;
+            if (!mounted) return;
+            if (ev.type == 'completed') {
+              _builtDepthPath = ev.outputPath ?? outPng;
+              steps[i] = step.copyWith(
+                status: LokaraWorldStepStatus.checkpointed,
+                usedModelId: targetId,
+                outputPath: ev.outputPath ?? outPng,
+                elapsedMs: ev.elapsedMs,
+                outputSummary:
+                    'ONNX depth relief map saved & session unloaded.',
+              );
+            } else {
+              steps[i] = step.copyWith(
+                status: LokaraWorldStepStatus.failed,
+                error: ev.message ?? 'Depth inference failed.',
+              );
+            }
+          } catch (e) {
+            steps[i] = step.copyWith(
+              status: LokaraWorldStepStatus.failed,
+              error: e.toString(),
             );
           }
-        }
-        stepWatch.stop();
-        if (captured && File(outVista).existsSync()) {
-          lastVistaImagePath = outVista;
-          _builtVistaPath = outVista;
-          steps[i] = step.copyWith(
-            status: LokaraWorldStepStatus.checkpointed,
-            usedModelId: 'filament_vista_capture',
-            outputPath: outVista,
-            elapsedMs: stepWatch.elapsedMilliseconds,
-            outputSummary:
-                'Captured establishing PBR frame to plates/key_vista.png.',
-          );
-        } else {
-          final probe = await LokaraPlatformChannels.probeFilamentStatus();
-          final reason = (captureErr != null && captureErr.isNotEmpty)
-              ? captureErr
-              : probe?['initError']?.toString();
-          steps[i] = step.copyWith(
-            status: LokaraWorldStepStatus.skipped,
-            elapsedMs: stepWatch.elapsedMilliseconds,
-            outputSummary: (reason != null && reason.isNotEmpty)
-                ? 'Viewport capture skipped: $reason'
-                : 'Viewport capture skipped (no active Android GPU surface).',
-          );
-        }
-        setState(() {
-          _buildActiveStepFraction = 1.0;
-          _plan = _plan!.copyWith(executionSteps: List.from(steps));
-        });
-        await persistProgress(i, _activePhaseText);
-        continue;
-      }
-
-      // Layer: Rust character path/IK validation + narration cue (never blocks on missing TTS).
-      if (step.assignedModelId == 'system_tts_rig' ||
-          (step.layerId == 'animation_narration' &&
-              step.assignedModelId == 'kokoro_82m')) {
-        final stepWatch = Stopwatch()..start();
-        final voiceReady = _models.isInstalled('kokoro_82m');
-        final usedVoice = voiceReady ? 'kokoro_82m' : 'android_system_tts';
-        steps[i] = step.copyWith(
-          status: LokaraWorldStepStatus.running,
-          usedModelId: usedVoice,
-        );
-        setState(() {
-          _buildTransitionLabel = _transitionText(
-            voiceReady
-                ? 'Rust IK + Kokoro 82M cue'
-                : 'Rust IK + System TTS cue',
-          );
-          _activePhaseText = 'Validating motion path & narration cue...';
-          _buildActiveStepFraction = 0.5;
-          _plan = _plan!.copyWith(executionSteps: List.from(steps));
-        });
-        final pathRaw = LokaraNativeBridge.instance.tryRunCharacterPathDemo(
-          LokaraWorldGenPlan.stableSeedFromId(approved.worldId),
-        );
-        final outPayload = <String, dynamic>{
-          'layer_id': step.layerId,
-          'voice_engine': usedVoice,
-          'narration_text': approved.logline.isNotEmpty
-              ? approved.logline
-              : approved.storyTitle,
-          'character_path_ok': pathRaw != null,
-          'updated_at_utc': DateTime.now().toUtc().toIso8601String(),
-        };
-        await LokaraWorldBundleStore.saveLayerOutput(
-          dataRoot,
-          pid,
-          approved.worldId,
-          step.layerId,
-          outPayload,
-        );
-        stepWatch.stop();
-        steps[i] = step.copyWith(
-          status: LokaraWorldStepStatus.checkpointed,
-          usedModelId: usedVoice,
-          outputPath: 'worlds/${approved.worldId}/layers/${step.layerId}.json',
-          elapsedMs: stepWatch.elapsedMilliseconds,
-          outputSummary:
-              'Motion path validated (${pathRaw != null ? 'Rust IK' : 'queued'}) · narration ready ($usedVoice).',
-        );
-        setState(() {
-          _buildActiveStepFraction = 1.0;
-          _plan = _plan!.copyWith(executionSteps: List.from(steps));
-        });
-        await persistProgress(i, _activePhaseText);
-        continue;
-      }
-
-      // Layer: Final Google Filament 1.82.0 PBR World Assembly & Live Handoff.
-      if (step.assignedModelId == 'pbr_world_assembler') {
-        final stepWatch = Stopwatch()..start();
-        steps[i] = step.copyWith(
-          status: LokaraWorldStepStatus.running,
-          usedModelId: 'pbr_world_assembler',
-        );
-        setState(() {
-          _buildTransitionLabel = _transitionText('Filament 1.82.0 PBR');
-          _activePhaseText =
-              'Assembling ${_theme.title} Google Filament PBR world...';
-          _buildActiveStepFraction = 0.55;
-          _plan = _plan!.copyWith(executionSteps: List.from(steps));
-        });
-        final updatedPlan = _plan!.copyWith(executionSteps: List.from(steps));
-        await LokaraWorldBundleStore.savePbrBundle(dataRoot, pid, updatedPlan);
-        if (activeGlbPath != null && File(activeGlbPath).existsSync()) {
-          await LokaraPlatformChannels.loadGlbAsset(activeGlbPath);
-        }
-        await LokaraPlatformChannels.applyWorldPbrBundle(
-          themeId: updatedPlan.theme.id,
-          environmentMood: envMood,
-          sunElevationDeg: sunEl,
-          fogDensity: fogDens,
-          toneMapping: updatedPlan.theme.defaultToneMapping,
-          shadowsEnabled: true,
-        );
-        stepWatch.stop();
-        steps[i] = steps[i].copyWith(
-          status: LokaraWorldStepStatus.checkpointed,
-          usedModelId: 'pbr_world_assembler',
-          elapsedMs: stepWatch.elapsedMilliseconds,
-          outputSummary:
-              'Assembled ${updatedPlan.theme.renderingProfile} PBR scene${activeGlbPath != null ? ' with world.glb' : ''}, ACES lighting, PCF shadows & height fog.',
-          outputPath:
-              'worlds/${updatedPlan.worldId}/scene/world_pbr_bundle.json',
-        );
-        setState(() {
-          _buildActiveStepFraction = 1.0;
-          _plan = _plan!.copyWith(executionSteps: List.from(steps));
-        });
-        await persistProgress(i, _activePhaseText);
-        continue;
-      }
-
-      // Ensure the assigned AI model is runnable & READY on device.
-      var targetId = step.assignedModelId;
-      final targetMeta = _models.findById(targetId);
-      final isGguf = targetMeta?.runtimeId == 'llama.cpp';
-      final isOnnxDepth =
-          targetId == 'depth_anything_v2_small' ||
-          targetId == 'midas_v2_1_small';
-      final isOnnxUpscale =
-          targetId == 'realesrgan_x4plus' ||
-          targetId == 'realesrgan_general_x4v3';
-
-      if ((!isGguf && !isOnnxDepth && !isOnnxUpscale) ||
-          !_models.isInstalled(targetId)) {
-        steps[i] = step.copyWith(status: LokaraWorldStepStatus.waitingModel);
-        setState(
-          () => _plan = _plan!.copyWith(executionSteps: List.from(steps)),
-        );
-        final choice = await _showMissingModelSheet(
-          targetModelId: targetId,
-          roleLabel: step.title,
-          allowSkip: true,
-        );
-        if (!mounted) return;
-        if (choice == null || choice == '__SKIP__') {
-          steps[i] = step.copyWith(
-            status: LokaraWorldStepStatus.skipped,
-            outputSummary: (!isGguf && !isOnnxDepth && !isOnnxUpscale)
-                ? 'Skipped (native adapter pending for ${targetMeta?.displayName ?? targetId}).'
-                : 'Skipped by user (category model unavailable).',
-          );
-          setState(
-            () => _plan = _plan!.copyWith(executionSteps: List.from(steps)),
-          );
-          await persistProgress(i, 'Skipped ${step.title}');
+          _lastUnloadedModelId = targetId;
+          setState(() {
+            _buildActiveStepFraction = 1.0;
+            _plan = _plan!.copyWith(executionSteps: List.from(steps));
+          });
+          await persistProgress(i, _activePhaseText);
           continue;
         }
-        targetId = choice;
-      }
 
-      final activeMeta = _models.findById(targetId);
-      if (isOnnxUpscale &&
-          (targetId == 'realesrgan_x4plus' ||
-              targetId == 'realesrgan_general_x4v3')) {
-        if (lastVistaImagePath == null) {
-          steps[i] = step.copyWith(
-            status: LokaraWorldStepStatus.skipped,
-            outputSummary:
-                'Skipped: key vista PNG plate unavailable for 4× upscaling.',
-          );
-          setState(
-            () => _plan = _plan!.copyWith(executionSteps: List.from(steps)),
-          );
-          await persistProgress(i, 'Skipped 4× upscale (no vista PNG)');
-          continue;
-        }
-        final outPng = '$bundlePath/plates/key_vista_4x.png';
-        final taskId = 'upscale_${i}_${DateTime.now().millisecondsSinceEpoch}';
+        // Real sequential llama.cpp GGUF layer execution (builds on approved story + unloads!).
+        final taskId = 'layer_${i}_${DateTime.now().millisecondsSinceEpoch}';
         final comp = Completer<LokaraAiRuntimeEvent>();
+        _streamedText.clear();
         setState(() {
           _activeTaskId = taskId;
           _activeTaskCompleter = comp;
@@ -1206,37 +1493,79 @@ class _WorldGeneratorPipelineScreenState
             activeMeta?.displayName ?? targetId,
           );
           _activePhaseText =
-              'Upscaling vista 4× with ${activeMeta?.displayName ?? targetId} (ONNX)...';
-          _buildActiveStepFraction = 0.25;
+              'Loading ${activeMeta?.displayName ?? targetId} for "${step.title}"...';
+          _buildActiveStepFraction = 0.06;
           steps[i] = step.copyWith(
             status: LokaraWorldStepStatus.loading,
             usedModelId: targetId,
           );
           _plan = _plan!.copyWith(executionSteps: List.from(steps));
         });
+
+        final compactSpecs = approved.worldSpecs.isNotEmpty
+            ? jsonEncode(approved.worldSpecs)
+            : '{}';
+        final roleSummary = step.effectiveRolePurpose;
+        final layerUserPrompt =
+            'World: ${approved.worldName} (${approved.theme.title}, profile=${approved.theme.renderingProfile}, disallow_low_poly=${approved.theme.disallowLowPoly})\n'
+            'Layer: ${step.title} (${step.layerId})\n'
+            'Role & Purpose: ${roleSummary.isNotEmpty ? roleSummary : "Specialist environment director"}\n'
+            'Approved Story Summary: ${approved.logline}\n'
+            'Atmosphere & Light: ${approved.atmosphereNotes}\n'
+            'Existing Approved Specs: $compactSpecs\n'
+            'Hyper-Detail Directive: ${step.promptPayload}\n'
+            'Expand this layer aggressively with real numeric scales, densities, surface weathering, PBR roughness/metallic values, flora/geology details, and palette hex cues. Return ONLY compact valid JSON.';
+
         try {
-          await LokaraAiRuntimeClient.runOnnxUpscale(
+          await LokaraAiRuntimeClient.runLlm(
             taskId: taskId,
             modelId: targetId,
-            inputImagePath: lastVistaImagePath,
-            outputPath: outPng,
+            systemPrompt: LokaraWorldGenGrammar.specialistLayerSystemPrompt,
+            userPrompt: layerUserPrompt,
+            grammar: '',
+            maxTokens: 1024,
+            contextTokens: 3072,
+            temperature: 0.3,
           );
-          final ev = await comp.future;
+          final done = await comp.future;
           if (!mounted) return;
-          if (ev.type == 'completed') {
-            _builtUpscaledPath = ev.outputPath ?? outPng;
+          if (done.type == 'completed') {
+            final text = (done.outputText?.trim().isNotEmpty == true)
+                ? done.outputText!.trim()
+                : _streamedText.toString();
+            await LokaraWorldBundleStore.saveLayerOutput(
+              dataRoot,
+              pid,
+              approved.worldId,
+              step.layerId,
+              {
+                'layer_id': step.layerId,
+                'model_id': targetId,
+                'elapsed_ms': done.elapsedMs,
+                'peak_rss_mb': done.peakRssMb,
+                'output_text': text,
+              },
+            );
             steps[i] = step.copyWith(
               status: LokaraWorldStepStatus.checkpointed,
               usedModelId: targetId,
-              outputPath: ev.outputPath ?? outPng,
-              elapsedMs: ev.elapsedMs,
+              elapsedMs: done.elapsedMs,
+              peakRssMb: done.peakRssMb,
               outputSummary:
-                  '4× ONNX super-resolution plate saved & session unloaded.',
+                  '${done.tokensGenerated} tokens · checkpointed & unloaded (${done.peakRssMb} MB peak RSS).',
+              outputPath:
+                  'worlds/${approved.worldId}/layers/${step.layerId}.json',
+            );
+          } else if (done.type == 'cancelled') {
+            _cancelRequested = true;
+            steps[i] = step.copyWith(
+              status: LokaraWorldStepStatus.pending,
+              outputSummary: 'Paused by user.',
             );
           } else {
             steps[i] = step.copyWith(
               status: LokaraWorldStepStatus.failed,
-              error: ev.message ?? 'Upscale inference failed.',
+              error: done.message ?? 'Layer generation failed.',
             );
           }
         } catch (e) {
@@ -1251,171 +1580,9 @@ class _WorldGeneratorPipelineScreenState
           _plan = _plan!.copyWith(executionSteps: List.from(steps));
         });
         await persistProgress(i, _activePhaseText);
-        continue;
       }
-
-      if (isOnnxDepth &&
-          (targetId == 'depth_anything_v2_small' ||
-              targetId == 'midas_v2_1_small')) {
-        if (lastVistaImagePath == null) {
-          steps[i] = step.copyWith(
-            status: LokaraWorldStepStatus.skipped,
-            outputSummary: 'Skipped: key vista PNG plate unavailable for depth relief extraction.',
-          );
-          setState(
-            () => _plan = _plan!.copyWith(executionSteps: List.from(steps)),
-          );
-          await persistProgress(i, 'Skipped depth map (no vista PNG)');
-          continue;
-        }
-        final outPng = '$bundlePath/maps/depth_relief.png';
-        final taskId = 'depth_${i}_${DateTime.now().millisecondsSinceEpoch}';
-        final comp = Completer<LokaraAiRuntimeEvent>();
-        setState(() {
-          _activeTaskId = taskId;
-          _activeTaskCompleter = comp;
-          _buildTransitionLabel = _transitionText(
-            activeMeta?.displayName ?? targetId,
-          );
-          _activePhaseText =
-              'Extracting depth map with ${activeMeta?.displayName ?? targetId}...';
-          _buildActiveStepFraction = 0.28;
-          steps[i] = step.copyWith(
-            status: LokaraWorldStepStatus.loading,
-            usedModelId: targetId,
-          );
-          _plan = _plan!.copyWith(executionSteps: List.from(steps));
-        });
-        try {
-          await LokaraAiRuntimeClient.runOnnxDepth(
-            taskId: taskId,
-            modelId: targetId,
-            inputImagePath: lastVistaImagePath,
-            outputPath: outPng,
-          );
-          final ev = await comp.future;
-          if (!mounted) return;
-          if (ev.type == 'completed') {
-            _builtDepthPath = ev.outputPath ?? outPng;
-            steps[i] = step.copyWith(
-              status: LokaraWorldStepStatus.checkpointed,
-              usedModelId: targetId,
-              outputPath: ev.outputPath ?? outPng,
-              elapsedMs: ev.elapsedMs,
-              outputSummary: 'ONNX depth relief map saved & session unloaded.',
-            );
-          } else {
-            steps[i] = step.copyWith(
-              status: LokaraWorldStepStatus.failed,
-              error: ev.message ?? 'Depth inference failed.',
-            );
-          }
-        } catch (e) {
-          steps[i] = step.copyWith(
-            status: LokaraWorldStepStatus.failed,
-            error: e.toString(),
-          );
-        }
-        _lastUnloadedModelId = targetId;
-        setState(() {
-          _buildActiveStepFraction = 1.0;
-          _plan = _plan!.copyWith(executionSteps: List.from(steps));
-        });
-        await persistProgress(i, _activePhaseText);
-        continue;
-      }
-
-      // Real sequential llama.cpp GGUF layer execution (builds on approved story + unloads!).
-      final taskId = 'layer_${i}_${DateTime.now().millisecondsSinceEpoch}';
-      final comp = Completer<LokaraAiRuntimeEvent>();
-      _streamedText.clear();
-      setState(() {
-        _activeTaskId = taskId;
-        _activeTaskCompleter = comp;
-        _buildTransitionLabel = _transitionText(
-          activeMeta?.displayName ?? targetId,
-        );
-        _activePhaseText =
-            'Loading ${activeMeta?.displayName ?? targetId} for "${step.title}"...';
-        _buildActiveStepFraction = 0.06;
-        steps[i] = step.copyWith(
-          status: LokaraWorldStepStatus.loading,
-          usedModelId: targetId,
-        );
-        _plan = _plan!.copyWith(executionSteps: List.from(steps));
-      });
-
-      final layerUserPrompt =
-          'World: ${approved.worldName} (${approved.theme.title}, disallow_low_poly=${approved.theme.disallowLowPoly})\n'
-          'Layer: ${step.title} (${step.layerId})\n'
-          'Approved Story Summary: ${approved.logline}\n'
-          'Directive: ${step.promptPayload}\n'
-          'Return compact JSON with concrete coordinates, PBR materials, roughness, flora, and lighting values.';
-
-      try {
-        await LokaraAiRuntimeClient.runLlm(
-          taskId: taskId,
-          modelId: targetId,
-          systemPrompt: 'You are a specialist 3D environment agent contributing one layer to an approved world. Respond strictly with compact valid JSON.',
-          userPrompt: layerUserPrompt,
-          grammar: '',
-          maxTokens: 640,
-          contextTokens: 2048,
-          temperature: 0.3,
-        );
-        final done = await comp.future;
-        if (!mounted) return;
-        if (done.type == 'completed') {
-          final text = (done.outputText?.trim().isNotEmpty == true)
-              ? done.outputText!.trim()
-              : _streamedText.toString();
-          await LokaraWorldBundleStore.saveLayerOutput(
-            dataRoot,
-            pid,
-            approved.worldId,
-            step.layerId,
-            {
-              'layer_id': step.layerId,
-              'model_id': targetId,
-              'elapsed_ms': done.elapsedMs,
-              'peak_rss_mb': done.peakRssMb,
-              'output_text': text,
-            },
-          );
-          steps[i] = step.copyWith(
-            status: LokaraWorldStepStatus.checkpointed,
-            usedModelId: targetId,
-            elapsedMs: done.elapsedMs,
-            peakRssMb: done.peakRssMb,
-            outputSummary:
-                '${done.tokensGenerated} tokens · checkpointed & unloaded (${done.peakRssMb} MB peak RSS).',
-            outputPath:
-                'worlds/${approved.worldId}/layers/${step.layerId}.json',
-          );
-        } else if (done.type == 'cancelled') {
-          _cancelRequested = true;
-          steps[i] = step.copyWith(
-            status: LokaraWorldStepStatus.pending,
-            outputSummary: 'Paused by user.',
-          );
-        } else {
-          steps[i] = step.copyWith(
-            status: LokaraWorldStepStatus.failed,
-            error: done.message ?? 'Layer generation failed.',
-          );
-        }
-      } catch (e) {
-        steps[i] = step.copyWith(
-          status: LokaraWorldStepStatus.failed,
-          error: e.toString(),
-        );
-      }
-      _lastUnloadedModelId = targetId;
-      setState(() {
-        _buildActiveStepFraction = 1.0;
-        _plan = _plan!.copyWith(executionSteps: List.from(steps));
-      });
-      await persistProgress(i, _activePhaseText);
+    } finally {
+      await LokaraAiRuntimeClient.endPipelineSession();
     }
 
     _stopBuildClock();
@@ -1430,15 +1597,20 @@ class _WorldGeneratorPipelineScreenState
     });
     final hasRealGlb =
         activeGlbPath != null && File(activeGlbPath).existsSync();
+    final failedLayers = steps
+        .where((s) => s.status == LokaraWorldStepStatus.failed)
+        .length;
     _saveDraftSession(
       status: _cancelRequested
           ? LokaraWorkStatus.draft
           : LokaraWorkStatus.readyToReview,
       message: _cancelRequested
           ? 'Build paused — completed layers saved.'
-          : (hasRealGlb
-                ? '3D PBR World (.glb) ready for review'
-                : 'Needs 3D build — world.glb not generated yet'),
+          : (!hasRealGlb
+                ? 'Needs 3D build — world.glb not generated yet'
+                : (failedLayers > 0
+                      ? 'Partial build — $failedLayers layer${failedLayers == 1 ? '' : 's'} failed'
+                      : '3D PBR World (.glb) ready for review')),
       progress: _cancelRequested
           ? LokaraWorldBuildEtaEstimator.overallProgress(steps: steps)
           : (hasRealGlb ? 1.0 : 0.85),
@@ -2680,17 +2852,19 @@ class _WorldGeneratorPipelineScreenState
           ),
         );
       } else {
-        messenger.showSnackBar(
-          SnackBar(
-            content: Text(
-              ev.message ??
-                  'MNN SD 1.5 generation failed (${ev.code ?? "error"}).',
-            ),
-          ),
-        );
+        final errText =
+            ev.message ??
+            'MNN SD 1.5 generation failed (${ev.code ?? "error"}).';
+        setState(() {
+          _activePhaseText = 'SD 1.5 skipped/failed: $errText';
+        });
+        messenger.showSnackBar(SnackBar(content: Text(errText)));
       }
     } catch (e) {
       if (mounted) {
+        setState(() {
+          _activePhaseText = 'SD 1.5 error: $e';
+        });
         messenger.showSnackBar(SnackBar(content: Text('MNN SD 1.5 error: $e')));
       }
     } finally {
@@ -2745,6 +2919,10 @@ class _WorldGeneratorPipelineScreenState
     final doneCount = plan.executionSteps
         .where((s) => s.status == LokaraWorldStepStatus.checkpointed)
         .length;
+    final failedCount = plan.executionSteps
+        .where((s) => s.status == LokaraWorldStepStatus.failed)
+        .length;
+    final isCleanSuccess = hasRealGlb && failedCount == 0;
     final rawLighting = plan.worldSpecs['lighting'];
     final lighting = rawLighting is Map
         ? Map<String, dynamic>.from(rawLighting)
@@ -2788,18 +2966,20 @@ class _WorldGeneratorPipelineScreenState
               Row(
                 children: [
                   Icon(
-                    hasRealGlb
+                    isCleanSuccess
                         ? Icons.verified_rounded
                         : Icons.warning_amber_rounded,
-                    color: hasRealGlb ? c.success : c.warning,
+                    color: isCleanSuccess ? c.success : c.warning,
                     size: 22,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
-                      hasRealGlb
-                          ? '${plan.worldName} Ready for Review'
-                          : '${plan.worldName} — 3D World Not Built Yet',
+                      !hasRealGlb
+                          ? '${plan.worldName} — 3D World Not Built Yet'
+                          : (failedCount > 0
+                                ? '${plan.worldName} — $failedCount Layer${failedCount == 1 ? '' : 's'} Failed'
+                                : '${plan.worldName} Ready for Review'),
                       style: Theme.of(context).textTheme.titleMedium?.copyWith(
                         color: c.heading,
                         fontWeight: FontWeight.w800,
@@ -2819,6 +2999,8 @@ class _WorldGeneratorPipelineScreenState
                     context,
                     '$doneCount/${plan.executionSteps.length} layers built',
                   ),
+                  if (failedCount > 0)
+                    _metaChip(context, '$failedCount failed'),
                   _metaChip(
                     context,
                     hasRealGlb ? 'world.glb ready' : 'world.glb missing',
@@ -3040,6 +3222,26 @@ class _WorldGeneratorPipelineScreenState
             style: Theme.of(context).textTheme.bodySmall
                 ?.copyWith(color: c.textSecondary, fontSize: 11),
           ),
+          if (step.effectiveRolePurpose.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Text(
+                'Purpose: ${step.effectiveRolePurpose}',
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: c.textPrimary, fontSize: 10.6),
+              ),
+            ),
+          if (step.promptPayload.trim().isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Text(
+                'Directive: ${step.promptPayload}',
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: c.textMuted, fontSize: 10.2),
+              ),
+            ),
           if (step.outputSummary != null)
             Padding(
               padding: const EdgeInsets.only(top: 3),

@@ -6052,7 +6052,7 @@ void main() {
     );
     expect(plan.fullNarrative, 'A wind-swept cliff at dusk.');
     expect(plan.minuteElements, contains('lichen, spray'));
-    expect(plan.executionSteps.length, 7);
+    expect(plan.executionSteps.length, 9);
     expect(plan.executionSteps.last.assignedModelId, 'pbr_world_assembler');
   });
 
@@ -6181,11 +6181,13 @@ void main() {
 
     expect(plan.fullNarrative, isNot(contains('models_id_caps_status')));
     expect(plan.fullNarrative, contains('granite cliffs'));
-    expect(plan.executionSteps.length, 7);
+    expect(plan.executionSteps.length, 9);
     expect(plan.executionSteps.map((s) => s.assignedModelId).toList(), [
+      'minicpm5_1b',
       'minicpm5_1b',
       'rust_world_builder',
       'filament_vista_capture',
+      'realistic_vision_v6_lcm',
       'realesrgan_x4plus',
       'depth_anything_v2_small',
       'system_tts_rig',
@@ -6628,5 +6630,277 @@ void main() {
       '${tmp.path}/projects/proj_1/worlds/coastal_scan_1.json',
     );
     expect(summaryFile.existsSync(), isTrue);
+  });
+
+  test('Jungle report regressions: quality-first resolver, WRONG_FORMAT/INCOMPATIBLE_BUNDLE detection, and safe JSON decode', () {
+    final wrongFormat = LokaraModelLocation.fromMap({
+      'modelId': 'realesrgan_x4plus',
+      'fileFormat': 'onnx',
+      'status': 'WRONG_FORMAT',
+      'reason': 'PyTorch archive instead of .onnx',
+    });
+    expect(wrongFormat.isReady, isFalse);
+    expect(wrongFormat.isInvalidFormat, isTrue);
+    expect(wrongFormat.needsRelink, isTrue);
+    expect(wrongFormat.statusReason, contains('PyTorch'));
+
+    final incompatibleMnn = LokaraModelLocation.fromMap({
+      'modelId': 'realistic_vision_v6_lcm',
+      'fileFormat': 'zip',
+      'status': 'INCOMPATIBLE_BUNDLE',
+      'reason': 'nezumi-ai layout incompatible with stock alibaba/MNN 3.2.0',
+    });
+    expect(incompatibleMnn.isReady, isFalse);
+    expect(incompatibleMnn.isInvalidFormat, isTrue);
+
+    const roster = [
+      LokaraRosterModelEntry(
+        modelId: 'granite_4_0_h_1b',
+        name: 'Granite 4.0 H 1B',
+        primaryCategory: 'Story',
+        categories: ['Story', 'World'],
+        capabilities: ['story'],
+        ramMb: 1100,
+        runtimeId: 'llama.cpp',
+        status: 'READY',
+        note: '',
+        hasVerifiedPin: true,
+      ),
+      LokaraRosterModelEntry(
+        modelId: 'ministral_3_3b',
+        name: 'Ministral 3 3B',
+        primaryCategory: 'Character',
+        categories: ['Character', 'Story', 'World'],
+        capabilities: ['character_design', 'story'],
+        ramMb: 2800,
+        runtimeId: 'llama.cpp',
+        status: 'READY',
+        note: '',
+        hasVerifiedPin: true,
+      ),
+      LokaraRosterModelEntry(
+        modelId: 'midas_v2_1_small',
+        name: 'MiDaS v2.1 Small',
+        primaryCategory: 'Depth',
+        categories: ['Depth'],
+        capabilities: ['depth'],
+        ramMb: 256,
+        runtimeId: 'onnx_runtime',
+        status: 'READY',
+        note: '',
+        hasVerifiedPin: true,
+      ),
+      LokaraRosterModelEntry(
+        modelId: 'depth_anything_v2_small',
+        name: 'Depth Anything V2 Small',
+        primaryCategory: 'Depth',
+        categories: ['Depth'],
+        capabilities: ['depth'],
+        ramMb: 384,
+        runtimeId: 'onnx_runtime',
+        status: 'READY',
+        note: '',
+        hasVerifiedPin: true,
+      ),
+      LokaraRosterModelEntry(
+        modelId: 'realesrgan_x4plus',
+        name: 'Real-ESRGAN x4plus',
+        primaryCategory: 'Upscale',
+        categories: ['Upscale'],
+        capabilities: ['upscale'],
+        ramMb: 640,
+        runtimeId: 'onnx_runtime',
+        status: 'WRONG_FORMAT',
+        note: '',
+        hasVerifiedPin: true,
+      ),
+      LokaraRosterModelEntry(
+        modelId: 'realistic_vision_v6_lcm',
+        name: 'Realistic Vision V6 + LCM',
+        primaryCategory: 'Image',
+        categories: ['Image'],
+        capabilities: ['image_gen'],
+        ramMb: 2400,
+        runtimeId: 'mnn_diffusion',
+        status: 'INCOMPATIBLE_BUNDLE',
+        note: '',
+        hasVerifiedPin: true,
+      ),
+    ];
+
+    expect(
+      LokaraCategoryModelResolver.readyModelForCategory(roster, 'World'),
+      'ministral_3_3b',
+    );
+    expect(
+      LokaraCategoryModelResolver.readyModelForCategory(roster, 'Depth'),
+      'depth_anything_v2_small',
+    );
+    expect(
+      LokaraCategoryModelResolver.readyModelForCategory(roster, 'Upscale'),
+      isNull,
+    );
+    expect(
+      LokaraCategoryModelResolver.readyModelForCategory(roster, 'Image'),
+      isNull,
+    );
+
+    const req = LokaraWorldGenRequest(
+      worldId: 'jungle_test',
+      worldName: 'Jungle',
+      concept: 'Dense tropical rainforest.',
+      theme: LokaraWorldTheme.photorealistic,
+      languageCode: 'en',
+      totalRamMb: 7435,
+      availRamMb: 3072,
+      qualityTier: 'Balanced',
+      roster: roster,
+      createdAtUtc: '2026-12-26T11:53:00Z',
+    );
+    final steps = LokaraWorldGenPlan.buildDefaultExecutionSteps(
+      req,
+      storyModelId: 'granite_4_0_h_1b',
+    );
+    expect(steps.length, 9);
+    expect(steps[0].assignedModelId, 'ministral_3_3b');
+    expect(steps[1].layerId, 'micro_detail_director');
+    expect(steps[4].assignedModelId, 'realistic_vision_v6_lcm');
+    expect(steps[5].assignedModelId, 'realesrgan_x4plus');
+    expect(steps[6].assignedModelId, 'depth_anything_v2_small');
+    expect(steps[7].assignedModelId, 'system_tts_rig');
+    expect(steps[8].assignedModelId, 'pbr_world_assembler');
+
+    expect(
+      LokaraWorldGenPlan.decodeJsonObjectSafe(
+        '{"tree_count":132,"boulder_count":64}',
+      ),
+      {'tree_count': 132, 'boulder_count': 64},
+    );
+    expect(LokaraWorldGenPlan.decodeJsonObjectSafe('not json at all'), isNull);
+  });
+
+  test(
+    'Specialist role contract, routing guard, and format inspection fields',
+    () {
+      const roster = [
+        LokaraRosterModelEntry(
+          modelId: 'qwen3_5_2b',
+          name: 'Qwen3.5 2B',
+          primaryCategory: 'Story',
+          categories: ['Story', 'World'],
+          capabilities: ['story', 'world_layout'],
+          ramMb: 1900,
+          runtimeId: 'llama.cpp',
+          status: 'READY',
+          note: '',
+        ),
+        LokaraRosterModelEntry(
+          modelId: 'depth_anything_v2_small',
+          name: 'Depth Anything V2 Small',
+          primaryCategory: 'Depth',
+          categories: ['Depth'],
+          capabilities: ['depth_relief_map'],
+          ramMb: 384,
+          runtimeId: 'onnx_runtime',
+          status: 'READY',
+          note: '',
+        ),
+      ];
+
+      const req = LokaraWorldGenRequest(
+        worldId: 'verdant_kingdom_test',
+        worldName: 'The Verdant Kingdom',
+        concept: 'Dense waterfall jungle with mist and moss.',
+        theme: LokaraWorldTheme.photorealistic,
+        languageCode: 'en',
+        totalRamMb: 7435,
+        availRamMb: 3100,
+        qualityTier: 'Balanced',
+        roster: roster,
+        createdAtUtc: '2026-12-26T15:30:00Z',
+      );
+
+      final promptJson =
+          jsonDecode(req.toLlmPromptJson()) as Map<String, dynamic>;
+      expect(promptJson['schema'], 'lokara.world_gen.request.v2');
+      expect(promptJson['expand'].toString(), contains('film-grade bible'));
+      expect(promptJson['roles'], isA<List<dynamic>>());
+      expect((promptJson['roles'] as List).length, 9);
+
+      // Even if a small Story LLM erroneously puts depth_anything_v2_small on step 1,
+      // parseFromLlmOutput MUST reject it for world_spec and preserve the tailored directive.
+      const misroutedLlm = '''
+{"world_name":"The Verdant Kingdom","story":{"title":"Verdant","logline":"Wet basalt jungle.","full_narrative":"Mist clings to ancient canopy roots."},"world_specs":{"terrain":"steep basalt canyon"},"execution_steps":[{"step_index":1,"layer_id":"world_spec","title":"World Spec","assigned_model_id":"depth_anything_v2_small","prompt_payload":"Carve 240m basalt waterfall cliffs and misty gorge slopes."}]}
+''';
+      final plan = LokaraWorldGenPlan.parseFromLlmOutput(
+        rawText: misroutedLlm,
+        request: req,
+        storyModelId: 'qwen3_5_2b',
+      );
+      expect(plan.executionSteps[0].assignedModelId, 'qwen3_5_2b');
+      expect(
+        plan.executionSteps[0].promptPayload,
+        contains('240m basalt waterfall cliffs'),
+      );
+      expect(plan.executionSteps[0].effectiveRolePurpose, isNotEmpty);
+
+      final loc = LokaraModelLocation.fromMap({
+        'modelId': 'realistic_vision_v6_lcm',
+        'category': 'image',
+        'fileName': 'realistic_vision_v6_lcm.zip',
+        'fileFormat': 'zip',
+        'uri': 'content://example/realistic_vision_v6_lcm.zip',
+        'displayPath':
+            'Download/Lokara/Models/image/realistic_vision_v6_lcm.zip',
+        'sizeBytes': 1299000000,
+        'sha256': 'abc',
+        'storageKind': 'saf_uri',
+        'registeredAtUtc': '2026-12-26T15:00:00Z',
+        'status': 'INCOMPATIBLE_BUNDLE',
+        'detectedFormat': 'zip',
+        'bundleLayout': 'mnn_sd15_nezumi',
+        'recommendedRuntime': 'mnn_diffusion',
+      });
+      expect(loc.detectedFormat, 'zip');
+      expect(loc.bundleLayout, 'mnn_sd15_nezumi');
+      expect(loc.recommendedRuntime, 'mnn_diffusion');
+      expect(loc.formatSummary, contains('ZIP · mnn_sd15_nezumi'));
+
+      final depthMeta = LokaraModelManager().findById(
+        'depth_anything_v2_small',
+      );
+      expect(depthMeta?.servesCategory('Depth'), isTrue);
+      expect(depthMeta?.servesCategory('3D'), isFalse);
+    },
+  );
+
+  test('SD 1.5 image models use verified 9-file non-ZIP stock MNN bundles and x4plus uses direct ONNX', () {
+    final mgr = LokaraModelManager();
+    const required = {
+      'text_encoder.mnn',
+      'unet.mnn',
+      'vae_decoder.mnn',
+      'vocab.json',
+      'merges.txt',
+    };
+    for (final id in ['realistic_vision_v6_lcm', 'cyberrealistic_sd15']) {
+      final meta = mgr.findById(id)!;
+      expect(meta.fileFormat, 'mnn_bundle');
+      expect(meta.isMultiFileBundle, isTrue);
+      expect(meta.hasVerifiedPin, isTrue);
+      expect(meta.bundleFiles.length, 9);
+      final names = meta.bundleFiles.map((f) => f.fileName).toSet();
+      expect(names.containsAll(required), isTrue);
+      for (final f in meta.bundleFiles) {
+        expect(f.url.startsWith('https://'), isTrue);
+        expect(f.url.toLowerCase().endsWith('.zip'), isFalse);
+        expect(f.sha256.length, 64);
+        expect(f.sizeBytes, greaterThan(0));
+      }
+    }
+    final upscale = mgr.findById('realesrgan_x4plus')!;
+    expect(upscale.fileFormat, 'onnx');
+    expect(upscale.downloadUrl!.endsWith('.onnx'), isTrue);
+    expect(upscale.expectedSha256!.length, 64);
   });
 }

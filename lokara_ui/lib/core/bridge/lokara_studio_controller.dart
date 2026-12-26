@@ -4002,6 +4002,21 @@ explanation: "$safeExpl"
         ? _decodeBridgeResponse(bridge.tryRunDiagnostics(nowUtc))
         : null;
     final rustBridgeReportedOk = rustDiagResp?['ok'] == true;
+    final filamentProbe = Platform.isAndroid
+        ? await LokaraPlatformChannels.probeFilamentStatus()
+        : null;
+    final filamentReady = filamentProbe?['filamentInitialized'] == true;
+    final filamentVer =
+        (filamentProbe?['filamentVersion'] as String?) ?? '1.82.0';
+    final recoveryProjects = _projects
+        .where((p) => p.healthStatus == LokaraProjectHealthStatus.needsRecovery)
+        .toList(growable: false);
+    final invalidFormatModels = modelManager.modelLocations.values
+        .where((l) => l.isInvalidFormat)
+        .toList(growable: false);
+    final relinkModels = modelManager.modelLocations.values
+        .where((l) => l.needsRelink && !l.isInvalidFormat)
+        .toList(growable: false);
 
     final items = <LokaraSubsystemHealth>[
       const LokaraSubsystemHealth(
@@ -4023,14 +4038,32 @@ explanation: "$safeExpl"
       LokaraSubsystemHealth(
         id: 'project_storage',
         name: 'Project Storage & Persistence',
-        status: _nativeConnected
-            ? LokaraSubsystemStatus.healthy
-            : LokaraSubsystemStatus.warning,
-        severity: _nativeConnected ? LokaraSeverity.info : LokaraSeverity.low,
-        summary: _nativeConnected
-            ? '${_projects.length} project(s); Rust atomic FileProjectRepository connected.'
-            : '${_projects.length} in-memory UI project(s); Rust storage bridge not attached on this host.',
+        status: !_nativeConnected || recoveryProjects.isNotEmpty
+            ? LokaraSubsystemStatus.warning
+            : LokaraSubsystemStatus.healthy,
+        severity: recoveryProjects.isNotEmpty
+            ? LokaraSeverity.medium
+            : (_nativeConnected ? LokaraSeverity.info : LokaraSeverity.low),
+        summary: !_nativeConnected
+            ? '${_projects.length} in-memory UI project(s); Rust storage bridge not attached on this host.'
+            : (recoveryProjects.isNotEmpty
+                  ? '${_projects.length} project(s); ${recoveryProjects.length} marked needsRecovery (${recoveryProjects.map((p) => p.title).join(', ')}).'
+                  : '${_projects.length} project(s); Rust atomic FileProjectRepository connected.'),
         latencyMs: 1,
+        rootCause: recoveryProjects.isNotEmpty
+            ? LokaraRootCause(
+                whatHappened:
+                    '${recoveryProjects.length} project(s) flagged needsRecovery.',
+                whyItHappened: 'Project manifest or world state failed integrity verification or lacked a valid checkpoint.',
+                whatWasAffected: recoveryProjects
+                    .map((p) => p.title)
+                    .join(', '),
+                whatWasDone: 'Detected during live diagnostics audit.',
+                currentStatus: 'WARNING — RECOVERY RECOMMENDED',
+                howToVerify:
+                    'Open Projects and inspect or recover the flagged project.',
+              )
+            : null,
       ),
       LokaraSubsystemHealth(
         id: 'rust_renderer',
@@ -4040,21 +4073,28 @@ explanation: "$safeExpl"
             : LokaraSubsystemStatus.actionRequired,
         severity: _nativeConnected ? LokaraSeverity.low : LokaraSeverity.medium,
         summary: _nativeConnected
-            ? '$_nativePingBanner — Live EGL14/GLES30 viewport active (Google Filament PBR deferred behind RendererPort).'
+            ? (filamentReady
+                  ? '$_nativePingBanner — Google Filament $filamentVer PBR viewport active (GLES30 fallback ready).'
+                  : '$_nativePingBanner — Android EGL14/GLES30 viewport active (Filament $filamentVer initializes on viewport attach).')
             : 'Native liblokara_bridge.so not active on this host.',
         latencyMs: 1,
         rootCause: LokaraRootCause(
           whatHappened: _nativeConnected
-              ? 'Active Android viewport runs custom EGL14/GLES30 shaders (ADR-0002 Rev 2).'
+              ? (filamentReady
+                    ? 'Google Filament $filamentVer PBR engine is initialized and rendering live .glb worlds.'
+                    : 'Active Android viewport runs EGL14/GLES30 fallback; Filament $filamentVer initializes when a 3D surface attaches.')
               : 'Rust native bridge is unavailable on this host.',
-          whyItHappened: 'Google Filament PBR AAR integration is deferred behind RendererPort for APK size & mobile compatibility.',
+          whyItHappened: filamentReady
+              ? 'Filament gltfio PBR renderer replaced the deferred status for live world rendering.'
+              : 'No active Filament surface was probed at diagnostic time.',
           whatWasAffected: 'World 3D interactive viewport',
-          whatWasDone: 'Verified live Rust FFI init/ping/spec and EGL14/GLES30 rendering surface honestly.',
+          whatWasDone: 'Verified live Rust FFI init/ping/spec and probed Filament runtime status.',
           currentStatus: _nativeConnected
-              ? 'HEALTHY (EGL14/GLES30 LIVE; FILAMENT DEFERRED)'
+              ? (filamentReady
+                    ? 'HEALTHY (FILAMENT $filamentVer PBR LIVE)'
+                    : 'HEALTHY (GLES30 READY · FILAMENT ON ATTACH)')
               : 'UNAVAILABLE',
-          howToVerify:
-              'Open World Editor and confirm terrain renders smoothly.',
+          howToVerify: 'Open World Editor or Generate World review and confirm Filament PBR badge.',
         ),
       ),
       LokaraSubsystemHealth(
@@ -4085,22 +4125,51 @@ explanation: "$safeExpl"
       LokaraSubsystemHealth(
         id: 'model_hub',
         name: 'Model Hub & Local Model Storage',
-        status: modelManager.modelLocations.values.any((l) => l.needsRelink)
-            ? LokaraSubsystemStatus.warning
-            : LokaraSubsystemStatus.healthy,
-        severity: LokaraSeverity.low,
+        status: invalidFormatModels.isNotEmpty
+            ? LokaraSubsystemStatus.actionRequired
+            : (relinkModels.isNotEmpty
+                  ? LokaraSubsystemStatus.warning
+                  : LokaraSubsystemStatus.healthy),
+        severity: invalidFormatModels.isNotEmpty
+            ? LokaraSeverity.high
+            : LokaraSeverity.low,
         summary:
             '13 categories · 32 unique models (${modelManager.installedIds.length} ready, '
-            '${modelManager.modelLocations.values.where((l) => l.needsRelink).length} need relink, '
-            '1 source-only: Anny); zero-copy phone-memory storage & SHA-256 verification wired.',
+            '${invalidFormatModels.length} wrong/incompatible format, '
+            '${relinkModels.length} need relink, '
+            '1 source-only: Anny); zero-copy phone-memory storage & magic-byte validation active.',
         latencyMs: 1,
+        rootCause: invalidFormatModels.isNotEmpty
+            ? LokaraRootCause(
+                whatHappened:
+                    '${invalidFormatModels.length} linked model file(s) failed runtime format/bundle validation: ${invalidFormatModels.map((m) => m.modelId).join(', ')}.',
+                whyItHappened: invalidFormatModels
+                    .map(
+                      (m) =>
+                          '${m.modelId}: ${m.statusReason.isNotEmpty ? m.statusReason : m.status.name}',
+                    )
+                    .join(' | '),
+                whatWasAffected: invalidFormatModels
+                    .map((m) => m.modelId)
+                    .join(', '),
+                whatWasDone: 'Flagged automatically by ONNX header / MNN SD 1.5 bundle compatibility checks instead of reporting READY.',
+                currentStatus: 'ACTION REQUIRED — REPLACE OR RE-DOWNLOAD',
+                howToVerify: 'Open Model Hub, replace flagged file(s) with verified runtime builds, then re-run Diagnostics.',
+              )
+            : null,
       ),
-      const LokaraSubsystemHealth(
+      LokaraSubsystemHealth(
         id: 'ai_director',
         name: 'AI Runtime Orchestrator & Director',
-        status: LokaraSubsystemStatus.healthy,
-        severity: LokaraSeverity.low,
-        summary: 'Phases 10 & 11 sequential orchestrator, auto load/unload director pipeline & 8-surface PBR specs wired via FFI (native llama.cpp link optional).',
+        status: invalidFormatModels.isNotEmpty
+            ? LokaraSubsystemStatus.warning
+            : LokaraSubsystemStatus.healthy,
+        severity: invalidFormatModels.isNotEmpty
+            ? LokaraSeverity.medium
+            : LokaraSeverity.low,
+        summary:
+            'Sequential single-model residency active: llama.cpp GGUF + ONNX Runtime 1.32.0 + alibaba/MNN 3.2.0 SD 1.5'
+            '${invalidFormatModels.isNotEmpty ? ' (blocked models: ${invalidFormatModels.map((m) => m.modelId).join(', ')})' : ' (TripoSR/Kokoro audio adapters pending)'}.',
         latencyMs: 1,
       ),
       const LokaraSubsystemHealth(

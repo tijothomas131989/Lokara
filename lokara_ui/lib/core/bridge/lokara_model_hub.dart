@@ -23,7 +23,13 @@ enum LokaraDownloadState {
 }
 
 /// Live availability state of a remembered phone-memory AI model file.
-enum LokaraModelLocationStatus { ready, missing, permissionLost }
+enum LokaraModelLocationStatus {
+  ready,
+  missing,
+  permissionLost,
+  wrongFormat,
+  incompatibleBundle,
+}
 
 /// Remembered external phone-memory location for an AI model (loaded into RAM on demand).
 class LokaraModelLocation {
@@ -41,6 +47,10 @@ class LokaraModelLocation {
     this.persistableGranted = true,
     this.status = LokaraModelLocationStatus.ready,
     this.lastVerifiedUtc = '',
+    this.statusReason = '',
+    this.detectedFormat = '',
+    this.bundleLayout = '',
+    this.recommendedRuntime = '',
   });
 
   final String modelId;
@@ -56,16 +66,38 @@ class LokaraModelLocation {
   final bool persistableGranted;
   final LokaraModelLocationStatus status;
   final String lastVerifiedUtc;
+  final String statusReason;
+  final String detectedFormat;
+  final String bundleLayout;
+  final String recommendedRuntime;
 
   bool get isReady => status == LokaraModelLocationStatus.ready;
+  bool get isInvalidFormat =>
+      status == LokaraModelLocationStatus.wrongFormat ||
+      status == LokaraModelLocationStatus.incompatibleBundle;
   bool get needsRelink =>
       status == LokaraModelLocationStatus.missing ||
-      status == LokaraModelLocationStatus.permissionLost;
+      status == LokaraModelLocationStatus.permissionLost ||
+      isInvalidFormat;
+
+  String get formatSummary {
+    final parts = <String>[
+      if (detectedFormat.isNotEmpty) detectedFormat.toUpperCase(),
+      if (bundleLayout.isNotEmpty) bundleLayout,
+      if (recommendedRuntime.isNotEmpty && recommendedRuntime != 'none')
+        'runtime: $recommendedRuntime',
+    ];
+    return parts.join(' · ');
+  }
 
   LokaraModelLocation copyWith({
     LokaraModelLocationStatus? status,
     bool? persistableGranted,
     String? lastVerifiedUtc,
+    String? statusReason,
+    String? detectedFormat,
+    String? bundleLayout,
+    String? recommendedRuntime,
   }) => LokaraModelLocation(
     modelId: modelId,
     category: category,
@@ -80,11 +112,17 @@ class LokaraModelLocation {
     persistableGranted: persistableGranted ?? this.persistableGranted,
     status: status ?? this.status,
     lastVerifiedUtc: lastVerifiedUtc ?? this.lastVerifiedUtc,
+    statusReason: statusReason ?? this.statusReason,
+    detectedFormat: detectedFormat ?? this.detectedFormat,
+    bundleLayout: bundleLayout ?? this.bundleLayout,
+    recommendedRuntime: recommendedRuntime ?? this.recommendedRuntime,
   );
 
   static LokaraModelLocationStatus parseStatus(String? raw) =>
       switch ((raw ?? 'READY').toUpperCase()) {
         'PERMISSION_LOST' => LokaraModelLocationStatus.permissionLost,
+        'WRONG_FORMAT' => LokaraModelLocationStatus.wrongFormat,
+        'INCOMPATIBLE_BUNDLE' => LokaraModelLocationStatus.incompatibleBundle,
         'MISSING' => LokaraModelLocationStatus.missing,
         _ => LokaraModelLocationStatus.ready,
       };
@@ -104,7 +142,35 @@ class LokaraModelLocation {
         persistableGranted: (m['persistableGranted'] as bool?) ?? true,
         status: parseStatus(m['status'] as String?),
         lastVerifiedUtc: (m['lastVerifiedUtc'] as String?) ?? '',
+        statusReason:
+            (m['statusReason'] as String?) ?? (m['reason'] as String?) ?? '',
+        detectedFormat: (m['detectedFormat'] as String?) ?? '',
+        bundleLayout: (m['bundleLayout'] as String?) ?? '',
+        recommendedRuntime: (m['recommendedRuntime'] as String?) ?? '',
       );
+}
+
+/// One direct non-ZIP file inside a multi-file model bundle (e.g. stock
+/// `alibaba/MNN 3.2.0` SD 1.5 flat-directory layout).
+class LokaraModelBundleFile {
+  const LokaraModelBundleFile({
+    required this.fileName,
+    required this.url,
+    required this.sha256,
+    required this.sizeBytes,
+  });
+
+  final String fileName;
+  final String url;
+  final String sha256;
+  final int sizeBytes;
+
+  Map<String, dynamic> toJson() => {
+    'fileName': fileName,
+    'url': url,
+    'sha256': sha256,
+    'sizeBytes': sizeBytes,
+  };
 }
 
 /// Phase 9.1 specialist AI model metadata schema (supports multi-category reuse,
@@ -140,6 +206,7 @@ class LokaraModelMetadata {
     this.licenceFlag,
     this.downloadUrl,
     this.expectedSha256,
+    this.bundleFiles = const [],
   });
 
   final String modelId;
@@ -172,6 +239,7 @@ class LokaraModelMetadata {
   final String? licenceFlag;
   final String? downloadUrl;
   final String? expectedSha256;
+  final List<LokaraModelBundleFile> bundleFiles;
 
   List<String> get allCategories =>
       categories.isNotEmpty ? categories : [taskCategory];
@@ -187,8 +255,11 @@ class LokaraModelMetadata {
       allCategories.contains(category);
 
   bool get hasVerifiedPin =>
-      (downloadUrl != null && downloadUrl!.startsWith('https://')) &&
-      (expectedSha256 != null && expectedSha256!.length == 64);
+      bundleFiles.isNotEmpty ||
+      ((downloadUrl != null && downloadUrl!.startsWith('https://')) &&
+          (expectedSha256 != null && expectedSha256!.length == 64));
+
+  bool get isMultiFileBundle => bundleFiles.isNotEmpty;
 
   factory LokaraModelMetadata.fromRustJson(Map<String, dynamic> j) {
     String capTask(String raw) => switch (raw.toLowerCase()) {
@@ -392,6 +463,14 @@ class LokaraModelManager extends ChangeNotifier {
             persistableGranted: persistOk,
             status: status,
             lastVerifiedUtc: DateTime.now().toUtc().toIso8601String(),
+            statusReason: (check?['reason'] as String?) ?? '',
+            detectedFormat:
+                (check?['detectedFormat'] as String?) ?? rawLoc.detectedFormat,
+            bundleLayout:
+                (check?['bundleLayout'] as String?) ?? rawLoc.bundleLayout,
+            recommendedRuntime:
+                (check?['recommendedRuntime'] as String?) ??
+                rawLoc.recommendedRuntime,
           );
           // Always preserve the remembered entry so UI shows Relink instead of resetting to Get!
           allLocations[canonicalId] = verified;
@@ -935,9 +1014,11 @@ class LokaraModelManager extends ChangeNotifier {
       return 'Insufficient storage: need $requiredMb MB free (${meta.downloadSizeLabel} + 512 MB margin).';
     }
     final pin = _pinnedSources[modelId];
+    final hasBundle = pin == null && meta.bundleFiles.isNotEmpty;
     final url = pin?.url ?? meta.downloadUrl;
     final sha256 = pin?.sha256 ?? meta.expectedSha256;
-    if (url == null || sha256 == null || !url.startsWith('https://')) {
+    if (!hasBundle &&
+        (url == null || sha256 == null || !url.startsWith('https://'))) {
       final msg = meta.isLaptopPack
           ? 'Laptop-made Studio Pack — generate on laptop or attach a pack mirror & SHA-256'
           : meta.licenceFlag != null
@@ -955,11 +1036,16 @@ class LokaraModelManager extends ChangeNotifier {
     }
 
     _pausedOrCancelled.remove(modelId);
+    final totalBytesEst = hasBundle
+        ? meta.bundleFiles.fold<int>(0, (acc, f) => acc + f.sizeBytes)
+        : meta.downloadSizeMb * 1024 * 1024;
     _tasks[modelId] = LokaraModelDownloadTask(
       modelId: modelId,
       state: LokaraDownloadState.downloading,
-      totalBytes: meta.downloadSizeMb * 1024 * 1024,
-      message: 'Starting background download...',
+      totalBytes: totalBytesEst,
+      message: hasBundle
+          ? 'Starting direct non-ZIP bundle (${meta.bundleFiles.length} files)...'
+          : 'Starting background download...',
     );
     notifyListeners();
 
@@ -971,17 +1057,20 @@ class LokaraModelManager extends ChangeNotifier {
         displayName: meta.displayName,
         fileFormat: meta.fileFormat,
         category: meta.taskCategory,
-        url: url,
-        sha256: sha256,
-        sizeBytes: meta.downloadSizeMb * 1024 * 1024,
+        url: url ?? '',
+        sha256: sha256 ?? '',
+        sizeBytes: totalBytesEst,
         wifiOnly: wifiOnlyDownloads,
+        bundleFilesJson: hasBundle
+            ? jsonEncode(meta.bundleFiles.map((f) => f.toJson()).toList())
+            : null,
       );
       if (started.ok) return null;
       if (started.error != null) {
         _tasks[modelId] = LokaraModelDownloadTask(
           modelId: modelId,
           state: LokaraDownloadState.interrupted,
-          totalBytes: meta.downloadSizeMb * 1024 * 1024,
+          totalBytes: totalBytesEst,
           message: 'Download service error: ${started.error}',
         );
         _statusMessage = 'Could not start download: ${started.error}';
@@ -990,7 +1079,20 @@ class LokaraModelManager extends ChangeNotifier {
       }
     }
 
-    unawaited(_executeStreamingDownload(meta, url, sha256));
+    if (hasBundle) {
+      const msg =
+          'Multi-file non-ZIP bundles download directly on Android devices.';
+      _tasks[modelId] = LokaraModelDownloadTask(
+        modelId: modelId,
+        state: LokaraDownloadState.queued,
+        totalBytes: totalBytesEst,
+        message: msg,
+      );
+      notifyListeners();
+      return msg;
+    }
+
+    unawaited(_executeStreamingDownload(meta, url!, sha256!));
     return null;
   }
 
@@ -1714,7 +1816,7 @@ class LokaraModelManager extends ChangeNotifier {
       modelId: 'depth_anything_v2_small',
       displayName: 'Depth Anything V2 Small',
       taskCategory: 'Depth',
-      categories: ['Depth', '3D'],
+      categories: ['Depth'],
       agentRole: 'depth_estimator',
       badge: 'Top Pick',
       publisher: 'Depth Anything',
@@ -1892,65 +1994,170 @@ class LokaraModelManager extends ChangeNotifier {
     // =========================================================================
     LokaraModelMetadata(
       modelId: 'realistic_vision_v6_lcm',
-      displayName: 'Realistic Vision V6 + LCM',
+      displayName: 'Realistic Vision V5.1 + LCM',
       taskCategory: 'Image',
       categories: ['Image'],
       agentRole: 'image_gen',
-      badge: 'Phone · Photo',
-      publisher: 'SG161222 / MNN',
-      version: '6.0-b1-int8',
-      fileFormat: 'zip',
+      badge: 'Non-ZIP · MNN',
+      publisher: 'SG161222 / TokForge MNN',
+      version: 'v5.1-lcm-b1-int8',
+      fileFormat: 'mnn_bundle',
       quantization: 'INT8 MNN',
       downloadSizeMb: 1154,
-      downloadSizeLabel: '1.4 GB',
+      downloadSizeLabel: '1.21 GB (9 files)',
       estimatedRamMb: 2400,
       estimatedRamLabel: '~2.4 GB RAM',
       licenseSpdx: 'CreativeML-OpenRAIL-M',
       licenseLabel: 'OpenRAIL-M',
-      licenceFlag:
-          'Commercial use allowed under OpenRAIL-M terms & attribution.',
+      licenceFlag: 'OpenRAIL-M + SG_161222 Civitai terms (credit, no selling, same permissions).',
       runtimeId: 'mnn_diffusion',
       contextCapacity: 77,
-      recommendationReason: 'Best phone photorealistic SD 1.5 checkpoint (512 px; sharp to 896 px portraits).',
-      compatibilityUncertainty: 'Speed varies wildly: ~5–15 s on Snapdragon NPU vs ~25 min on Galaxy A54 CPU.',
+      recommendationReason: 'Direct non-ZIP 9-file stock MNN SD 1.5 bundle (Realistic Vision V5.1 + LCM, batch-1, 4–8 steps). Zero ZIP extraction required.',
+      compatibilityUncertainty: 'Batch-1 UNet (CFG 1.0, 4–8 steps). CPU rendering takes several minutes on mobile.',
       limitations: [
-        'Run first-launch speed check; prefer laptop pack on slow CPUs.',
+        'Use 4–8 LCM steps; downloads 9 direct files into external model storage (resumable, SHA-256 verified).',
       ],
       optionalAddon: true,
-      downloadUrl: 'https://huggingface.co/Mouserat/Realistic_Vision_V6.0_B1-mnn/resolve/main/Realistic_Vision_V6.0_B1-int8-block32.zip',
-      expectedSha256:
-          '5354f07fd50206b1d10d10feeade1018a9595e9c886cc9ddcd9b0f2ad5a52965',
+      bundleFiles: [
+        LokaraModelBundleFile(
+          fileName: 'text_encoder.mnn',
+          url: 'https://huggingface.co/darkmaniac7/TokForge-SD15-LCM-Photoreal-b1/resolve/main/text_encoder.mnn',
+          sha256: '7af54bfc8c9b9f11e7f9e49505ce1764f9810edc11153d09ba582e7fa06a6da1',
+          sizeBytes: 76258032,
+        ),
+        LokaraModelBundleFile(
+          fileName: 'text_encoder.mnn.weight',
+          url: 'https://huggingface.co/darkmaniac7/TokForge-SD15-LCM-Photoreal-b1/resolve/main/text_encoder.mnn.weight',
+          sha256: '6718cd5b18f1c16436686c2232d7482e0a58737350a1a0f46e7bc0c67d943741',
+          sizeBytes: 170354688,
+        ),
+        LokaraModelBundleFile(
+          fileName: 'unet.mnn',
+          url: 'https://huggingface.co/darkmaniac7/TokForge-SD15-LCM-Photoreal-b1/resolve/main/unet.mnn',
+          sha256: '864c5e00d3617d59861f46b0cdc7c0303310f9c07b71c3508a65de6a0645e113',
+          sizeBytes: 1036088,
+        ),
+        LokaraModelBundleFile(
+          fileName: 'unet.mnn.weight',
+          url: 'https://huggingface.co/darkmaniac7/TokForge-SD15-LCM-Photoreal-b1/resolve/main/unet.mnn.weight',
+          sha256: '87946276e845a7138a07ab06e4f65c0d986bca9a0c75f8e5302ce148f22ea240',
+          sizeBytes: 862376636,
+        ),
+        LokaraModelBundleFile(
+          fileName: 'vae_decoder.mnn',
+          url: 'https://huggingface.co/darkmaniac7/TokForge-SD15-LCM-Photoreal-b1/resolve/main/vae_decoder.mnn',
+          sha256: 'a07792bd19c5ae5c57b13ae78cf306cd3b5b9c44d8557dee4bfcfe2487c8d4da',
+          sizeBytes: 153688,
+        ),
+        LokaraModelBundleFile(
+          fileName: 'vae_decoder.mnn.weight',
+          url: 'https://huggingface.co/darkmaniac7/TokForge-SD15-LCM-Photoreal-b1/resolve/main/vae_decoder.mnn.weight',
+          sha256: '33a801062c1da04ce62d5e27ace8ba9260fe2fbbfc4361596aee84ed7a3e1f2b',
+          sizeBytes: 98963772,
+        ),
+        LokaraModelBundleFile(
+          fileName: 'vocab.json',
+          url: 'https://huggingface.co/darkmaniac7/TokForge-SD15-LCM-Photoreal-b1/resolve/main/vocab.json',
+          sha256: '5047b556ce86ccaf6aa22b3ffccfc52d391ea4accdab9c2f2407da5b742d4363',
+          sizeBytes: 862328,
+        ),
+        LokaraModelBundleFile(
+          fileName: 'merges.txt',
+          url: 'https://huggingface.co/darkmaniac7/TokForge-SD15-LCM-Photoreal-b1/resolve/main/merges.txt',
+          sha256: '9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a',
+          sizeBytes: 524619,
+        ),
+        LokaraModelBundleFile(
+          fileName: 'alphas.txt',
+          url: 'https://huggingface.co/darkmaniac7/TokForge-SD15-LCM-Photoreal-b1/resolve/main/alphas.txt',
+          sha256: '55f1d5bc0d04fc5910bea748e416110c89b1f3a10325d87949f529b1387d8214',
+          sizeBytes: 13276,
+        ),
+      ],
     ),
     LokaraModelMetadata(
       modelId: 'cyberrealistic_sd15',
-      displayName: 'CyberRealistic (SD 1.5)',
+      displayName: 'epiCRealism Cinematic (SD 1.5 LCM)',
       taskCategory: 'Image',
       categories: ['Image'],
       agentRole: 'image_gen',
-      badge: 'Licence Check',
-      publisher: 'Cyberdelia / MNN',
-      version: 'int8-mnn',
-      fileFormat: 'zip',
+      badge: 'Non-ZIP · MNN',
+      publisher: 'emilianJR / TokForge MNN',
+      version: 'epic-lcm-b1-int8',
+      fileFormat: 'mnn_bundle',
       quantization: 'INT8 MNN',
-      downloadSizeMb: 1125,
-      downloadSizeLabel: '1.23 GB',
+      downloadSizeMb: 1154,
+      downloadSizeLabel: '1.21 GB (9 files)',
       estimatedRamMb: 2300,
       estimatedRamLabel: '~2.3 GB RAM',
-      licenseSpdx: 'RAIL-M/RAIL++-M',
-      licenseLabel: 'Check Licence',
-      licenceFlag: 'HF tag says RAIL-M while card text says RAIL++-M. Confirm before shipping.',
+      licenseSpdx: 'CreativeML-OpenRAIL-M',
+      licenseLabel: 'OpenRAIL-M',
+      licenceFlag:
+          'OpenRAIL-M + epinikion Civitai terms (credit required, no selling).',
       runtimeId: 'mnn_diffusion',
       contextCapacity: 77,
-      recommendationReason: 'Alternative photorealistic SD 1.5 8-bit MNN build for phone portraits & scenes.',
-      compatibilityUncertainty:
-          'Resolve RAIL-M vs RAIL++-M terms before commercial ship.',
+      recommendationReason: 'Direct non-ZIP 9-file stock MNN SD 1.5 bundle tuned for photorealistic environments, forests, and natural lighting (batch-1, 4–8 LCM steps).',
+      compatibilityUncertainty: 'Batch-1 UNet (CFG 1.0, 4–8 steps). CPU rendering takes several minutes on mobile.',
       limitations: [
-        'Same chip-dependent CPU speed caveat as Realistic Vision V6.',
+        'Use 4–8 LCM steps; downloads 9 direct files into external model storage (resumable, SHA-256 verified).',
       ],
       optionalAddon: true,
-      downloadUrl: 'https://huggingface.co/Mouserat/CyberRealistic-mnn/resolve/main/CyberRealistic-mnn-int8-block32.zip',
-      expectedSha256:
-          '3fcd7c1bbc2a452a3f52fcae8edd54f3c212836cb8f1189ce422f8e9899bfa5a',
+      bundleFiles: [
+        LokaraModelBundleFile(
+          fileName: 'text_encoder.mnn',
+          url: 'https://huggingface.co/darkmaniac7/TokForge-SD15-LCM-Cinematic-b1/resolve/main/text_encoder.mnn',
+          sha256: '7af54bfc8c9b9f11e7f9e49505ce1764f9810edc11153d09ba582e7fa06a6da1',
+          sizeBytes: 76258032,
+        ),
+        LokaraModelBundleFile(
+          fileName: 'text_encoder.mnn.weight',
+          url: 'https://huggingface.co/darkmaniac7/TokForge-SD15-LCM-Cinematic-b1/resolve/main/text_encoder.mnn.weight',
+          sha256: '6718cd5b18f1c16436686c2232d7482e0a58737350a1a0f46e7bc0c67d943741',
+          sizeBytes: 170354688,
+        ),
+        LokaraModelBundleFile(
+          fileName: 'unet.mnn',
+          url: 'https://huggingface.co/darkmaniac7/TokForge-SD15-LCM-Cinematic-b1/resolve/main/unet.mnn',
+          sha256: '3cb358c39d2ab7e43977da21c7755011cf1319be00f3d974e53eca9a3a579a82',
+          sizeBytes: 1036088,
+        ),
+        LokaraModelBundleFile(
+          fileName: 'unet.mnn.weight',
+          url: 'https://huggingface.co/darkmaniac7/TokForge-SD15-LCM-Cinematic-b1/resolve/main/unet.mnn.weight',
+          sha256: 'fa717d62c818f024084a3de34a1e1690f7f4c8302f03e98880c7d0093ba5d9d5',
+          sizeBytes: 862376636,
+        ),
+        LokaraModelBundleFile(
+          fileName: 'vae_decoder.mnn',
+          url: 'https://huggingface.co/darkmaniac7/TokForge-SD15-LCM-Cinematic-b1/resolve/main/vae_decoder.mnn',
+          sha256: 'a07792bd19c5ae5c57b13ae78cf306cd3b5b9c44d8557dee4bfcfe2487c8d4da',
+          sizeBytes: 153688,
+        ),
+        LokaraModelBundleFile(
+          fileName: 'vae_decoder.mnn.weight',
+          url: 'https://huggingface.co/darkmaniac7/TokForge-SD15-LCM-Cinematic-b1/resolve/main/vae_decoder.mnn.weight',
+          sha256: '33a801062c1da04ce62d5e27ace8ba9260fe2fbbfc4361596aee84ed7a3e1f2b',
+          sizeBytes: 98963772,
+        ),
+        LokaraModelBundleFile(
+          fileName: 'vocab.json',
+          url: 'https://huggingface.co/darkmaniac7/TokForge-SD15-LCM-Cinematic-b1/resolve/main/vocab.json',
+          sha256: '5047b556ce86ccaf6aa22b3ffccfc52d391ea4accdab9c2f2407da5b742d4363',
+          sizeBytes: 862328,
+        ),
+        LokaraModelBundleFile(
+          fileName: 'merges.txt',
+          url: 'https://huggingface.co/darkmaniac7/TokForge-SD15-LCM-Cinematic-b1/resolve/main/merges.txt',
+          sha256: '9fd691f7c8039210e0fced15865466c65820d09b63988b0174bfe25de299051a',
+          sizeBytes: 524619,
+        ),
+        LokaraModelBundleFile(
+          fileName: 'alphas.txt',
+          url: 'https://huggingface.co/darkmaniac7/TokForge-SD15-LCM-Cinematic-b1/resolve/main/alphas.txt',
+          sha256: '55f1d5bc0d04fc5910bea748e416110c89b1f3a10325d87949f529b1387d8214',
+          sizeBytes: 13276,
+        ),
+      ],
     ),
     LokaraModelMetadata(
       modelId: 'sana_sprint_0_6b',

@@ -44,6 +44,8 @@ class LokaraInferenceService : Service() {
         const val ACTION_RUN_ONNX_DEPTH = "com.lokara.studio.ai.RUN_ONNX_DEPTH"
         const val ACTION_RUN_ONNX_UPSCALE = "com.lokara.studio.ai.RUN_ONNX_UPSCALE"
         const val ACTION_RUN_MNN_DIFFUSION = "com.lokara.studio.ai.RUN_MNN_DIFFUSION"
+        const val ACTION_BEGIN_PIPELINE_SESSION = "com.lokara.studio.ai.BEGIN_PIPELINE_SESSION"
+        const val ACTION_END_PIPELINE_SESSION = "com.lokara.studio.ai.END_PIPELINE_SESSION"
         const val ACTION_CANCEL = "com.lokara.studio.ai.CANCEL"
 
         const val EXTRA_TASK_ID = "taskId"
@@ -57,6 +59,7 @@ class LokaraInferenceService : Service() {
         const val EXTRA_INPUT_IMAGE_PATH = "inputImagePath"
         const val EXTRA_OUTPUT_PATH = "outputPath"
         const val EXTRA_STEPS = "steps"
+        const val EXTRA_PIPELINE_LABEL = "pipelineLabel"
 
         private const val NOTIF_ID = 42090
 
@@ -67,15 +70,43 @@ class LokaraInferenceService : Service() {
         private val worker = Executors.newSingleThreadExecutor()
         private val activeHandle = AtomicLong(0L)
         private val activeCancel = AtomicBoolean(false)
+        private val pipelineSessionActive = AtomicBoolean(false)
+        @Volatile private var activeInstance: LokaraInferenceService? = null
         @Volatile private var activeTaskId: String = ""
         @Volatile private var activeModelId: String = ""
         @Volatile private var isBusy: Boolean = false
 
         fun startForegroundSafe(context: Context, intent: Intent) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+            // When a sequential multi-model pipeline session already holds the live
+            // foreground service, dispatch directly onto it instead of calling
+            // startForegroundService() again (which Android 12+ rejects when the
+            // user locks the screen or switches apps between steps).
+            val live = activeInstance
+            if (live != null && (pipelineSessionActive.get() || isBusy)) {
+                mainHandler.post { live.handleActionIntent(intent) }
+                return
+            }
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (t: Throwable) {
+                val retryLive = activeInstance
+                if (retryLive != null) {
+                    mainHandler.post { retryLive.handleActionIntent(intent) }
+                    return
+                }
+                throw t
+            }
+        }
+
+        fun endPipelineSession() {
+            pipelineSessionActive.set(false)
+            val live = activeInstance
+            if (live != null && !isBusy) {
+                mainHandler.post { live.stopSelfSafely(force = true) }
             }
         }
 
@@ -212,11 +243,46 @@ class LokaraInferenceService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        activeInstance = this
+    }
+
+    override fun onDestroy() {
+        if (activeInstance === this) {
+            activeInstance = null
+        }
+        pipelineSessionActive.set(false)
+        releaseWakeLock()
+        super.onDestroy()
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        activeInstance = this
+        handleActionIntent(intent)
+        return START_NOT_STICKY
+    }
+
+    internal fun handleActionIntent(intent: Intent?) {
         when (intent?.action) {
+            ACTION_BEGIN_PIPELINE_SESSION -> {
+                pipelineSessionActive.set(true)
+                val label = intent.getStringExtra(EXTRA_PIPELINE_LABEL) ?: "LOKARA 3D World Pipeline"
+                enterForeground(label, "Holding sequential AI session (1 model in RAM)...")
+                acquireWakeLock()
+            }
+            ACTION_END_PIPELINE_SESSION -> {
+                pipelineSessionActive.set(false)
+                if (!isBusy) {
+                    stopSelfSafely(force = true)
+                }
+            }
             ACTION_CANCEL -> {
+                pipelineSessionActive.set(false)
                 requestCancel()
-                return START_NOT_STICKY
+                if (!isBusy) {
+                    stopSelfSafely(force = true)
+                }
             }
             ACTION_RUN_LLM -> {
                 enterForeground("LOKARA AI Runtime", "Preparing model...")
@@ -264,7 +330,6 @@ class LokaraInferenceService : Service() {
                 }
             }
         }
-        return START_NOT_STICKY
     }
 
     private fun enterForeground(title: String, text: String) {
@@ -295,14 +360,22 @@ class LokaraInferenceService : Service() {
     private fun acquireWakeLock() {
         try {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            val existing = wakeLock
+            if (existing != null && existing.isHeld) return
+            val timeoutMs = if (pipelineSessionActive.get()) {
+                3 * 60 * 60 * 1000L
+            } else {
+                20 * 60 * 1000L
+            }
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "lokara:ai_inference").apply {
                 setReferenceCounted(false)
-                acquire(20 * 60 * 1000L)
+                acquire(timeoutMs)
             }
         } catch (_: Throwable) {}
     }
 
     private fun releaseWakeLock() {
+        if (pipelineSessionActive.get() && activeInstance === this) return
         try {
             wakeLock?.let { if (it.isHeld) it.release() }
         } catch (_: Throwable) {}
@@ -729,12 +802,38 @@ class LokaraInferenceService : Service() {
         displayPath: String,
         modelId: String
     ): Pair<String, File?> {
+        val extHint = displayPath.substringAfterLast('.', "onnx").lowercase()
+        val inspection = LokaraModelFormatPipeline.inspect(
+            context = this,
+            modelId = modelId,
+            declaredFormat = if (extHint == "zip") "zip" else "onnx",
+            uriStr = uriStr,
+            displayPath = displayPath
+        )
+        if (!inspection.isCompatible) {
+            throw IllegalStateException(inspection.reason)
+        }
+        val stageDir = File(cacheDir, "onnx_stage").apply { mkdirs() }
+        val safe = modelId.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        if (inspection.bundleLayout == "onnx_zip_bundle" && inspection.primaryOnnxEntry != null) {
+            val staged = File(stageDir, "${safe}_${System.nanoTime()}.onnx")
+            val ok = LokaraModelFormatPipeline.extractSingleZipEntry(
+                context = this,
+                uriStr = uriStr,
+                displayPath = displayPath,
+                targetEntryPath = inspection.primaryOnnxEntry,
+                outFile = staged
+            )
+            if (!ok) {
+                throw IllegalStateException("Failed to extract ${inspection.primaryOnnxEntry} from $modelId archive.")
+            }
+            validateOnnxHeader(staged, modelId)
+            return Pair(staged.absolutePath, staged)
+        }
         if (displayPath.startsWith("/") && File(displayPath).canRead()) {
             validateOnnxHeader(File(displayPath), modelId)
             return Pair(displayPath, null)
         }
-        val stageDir = File(cacheDir, "onnx_stage").apply { mkdirs() }
-        val safe = modelId.replace(Regex("[^a-zA-Z0-9._-]"), "_")
         val staged = File(stageDir, "${safe}_${System.nanoTime()}.onnx")
         try {
             val input = contentResolver.openInputStream(Uri.parse(uriStr))
@@ -767,28 +866,15 @@ class LokaraInferenceService : Service() {
                 "$modelId file is truncated or empty ($len bytes). Re-download it in Model Hub."
             )
         }
-        val head = ByteArray(64)
-        val n = file.inputStream().use { it.read(head) }.coerceAtLeast(0)
-        val ascii = String(head, 0, n, Charsets.US_ASCII)
-        if (ascii.startsWith("version https://git-lfs")) {
-            throw IllegalStateException(
-                "$modelId is a Git LFS pointer text file ($len bytes), not the ONNX weights. Re-download in Model Hub."
-            )
-        }
-        if (ascii.startsWith("<!DOCTYPE", ignoreCase = true) ||
-            ascii.startsWith("<html", ignoreCase = true) ||
-            ascii.startsWith("{\"error")
-        ) {
-            throw IllegalStateException(
-                "$modelId contains an HTTP error page ($len bytes) instead of an ONNX model. Re-download in Model Hub."
-            )
-        }
-        if (n >= 4 && head[0] == 0x50.toByte() && head[1] == 0x4B.toByte() &&
-            head[2] == 0x03.toByte() && head[3] == 0x04.toByte()
-        ) {
-            throw IllegalStateException(
-                "$modelId is a ZIP/PyTorch (.pth/.zip) archive ($len bytes), not an .onnx model."
-            )
+        val inspection = LokaraModelFormatPipeline.inspect(
+            context = this,
+            modelId = modelId,
+            declaredFormat = "onnx",
+            uriStr = "",
+            displayPath = file.absolutePath
+        )
+        if (!inspection.isCompatible) {
+            throw IllegalStateException(inspection.reason)
         }
     }
 
@@ -1298,19 +1384,36 @@ class LokaraInferenceService : Service() {
             )
             persistTaskSnapshot(this, taskId, modelId, "running", "extracting", "Preparing $modelId bundle...", "", 0, 0L, 0.0, 0, availRamMb())
 
+            val precheck = LokaraModelStorageBridge.verifyModelLocation(this, modelId)
+            val preStatus = (precheck["status"] as? String) ?: "MISSING"
+            if (preStatus == "INCOMPATIBLE_BUNDLE" || preStatus == "WRONG_FORMAT") {
+                val msg = (precheck["reason"] as? String)
+                    ?: "$modelId archive format is incompatible with stock alibaba/MNN 3.2.0."
+                persistTaskSnapshot(this, taskId, modelId, "error", "error", msg, "", 0, 0L, 0.0, 0, availRamMb(), "MNN_BUNDLE_INCOMPATIBLE", msg)
+                emitEvent(mapOf("type" to "error", "taskId" to taskId, "modelId" to modelId, "code" to "MNN_BUNDLE_INCOMPATIBLE", "message" to msg))
+                return
+            }
+
             val stageDir = LokaraMnnRuntime.extractBundleSafely(this, modelId)
             if (stageDir == null) {
-                val msg = "Model archive for $modelId not found or unreadable on phone memory."
-                persistTaskSnapshot(this, taskId, modelId, "error", "error", msg, "", 0, 0L, 0.0, 0, availRamMb(), "MISSING", msg)
-                emitEvent(mapOf("type" to "error", "taskId" to taskId, "modelId" to modelId, "code" to "MISSING", "message" to msg))
+                val msg = (precheck["reason"] as? String)
+                    ?: "Model archive for $modelId not found or unreadable on phone memory."
+                persistTaskSnapshot(this, taskId, modelId, "error", "error", msg, "", 0, 0L, 0.0, 0, availRamMb(), preStatus, msg)
+                emitEvent(mapOf("type" to "error", "taskId" to taskId, "modelId" to modelId, "code" to preStatus, "message" to msg))
                 return
             }
 
             val missing = LokaraMnnRuntime.missingSd15Files(stageDir)
             if (missing.isNotEmpty()) {
-                val msg = "SD 1.5 bundle for $modelId is missing required files: ${missing.joinToString(", ")}. Ensure the archive contains MNN graphs + CLIP vocab.json & merges.txt."
-                persistTaskSnapshot(this, taskId, modelId, "error", "error", msg, "", 0, 0L, 0.0, 0, availRamMb(), "MNN_BUNDLE_INCOMPLETE", msg)
-                emitEvent(mapOf("type" to "error", "taskId" to taskId, "modelId" to modelId, "code" to "MNN_BUNDLE_INCOMPLETE", "message" to msg))
+                val isNezumi = LokaraMnnRuntime.isNezumiFormatDir(stageDir)
+                val msg = if (isNezumi) {
+                    "$modelId uses the nezumi-ai split-embedding format (clip_v2.mnn / token_emb.bin / vae_decoder_fp16.mnn / tokenizer.json), which cannot run on stock alibaba/MNN 3.2.0. Missing stock graphs: ${missing.joinToString(", ")}. Install the official alibaba/MNN SD 1.5 bundle from Model Hub."
+                } else {
+                    "SD 1.5 bundle for $modelId is missing required alibaba/MNN 3.2.0 files: ${missing.joinToString(", ")}."
+                }
+                val errCode = if (isNezumi) "MNN_BUNDLE_INCOMPATIBLE" else "MNN_BUNDLE_INCOMPLETE"
+                persistTaskSnapshot(this, taskId, modelId, "error", "error", msg, "", 0, 0L, 0.0, 0, availRamMb(), errCode, msg)
+                emitEvent(mapOf("type" to "error", "taskId" to taskId, "modelId" to modelId, "code" to errCode, "message" to msg))
                 return
             }
 
@@ -1419,7 +1522,14 @@ class LokaraInferenceService : Service() {
         }
     }
 
-    private fun stopSelfSafely() {
+    private fun stopSelfSafely(force: Boolean = false) {
+        if (!force && pipelineSessionActive.get()) {
+            enterForeground(
+                "LOKARA 3D World Pipeline",
+                "Model unloaded cleanly — preparing next sequential stage..."
+            )
+            return
+        }
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 stopForeground(STOP_FOREGROUND_REMOVE)

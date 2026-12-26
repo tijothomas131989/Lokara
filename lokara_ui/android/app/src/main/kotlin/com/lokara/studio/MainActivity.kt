@@ -45,6 +45,7 @@ class MainActivity : FlutterActivity() {
     private var backgroundChannel: MethodChannel? = null
     private var modelStorageChannel: MethodChannel? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val storageExecutor = java.util.concurrent.Executors.newSingleThreadExecutor()
     private var lastCpuTotal: Long = 0L
     private var lastCpuIdle: Long = 0L
     private var pendingNotifPermResult: MethodChannel.Result? = null
@@ -332,6 +333,10 @@ class MainActivity : FlutterActivity() {
                         putExtra(LokaraBackgroundService.EXTRA_DEST_SUBDIR, "models")
                         putExtra(LokaraBackgroundService.EXTRA_JOB_KIND, "model_download")
                         putExtra(LokaraBackgroundService.EXTRA_WIFI_ONLY, wifiOnlyArg)
+                        val bundleJson = call.argument<String>("bundleFilesJson") ?: ""
+                        if (bundleJson.isNotEmpty()) {
+                            putExtra(LokaraBackgroundService.EXTRA_BUNDLE_FILES_JSON, bundleJson)
+                        }
                     }
                     try {
                         LokaraBackgroundService.startForegroundSafe(this, intent)
@@ -513,6 +518,23 @@ class MainActivity : FlutterActivity() {
                 "getActiveTaskState" -> {
                     result.success(LokaraInferenceService.getActiveTaskState(this))
                 }
+                "beginPipelineSession" -> {
+                    val label = call.argument<String>("label") ?: "LOKARA 3D World Pipeline"
+                    val intent = Intent(this, LokaraInferenceService::class.java).apply {
+                        action = LokaraInferenceService.ACTION_BEGIN_PIPELINE_SESSION
+                        putExtra(LokaraInferenceService.EXTRA_PIPELINE_LABEL, label)
+                    }
+                    try {
+                        LokaraInferenceService.startForegroundSafe(this, intent)
+                        result.success(true)
+                    } catch (t: Throwable) {
+                        result.error("SESSION_START_FAILED", t.message ?: "Unable to start pipeline foreground session.", null)
+                    }
+                }
+                "endPipelineSession" -> {
+                    LokaraInferenceService.endPipelineSession()
+                    result.success(true)
+                }
                 "getTaskState" -> {
                     val tid = call.argument<String>("taskId") ?: ""
                     result.success(if (tid.isEmpty()) null else LokaraInferenceService.getTaskState(this, tid))
@@ -571,15 +593,41 @@ class MainActivity : FlutterActivity() {
                     bridge.startFolderPicker(result)
                 }
                 "listModelLocations" -> {
-                    result.success(LokaraModelStorageBridge.getRegistrySnapshot(this))
+                    storageExecutor.execute {
+                        val snap = try {
+                            LokaraModelStorageBridge.getRegistrySnapshot(this)
+                        } catch (_: Throwable) {
+                            mapOf("defaultFolderUri" to "", "defaultFolderLabel" to "Download/LOKARA/Models", "models" to emptyMap<String, Any?>())
+                        }
+                        runOnUiThread { result.success(snap) }
+                    }
                 }
                 "resolveModelLocation" -> {
                     val modelId = call.argument<String>("modelId") ?: ""
-                    result.success(LokaraModelStorageBridge.verifyModelLocation(this, modelId))
+                    storageExecutor.execute {
+                        val res = try {
+                            LokaraModelStorageBridge.verifyModelLocation(this, modelId)
+                        } catch (t: Throwable) {
+                            mapOf(
+                                "exists" to false,
+                                "status" to "MISSING",
+                                "modelId" to modelId,
+                                "reason" to (t.message ?: "Unable to verify model location.")
+                            )
+                        }
+                        runOnUiThread { result.success(res) }
+                    }
                 }
                 "removeModelLocation" -> {
                     val modelId = call.argument<String>("modelId") ?: ""
-                    result.success(LokaraModelStorageBridge.removeModelLocation(this, modelId))
+                    storageExecutor.execute {
+                        val ok = try {
+                            LokaraModelStorageBridge.removeModelLocation(this, modelId)
+                        } catch (_: Throwable) {
+                            false
+                        }
+                        runOnUiThread { result.success(ok) }
+                    }
                 }
                 "importProjectBundle" -> {
                     val bridge = projectImportBridge
@@ -817,6 +865,7 @@ class MainActivity : FlutterActivity() {
         profileBridge?.shutdown()
         assetImportBridge?.shutdown()
         ttsHelper?.shutdown()
+        storageExecutor.shutdown()
         super.onDestroy()
     }
 }

@@ -789,6 +789,7 @@ class LokaraPlatformChannels {
     required int sizeBytes,
     String category = 'shared',
     bool wifiOnly = true,
+    String? bundleFilesJson,
   }) async {
     try {
       final ok =
@@ -803,6 +804,8 @@ class LokaraPlatformChannels {
               'sha256': sha256,
               'sizeBytes': sizeBytes,
               'wifiOnly': wifiOnly,
+              if (bundleFilesJson != null && bundleFilesJson.isNotEmpty)
+                'bundleFilesJson': bundleFilesJson,
             },
           ) ??
           false;
