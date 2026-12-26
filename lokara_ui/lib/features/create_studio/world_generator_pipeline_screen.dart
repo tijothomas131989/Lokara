@@ -124,7 +124,8 @@ class _WorldGeneratorPipelineScreenState
   @override
   void initState() {
     super.initState();
-    final existing = widget.resumeSession ??
+    final existing =
+        widget.resumeSession ??
         _sessions.latestForKind(
           LokaraPipelineKind.generateWorld,
           projectId: widget.controller.activeProject.projectId,
@@ -382,8 +383,8 @@ class _WorldGeneratorPipelineScreenState
       if (ev.tokPerSec > 0) _liveTokPerSec = ev.tokPerSec;
       if (ev.rssMb > 0) _liveRssMb = ev.rssMb;
       if (_stage == _WorldGenStage.building && ev.tokensGenerated > 0) {
-        _buildActiveStepFraction =
-            (0.18 + (ev.tokensGenerated / 640.0) * 0.76).clamp(0.18, 0.94);
+        _buildActiveStepFraction = (0.18 + (ev.tokensGenerated / 640.0) * 0.76)
+            .clamp(0.18, 0.94);
       }
       if (ev.tokenIndex % 4 == 0) {
         setState(() {});
@@ -442,8 +443,8 @@ class _WorldGeneratorPipelineScreenState
         final c = LokaraColors.of(ctx);
         final statusText = loc?.needsRelink == true
             ? (loc!.status == LokaraModelLocationStatus.permissionLost
-                ? 'Android revoked access to this file on phone memory. Relink or pick another model.'
-                : 'File moved or deleted from phone memory. Relink or download again.')
+                  ? 'Android revoked access to this file on phone memory. Relink or pick another model.'
+                  : 'File moved or deleted from phone memory. Relink or download again.')
             : 'This model is not available on phone memory yet.';
         return SafeArea(
           child: Padding(
@@ -456,16 +457,14 @@ class _WorldGeneratorPipelineScreenState
                   Text(
                     'Model Needed — $roleLabel',
                     style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                          color: c.heading,
-                          fontWeight: FontWeight.w800,
-                        ),
+                      color: c.heading,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                   const SizedBox(height: 6),
                   Text(
                     '${meta?.displayName ?? targetModelId} (${meta?.downloadSizeLabel ?? 'unknown size'})\n$statusText',
-                    style: Theme.of(ctx)
-                        .textTheme
-                        .bodySmall
+                    style: Theme.of(ctx).textTheme.bodySmall
                         ?.copyWith(color: c.textSecondary),
                   ),
                   const SizedBox(height: 14),
@@ -517,9 +516,9 @@ class _WorldGeneratorPipelineScreenState
                     Text(
                       'Or use another READY model on this device:',
                       style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
-                            color: c.heading,
-                            fontWeight: FontWeight.w700,
-                          ),
+                        color: c.heading,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                     const SizedBox(height: 6),
                     for (final alt in readyAlternatives)
@@ -777,8 +776,9 @@ class _WorldGeneratorPipelineScreenState
     _buildElapsedTimer = Timer.periodic(const Duration(seconds: 1), (_) {
       if (!mounted || !_runningTask || _buildStartedAt == null) return;
       setState(() {
-        _buildElapsedMs =
-            DateTime.now().difference(_buildStartedAt!).inMilliseconds;
+        _buildElapsedMs = DateTime.now()
+            .difference(_buildStartedAt!)
+            .inMilliseconds;
       });
     });
   }
@@ -821,17 +821,20 @@ class _WorldGeneratorPipelineScreenState
     var steps = List<LokaraWorldExecutionStep>.from(approved.executionSteps);
 
     final vistaFile = File('$bundlePath/plates/key_vista.png');
-    String? lastVistaImagePath = _builtVistaPath ??
+    String? lastVistaImagePath =
+        _builtVistaPath ??
         (dataRoot.isNotEmpty && vistaFile.existsSync() ? vistaFile.path : null);
     final glbFile = File('$bundlePath/scene/world.glb');
-    String? activeGlbPath = _builtGlbPath ??
+    String? activeGlbPath =
+        _builtGlbPath ??
         (dataRoot.isNotEmpty && glbFile.existsSync() ? glbFile.path : null);
 
     final rawLighting = approved.worldSpecs['lighting'];
     final Map<String, dynamic> lighting = rawLighting is Map
         ? Map<String, dynamic>.from(rawLighting)
         : const <String, dynamic>{};
-    final envMood = lighting['time_of_day']?.toString() ??
+    final envMood =
+        lighting['time_of_day']?.toString() ??
         approved.theme.defaultLightingMood;
     final sunEl = lighting['sun_elevation_deg'] is num
         ? (lighting['sun_elevation_deg'] as num).toDouble()
@@ -976,8 +979,7 @@ class _WorldGeneratorPipelineScreenState
             steps[i] = step.copyWith(
               status: LokaraWorldStepStatus.skipped,
               elapsedMs: stepWatch.elapsedMilliseconds,
-              outputSummary:
-                  'Skipped on non-native host (run APK on Android arm64 to export world.glb).',
+              outputSummary: 'Skipped on non-native host (run APK on Android arm64 to export world.glb).',
             );
           }
           _lastUnloadedModelId = 'lokara_core';
@@ -999,8 +1001,7 @@ class _WorldGeneratorPipelineScreenState
           );
           setState(() {
             _buildTransitionLabel = _transitionText('Filament 1.82.0 Snapshot');
-            _activePhaseText =
-                'Rendering live Filament camera vista to plates/key_vista.png...';
+            _activePhaseText = 'Rendering live Filament camera vista to plates/key_vista.png...';
             _buildActiveStepFraction = 0.40;
             _plan = _plan!.copyWith(executionSteps: List.from(steps));
           });
@@ -1133,7 +1134,10 @@ class _WorldGeneratorPipelineScreenState
           });
           final updatedPlan = _plan!.copyWith(executionSteps: List.from(steps));
           await LokaraWorldBundleStore.savePbrBundle(
-              dataRoot, pid, updatedPlan);
+            dataRoot,
+            pid,
+            updatedPlan,
+          );
           if (activeGlbPath != null && File(activeGlbPath).existsSync()) {
             await LokaraPlatformChannels.loadGlbAsset(activeGlbPath);
           }
@@ -1169,9 +1173,11 @@ class _WorldGeneratorPipelineScreenState
         final targetLoc = _models.locationFor(targetId);
         final isGguf = targetMeta?.runtimeId == 'llama.cpp';
         final isMnnDiffusion = targetMeta?.runtimeId == 'mnn_diffusion';
-        final isOnnxDepth = targetId == 'depth_anything_v2_small' ||
+        final isOnnxDepth =
+            targetId == 'depth_anything_v2_small' ||
             targetId == 'midas_v2_1_small';
-        final isOnnxUpscale = targetId == 'realesrgan_x4plus' ||
+        final isOnnxUpscale =
+            targetId == 'realesrgan_x4plus' ||
             targetId == 'realesrgan_general_x4v3';
 
         if (targetLoc != null && targetLoc.isInvalidFormat) {
@@ -1186,7 +1192,9 @@ class _WorldGeneratorPipelineScreenState
             () => _plan = _plan!.copyWith(executionSteps: List.from(steps)),
           );
           await persistProgress(
-              i, 'Blocked: $targetId (${targetLoc.status.name})');
+            i,
+            'Blocked: $targetId (${targetLoc.status.name})',
+          );
           continue;
         }
 
@@ -1205,10 +1213,8 @@ class _WorldGeneratorPipelineScreenState
           if (choice == null || choice == '__SKIP__') {
             steps[i] = step.copyWith(
               status: LokaraWorldStepStatus.skipped,
-              outputSummary: (!isGguf &&
-                      !isMnnDiffusion &&
-                      !isOnnxDepth &&
-                      !isOnnxUpscale)
+              outputSummary:
+                  (!isGguf && !isMnnDiffusion && !isOnnxDepth && !isOnnxUpscale)
                   ? 'Skipped (native adapter pending for ${targetMeta?.displayName ?? targetId}).'
                   : 'Skipped by user (category model unavailable).',
             );
@@ -1272,8 +1278,7 @@ class _WorldGeneratorPipelineScreenState
                 usedModelId: targetId,
                 outputPath: ev.outputPath ?? outPng,
                 elapsedMs: ev.elapsedMs,
-                outputSummary:
-                    'Photoreal SD 1.5 plate generated via MNN 3.2.0 & unloaded from RAM.',
+                outputSummary: 'Photoreal SD 1.5 plate generated via MNN 3.2.0 & unloaded from RAM.',
               );
             } else {
               steps[i] = step.copyWith(
@@ -1377,8 +1382,7 @@ class _WorldGeneratorPipelineScreenState
           if (lastVistaImagePath == null) {
             steps[i] = step.copyWith(
               status: LokaraWorldStepStatus.skipped,
-              outputSummary:
-                  'Skipped: key vista PNG plate unavailable for depth relief extraction.',
+              outputSummary: 'Skipped: key vista PNG plate unavailable for depth relief extraction.',
             );
             setState(
               () => _plan = _plan!.copyWith(executionSteps: List.from(steps)),
@@ -1475,8 +1479,7 @@ class _WorldGeneratorPipelineScreenState
           await LokaraAiRuntimeClient.runLlm(
             taskId: taskId,
             modelId: targetId,
-            systemPrompt:
-                'You are a specialist 3D environment agent contributing one layer to an approved world. Respond strictly with compact valid JSON.',
+            systemPrompt: 'You are a specialist 3D environment agent contributing one layer to an approved world. Respond strictly with compact valid JSON.',
             userPrompt: layerUserPrompt,
             grammar: '',
             maxTokens: 640,
@@ -1553,8 +1556,9 @@ class _WorldGeneratorPipelineScreenState
     });
     final hasRealGlb =
         activeGlbPath != null && File(activeGlbPath).existsSync();
-    final failedLayers =
-        steps.where((s) => s.status == LokaraWorldStepStatus.failed).length;
+    final failedLayers = steps
+        .where((s) => s.status == LokaraWorldStepStatus.failed)
+        .length;
     _saveDraftSession(
       status: _cancelRequested
           ? LokaraWorkStatus.draft
@@ -1562,10 +1566,10 @@ class _WorldGeneratorPipelineScreenState
       message: _cancelRequested
           ? 'Build paused — completed layers saved.'
           : (!hasRealGlb
-              ? 'Needs 3D build — world.glb not generated yet'
-              : (failedLayers > 0
-                  ? 'Partial build — $failedLayers layer${failedLayers == 1 ? '' : 's'} failed'
-                  : '3D PBR World (.glb) ready for review')),
+                ? 'Needs 3D build — world.glb not generated yet'
+                : (failedLayers > 0
+                      ? 'Partial build — $failedLayers layer${failedLayers == 1 ? '' : 's'} failed'
+                      : '3D PBR World (.glb) ready for review')),
       progress: _cancelRequested
           ? LokaraWorldBuildEtaEstimator.overallProgress(steps: steps)
           : (hasRealGlb ? 1.0 : 0.85),
@@ -1595,9 +1599,9 @@ class _WorldGeneratorPipelineScreenState
                   Text(
                     title,
                     style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
-                          color: c.heading,
-                          fontWeight: FontWeight.w800,
-                        ),
+                      color: c.heading,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                   const SizedBox(height: 10),
                   Expanded(
@@ -1633,7 +1637,8 @@ class _WorldGeneratorPipelineScreenState
 
   @override
   Widget build(BuildContext context) {
-    final isCompact = LokaraAdaptiveMetrics.fromContext(context).sizeClass ==
+    final isCompact =
+        LokaraAdaptiveMetrics.fromContext(context).sizeClass ==
         LokaraWindowSizeClass.compact;
 
     return ListenableBuilder(
@@ -1646,12 +1651,13 @@ class _WorldGeneratorPipelineScreenState
               padding: EdgeInsets.fromLTRB(0, 0, 0, isCompact ? 132 : 28),
               children: [
                 LokaraConceptSubpageHeader(
-                  title: (_stage != _WorldGenStage.concept &&
+                  title:
+                      (_stage != _WorldGenStage.concept &&
                           ((_plan?.worldName.trim().isNotEmpty ?? false) ||
                               _nameCtrl.text.trim().isNotEmpty))
                       ? ((_plan?.worldName.trim().isNotEmpty ?? false)
-                          ? _plan!.worldName.trim()
-                          : _nameCtrl.text.trim())
+                            ? _plan!.worldName.trim()
+                            : _nameCtrl.text.trim())
                       : 'Generate World',
                   subtitle: switch (_stage) {
                     _WorldGenStage.concept =>
@@ -1687,11 +1693,11 @@ class _WorldGeneratorPipelineScreenState
                       _buildGeneratingStoryStage(context),
                     _WorldGenStage.reviewPlan => _buildReviewPlanStage(context),
                     _WorldGenStage.building => _buildSequentialBuildStage(
-                        context,
-                      ),
+                      context,
+                    ),
                     _WorldGenStage.finalReview => _buildFinalReviewStage(
-                        context,
-                      ),
+                      context,
+                    ),
                   },
                 ),
               ],
@@ -1747,8 +1753,7 @@ class _WorldGeneratorPipelineScreenState
                 decoration: InputDecoration(
                   labelText: 'Describe the Concept',
                   alignLabelWithHint: true,
-                  hintText:
-                      'Terrain, rivers, forests, buildings, weather, time of day, and tiny details you want in the world...',
+                  hintText: 'Terrain, rivers, forests, buildings, weather, time of day, and tiny details you want in the world...',
                   filled: true,
                   fillColor: c.inputBackground,
                   border: OutlineInputBorder(
@@ -1831,19 +1836,17 @@ class _WorldGeneratorPipelineScreenState
                         storyReady
                             ? 'Story LLM Ready: ${storyMeta?.displayName ?? storyId}'
                             : 'Story LLM Needed: ${storyMeta?.displayName ?? storyId}',
-                        style:
-                            Theme.of(context).textTheme.labelMedium?.copyWith(
-                                  color: c.heading,
-                                  fontWeight: FontWeight.w700,
-                                ),
+                        style: Theme.of(context).textTheme.labelMedium
+                            ?.copyWith(
+                              color: c.heading,
+                              fontWeight: FontWeight.w700,
+                            ),
                       ),
                       Text(
                         storyReady
                             ? 'Loads on demand via llama.cpp · unloads cleanly after schema'
                             : 'Tap to download, import from phone memory, or switch model',
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodySmall
+                        style: Theme.of(context).textTheme.bodySmall
                             ?.copyWith(color: c.textSecondary, fontSize: 10.6),
                       ),
                     ],
@@ -1904,9 +1907,7 @@ class _WorldGeneratorPipelineScreenState
                             draft.worldName,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: Theme.of(context)
-                                .textTheme
-                                .labelMedium
+                            style: Theme.of(context).textTheme.labelMedium
                                 ?.copyWith(
                                   color: c.heading,
                                   fontWeight: FontWeight.w700,
@@ -1914,9 +1915,7 @@ class _WorldGeneratorPipelineScreenState
                           ),
                           Text(
                             '${draft.theme.title} · ${draft.executionSteps.length} layers · ${draft.approved ? "Built" : "Awaiting approval"}',
-                            style: Theme.of(context)
-                                .textTheme
-                                .bodySmall
+                            style: Theme.of(context).textTheme.bodySmall
                                 ?.copyWith(color: c.textMuted, fontSize: 10.5),
                           ),
                         ],
@@ -1971,9 +1970,9 @@ class _WorldGeneratorPipelineScreenState
                           ? 'Unable to Run Story Model'
                           : _activePhaseText,
                       style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                            color: c.heading,
-                            fontWeight: FontWeight.w700,
-                          ),
+                        color: c.heading,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                 ],
@@ -2005,9 +2004,7 @@ class _WorldGeneratorPipelineScreenState
                 const SizedBox(height: 8),
                 Text(
                   'Runs in background — you can go back anytime & continue from Home, Projects, or Studio.',
-                  style: Theme.of(context)
-                      .textTheme
-                      .labelSmall
+                  style: Theme.of(context).textTheme.labelSmall
                       ?.copyWith(color: c.textSecondary),
                 ),
               ],
@@ -2015,9 +2012,7 @@ class _WorldGeneratorPipelineScreenState
                 const SizedBox(height: 10),
                 Text(
                   _runtimeError!,
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodySmall
+                  style: Theme.of(context).textTheme.bodySmall
                       ?.copyWith(color: c.error),
                 ),
               ],
@@ -2033,9 +2028,7 @@ class _WorldGeneratorPipelineScreenState
             children: [
               Text(
                 'Live Model Stream',
-                style: Theme.of(context)
-                    .textTheme
-                    .labelMedium
+                style: Theme.of(context).textTheme.labelMedium
                     ?.copyWith(color: c.heading, fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 6),
@@ -2128,9 +2121,7 @@ class _WorldGeneratorPipelineScreenState
         children: [
           Text(
             'Offline Models Selected (1 per Category)',
-            style: Theme.of(context)
-                .textTheme
-                .labelMedium
+            style: Theme.of(context).textTheme.labelMedium
                 ?.copyWith(color: c.heading, fontWeight: FontWeight.w800),
           ),
           const SizedBox(height: 8),
@@ -2211,12 +2202,12 @@ class _WorldGeneratorPipelineScreenState
                 final msg = report == null
                     ? 'MNN archive inspection runs on Android arm64 builds.'
                     : (report['ok'] == true
-                        ? '${imgChoice.selectedModelName}: '
-                            'text_encoder=${report['hasTextEncoder'] == true ? '✓' : '✗'}, '
-                            'unet=${report['hasUnet'] == true ? '✓' : '✗'}, '
-                            'vae=${report['hasVaeDecoder'] == true ? '✓' : '✗'} · '
-                            '${report['mnnRuntimeLoaded'] == true ? 'MNN Ready' : 'libMNN.so pending (using Filament 3D vista plate)'}'
-                        : 'Archive check: ${report['reason'] ?? report['status'] ?? 'unreadable'}');
+                          ? '${imgChoice.selectedModelName}: '
+                                'text_encoder=${report['hasTextEncoder'] == true ? '✓' : '✗'}, '
+                                'unet=${report['hasUnet'] == true ? '✓' : '✗'}, '
+                                'vae=${report['hasVaeDecoder'] == true ? '✓' : '✗'} · '
+                                '${report['mnnRuntimeLoaded'] == true ? 'MNN Ready' : 'libMNN.so pending (using Filament 3D vista plate)'}'
+                          : 'Archive check: ${report['reason'] ?? report['status'] ?? 'unreadable'}');
                 messenger.showSnackBar(SnackBar(content: Text(msg)));
               },
               child: Padding(
@@ -2228,9 +2219,7 @@ class _WorldGeneratorPipelineScreenState
                     Expanded(
                       child: Text(
                         'MNN 3.2.0 SD 1.5 diffusion bundled · tap to verify downloaded archive',
-                        style: Theme.of(context)
-                            .textTheme
-                            .labelSmall
+                        style: Theme.of(context).textTheme.labelSmall
                             ?.copyWith(color: c.info, fontSize: 9.8),
                       ),
                     ),
@@ -2266,12 +2255,12 @@ class _WorldGeneratorPipelineScreenState
     final layerNum = _buildActiveStepIdx >= 0
         ? _buildActiveStepIdx + 1
         : plan.executionSteps
-            .where(
-              (s) =>
-                  s.status == LokaraWorldStepStatus.checkpointed ||
-                  s.status == LokaraWorldStepStatus.skipped,
-            )
-            .length;
+              .where(
+                (s) =>
+                    s.status == LokaraWorldStepStatus.checkpointed ||
+                    s.status == LokaraWorldStepStatus.skipped,
+              )
+              .length;
     final elapsedText = LokaraWorldBuildEtaEstimator.formatDuration(
       _buildElapsedMs ~/ 1000,
     );
@@ -2305,18 +2294,14 @@ class _WorldGeneratorPipelineScreenState
                   'Layer $layerNum of ${plan.executionSteps.length} · ${_activePhaseText.isNotEmpty ? _activePhaseText : 'Sequential build ready'}',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context)
-                      .textTheme
-                      .labelMedium
+                  style: Theme.of(context).textTheme.labelMedium
                       ?.copyWith(color: c.heading, fontWeight: FontWeight.w800),
                 ),
               ),
               const SizedBox(width: 8),
               Text(
                 '$pct%',
-                style: Theme.of(context)
-                    .textTheme
-                    .labelLarge
+                style: Theme.of(context).textTheme.labelLarge
                     ?.copyWith(color: gold, fontWeight: FontWeight.w900),
               ),
             ],
@@ -2353,19 +2338,17 @@ class _WorldGeneratorPipelineScreenState
             Text(
               _buildTransitionLabel!,
               style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: c.info,
-                    fontSize: 10.4,
-                    fontWeight: FontWeight.w600,
-                  ),
+                color: c.info,
+                fontSize: 10.4,
+                fontWeight: FontWeight.w600,
+              ),
             ),
           ],
           if (_runningTask) ...[
             const SizedBox(height: 4),
             Text(
               '1 active model at a time — safe to leave and resume from Home, Projects, or Studio.',
-              style: Theme.of(context)
-                  .textTheme
-                  .labelSmall
+              style: Theme.of(context).textTheme.labelSmall
                   ?.copyWith(color: c.textMuted, fontSize: 10),
             ),
           ],
@@ -2477,9 +2460,7 @@ class _WorldGeneratorPipelineScreenState
             children: [
               Text(
                 plan.storyTitle,
-                style: Theme.of(context)
-                    .textTheme
-                    .titleMedium
+                style: Theme.of(context).textTheme.titleMedium
                     ?.copyWith(color: c.heading, fontWeight: FontWeight.w800),
               ),
               const SizedBox(height: 4),
@@ -2497,26 +2478,20 @@ class _WorldGeneratorPipelineScreenState
                 const SizedBox(height: 10),
                 Text(
                   plan.logline,
-                  style: Theme.of(context)
-                      .textTheme
-                      .bodyMedium
+                  style: Theme.of(context).textTheme.bodyMedium
                       ?.copyWith(color: c.heading, fontWeight: FontWeight.w600),
                 ),
               ],
               const SizedBox(height: 8),
               Text(
                 plan.fullNarrative,
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
+                style: Theme.of(context).textTheme.bodySmall
                     ?.copyWith(color: c.textSecondary),
               ),
               const SizedBox(height: 8),
               Text(
                 'Atmosphere: ${plan.atmosphereNotes}',
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
+                style: Theme.of(context).textTheme.bodySmall
                     ?.copyWith(color: c.info, fontSize: 11),
               ),
             ],
@@ -2539,9 +2514,7 @@ class _WorldGeneratorPipelineScreenState
                     padding: const EdgeInsets.only(bottom: 5),
                     child: Text(
                       '• $el',
-                      style: Theme.of(context)
-                          .textTheme
-                          .bodySmall
+                      style: Theme.of(context).textTheme.bodySmall
                           ?.copyWith(color: c.textPrimary),
                     ),
                   ),
@@ -2607,7 +2580,8 @@ class _WorldGeneratorPipelineScreenState
             key: _previewKey,
             glbPath: _builtGlbPath!,
             theme: plan.theme,
-            environmentMood: lighting['time_of_day']?.toString() ??
+            environmentMood:
+                lighting['time_of_day']?.toString() ??
                 plan.theme.defaultLightingMood,
             sunElevationDeg: lighting['sun_elevation_deg'] is num
                 ? (lighting['sun_elevation_deg'] as num).toDouble()
@@ -2718,7 +2692,8 @@ class _WorldGeneratorPipelineScreenState
   Future<void> _importPhotorealGlbPack() async {
     final messenger = ScaffoldMessenger.of(context);
     final pid = widget.controller.activeProject.projectId;
-    final wid = _plan?.worldId ??
+    final wid =
+        _plan?.worldId ??
         'imported_${DateTime.now().millisecondsSinceEpoch % 100000}';
     final res = await LokaraPlatformChannels.pickAndImportGlbAsset(
       projectId: pid,
@@ -2836,14 +2811,13 @@ class _WorldGeneratorPipelineScreenState
           ),
         );
       } else {
-        final errText = ev.message ??
+        final errText =
+            ev.message ??
             'MNN SD 1.5 generation failed (${ev.code ?? "error"}).';
         setState(() {
           _activePhaseText = 'SD 1.5 skipped/failed: $errText';
         });
-        messenger.showSnackBar(
-          SnackBar(content: Text(errText)),
-        );
+        messenger.showSnackBar(SnackBar(content: Text(errText)));
       }
     } catch (e) {
       if (mounted) {
@@ -2963,12 +2937,12 @@ class _WorldGeneratorPipelineScreenState
                       !hasRealGlb
                           ? '${plan.worldName} — 3D World Not Built Yet'
                           : (failedCount > 0
-                              ? '${plan.worldName} — $failedCount Layer${failedCount == 1 ? '' : 's'} Failed'
-                              : '${plan.worldName} Ready for Review'),
+                                ? '${plan.worldName} — $failedCount Layer${failedCount == 1 ? '' : 's'} Failed'
+                                : '${plan.worldName} Ready for Review'),
                       style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                            color: c.heading,
-                            fontWeight: FontWeight.w800,
-                          ),
+                        color: c.heading,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                   ),
                 ],
@@ -3001,17 +2975,15 @@ class _WorldGeneratorPipelineScreenState
                         ? 'This saved plan uses the older 1-step format with no Rust 3D world.glb mesh. Upgrade below to keep your generated story and build the real 7-layer Filament PBR world.'
                         : 'No scene/world.glb file was found on disk for this world. Rebuild the 3D mesh before opening it in World Editor so you never see a placeholder terrain.',
                     style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                          color: c.warning,
-                          fontWeight: FontWeight.w600,
-                          height: 1.35,
-                        ),
+                      color: c.warning,
+                      fontWeight: FontWeight.w600,
+                      height: 1.35,
+                    ),
                   ),
                 ),
               Text(
                 'Saved under worlds/${plan.worldId}/scene/world_pbr_bundle.json${hasRealGlb ? ' + world.glb' : ''}',
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
+                style: Theme.of(context).textTheme.bodySmall
                     ?.copyWith(color: c.textMuted, fontSize: 10.6),
               ),
             ],
@@ -3057,13 +3029,13 @@ class _WorldGeneratorPipelineScreenState
             onPressed: _runningTask
                 ? null
                 : () => unawaited(
-                      _generatePhotorealPlateSd15(
-                        plan,
-                        _models.isInstalled('realistic_vision_v6_lcm')
-                            ? 'realistic_vision_v6_lcm'
-                            : 'cyberrealistic_sd15',
-                      ),
+                    _generatePhotorealPlateSd15(
+                      plan,
+                      _models.isInstalled('realistic_vision_v6_lcm')
+                          ? 'realistic_vision_v6_lcm'
+                          : 'cyberrealistic_sd15',
                     ),
+                  ),
             icon: const Icon(Icons.auto_awesome_rounded, size: 16),
             label: Text(
               _runningTask
@@ -3150,8 +3122,7 @@ class _WorldGeneratorPipelineScreenState
       LokaraWorldStepStatus.checkpointed => c.success,
       LokaraWorldStepStatus.failed => c.error,
       LokaraWorldStepStatus.loading ||
-      LokaraWorldStepStatus.running =>
-        LokaraConceptPalette.goldMid(context),
+      LokaraWorldStepStatus.running => LokaraConceptPalette.goldMid(context),
       LokaraWorldStepStatus.skipped => c.textMuted,
       _ => ready ? c.success : c.warning,
     };
@@ -3181,9 +3152,7 @@ class _WorldGeneratorPipelineScreenState
               Expanded(
                 child: Text(
                   step.title,
-                  style: Theme.of(context)
-                      .textTheme
-                      .labelMedium
+                  style: Theme.of(context).textTheme.labelMedium
                       ?.copyWith(color: c.heading, fontWeight: FontWeight.w700),
                 ),
               ),
@@ -3209,9 +3178,7 @@ class _WorldGeneratorPipelineScreenState
           const SizedBox(height: 5),
           Text(
             'Model: ${_modelDisplayLabel(step.assignedModelId, meta)}',
-            style: Theme.of(context)
-                .textTheme
-                .bodySmall
+            style: Theme.of(context).textTheme.bodySmall
                 ?.copyWith(color: c.textSecondary, fontSize: 11),
           ),
           if (step.outputSummary != null)
@@ -3219,9 +3186,7 @@ class _WorldGeneratorPipelineScreenState
               padding: const EdgeInsets.only(top: 3),
               child: Text(
                 step.outputSummary!,
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
+                style: Theme.of(context).textTheme.bodySmall
                     ?.copyWith(color: c.info, fontSize: 10.5),
               ),
             ),
@@ -3230,9 +3195,7 @@ class _WorldGeneratorPipelineScreenState
               padding: const EdgeInsets.only(top: 3),
               child: Text(
                 step.error!,
-                style: Theme.of(context)
-                    .textTheme
-                    .bodySmall
+                style: Theme.of(context).textTheme.bodySmall
                     ?.copyWith(color: c.error, fontSize: 10.5),
               ),
             ),
@@ -3375,17 +3338,15 @@ class _ThemeChoiceCard extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                          color: c.heading,
-                          fontWeight: FontWeight.w800,
-                        ),
+                      color: c.heading,
+                      fontWeight: FontWeight.w800,
+                    ),
                   ),
                   Text(
                     theme.subtitle,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodySmall
+                    style: Theme.of(context).textTheme.bodySmall
                         ?.copyWith(color: c.textMuted, fontSize: 9.8),
                   ),
                 ],

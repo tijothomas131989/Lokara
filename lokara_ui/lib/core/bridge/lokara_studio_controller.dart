@@ -34,8 +34,7 @@ class LokaraStudioController extends ChangeNotifier {
     const LokaraProjectSummary(
       projectId: 'mountain_valley_01',
       title: 'Mountain Valley Waterfall',
-      description:
-          'Traveller crossing a mountain forest, reaching a waterfall and seeing a deer near the river.',
+      description: 'Traveller crossing a mountain forest, reaching a waterfall and seeing a deer near the river.',
       seed: 98765,
       revision: 1,
       qualityTier: LokaraQualityTier.balanced,
@@ -54,8 +53,7 @@ class LokaraStudioController extends ChangeNotifier {
       scope: 'core_physical',
       opId: 'physics.set_gravity_y',
       expression: '-9.80665',
-      explanation:
-          'Applies downward terrestrial gravity along the world -Y axis in metres per second squared.',
+      explanation: 'Applies downward terrestrial gravity along the world -Y axis in metres per second squared.',
       priority: 100,
       overridePolicy: 'forbid',
       variables: [
@@ -83,8 +81,7 @@ class LokaraStudioController extends ChangeNotifier {
       scope: 'project',
       opId: 'scatter.allow_vegetation',
       expression: 'terrain.slope_deg <= 38.0',
-      explanation:
-          'Prevents trees from spawning on sheer cliff faces by limiting scatter to slopes <= 38 degrees.',
+      explanation: 'Prevents trees from spawning on sheer cliff faces by limiting scatter to slopes <= 38 degrees.',
       priority: 75,
       overridePolicy: 'allow_within_scope',
       dependencies: ['TERR-002'],
@@ -111,8 +108,7 @@ class LokaraStudioController extends ChangeNotifier {
       scope: 'project',
       opId: 'terrain.clamp_slope',
       expression: 'min(terrain.slope_deg, 72.0)',
-      explanation:
-          'Prevents vertical UV stretching and unstable footing along mountain valley ridges.',
+      explanation: 'Prevents vertical UV stretching and unstable footing along mountain valley ridges.',
       priority: 70,
       overridePolicy: 'allow_conditional',
       variables: [
@@ -135,8 +131,7 @@ class LokaraStudioController extends ChangeNotifier {
       scope: 'core_physical',
       opId: 'water.validate_downhill',
       expression: 'elevation_start - elevation_end >= 0.01',
-      explanation:
-          'Ensures river paths follow non-ascending terrain elevations toward waterfall drops.',
+      explanation: 'Ensures river paths follow non-ascending terrain elevations toward waterfall drops.',
       priority: 95,
       overridePolicy: 'forbid',
       dependencies: ['PHYS-001'],
@@ -160,8 +155,7 @@ class LokaraStudioController extends ChangeNotifier {
       scope: 'engine',
       opId: 'camera.enforce_clearance',
       expression: 'max(camera_y, terrain_y + 0.35)',
-      explanation:
-          'Prevents cameras from clipping beneath terrain surfaces during orbit or spline shots.',
+      explanation: 'Prevents cameras from clipping beneath terrain surfaces during orbit or spline shots.',
       priority: 90,
       overridePolicy: 'forbid',
       variables: [
@@ -184,8 +178,7 @@ class LokaraStudioController extends ChangeNotifier {
       scope: 'scene',
       opId: 'camera.fov_bounds',
       expression: 'max(24.0, min(75.0, camera.fov_deg))',
-      explanation:
-          'Keeps wide valley panoramas and close dialogue lenses free from extreme distortion.',
+      explanation: 'Keeps wide valley panoramas and close dialogue lenses free from extreme distortion.',
       priority: 65,
       overridePolicy: 'allow_within_scope',
       dependencies: ['CAM-001'],
@@ -209,8 +202,7 @@ class LokaraStudioController extends ChangeNotifier {
       scope: 'scene',
       opId: 'character.ground_snap',
       expression: 'max(0.0, min(4.2, character.speed_mps))',
-      explanation:
-          'Keeps the traveller planted on trails and caps locomotion speed so feet avoid sliding.',
+      explanation: 'Keeps the traveller planted on trails and caps locomotion speed so feet avoid sliding.',
       priority: 72,
       overridePolicy: 'allow_conditional',
       dependencies: ['PHYS-001'],
@@ -234,8 +226,7 @@ class LokaraStudioController extends ChangeNotifier {
       scope: 'scene',
       opId: 'lighting.sun_elevation',
       expression: 'max(8.0, sun_elevation_deg)',
-      explanation:
-          'Maintains readable terrain relief and warm specular highlights without pitch-black cliffs.',
+      explanation: 'Maintains readable terrain relief and warm specular highlights without pitch-black cliffs.',
       priority: 60,
       overridePolicy: 'allow_within_scope',
       variables: [
@@ -258,8 +249,7 @@ class LokaraStudioController extends ChangeNotifier {
       scope: 'sequence',
       opId: 'weather.mist_density',
       expression: 'max(0.05, min(0.55, mist_density))',
-      explanation:
-          'Adds atmospheric depth near cascades while keeping hero characters legible in fog.',
+      explanation: 'Adds atmospheric depth near cascades while keeping hero characters legible in fog.',
       priority: 55,
       overridePolicy: 'allow_within_scope',
       dependencies: ['WATR-001', 'LIGHT-001'],
@@ -283,8 +273,7 @@ class LokaraStudioController extends ChangeNotifier {
       scope: 'engine',
       opId: 'perf.lod_budget',
       expression: 'max(0.35, min(1.0, lod_scale))',
-      explanation:
-          'Prevents GPU memory exhaustion on mobile devices during thermal throttling or low RAM.',
+      explanation: 'Prevents GPU memory exhaustion on mobile devices during thermal throttling or low RAM.',
       priority: 92,
       overridePolicy: 'forbid',
       variables: [
@@ -307,8 +296,7 @@ class LokaraStudioController extends ChangeNotifier {
       scope: 'engine',
       opId: 'mesh.validate_printable',
       expression: 'is_watertight && is_manifold && wall_thickness_mm >= 1.2',
-      explanation:
-          'Blocks STL/3MF export when open boundaries, non-manifold edges, or thin walls are detected.',
+      explanation: 'Blocks STL/3MF export when open boundaries, non-manifold edges, or thin walls are detected.',
       priority: 98,
       overridePolicy: 'forbid',
       variables: [
@@ -331,12 +319,12 @@ class LokaraStudioController extends ChangeNotifier {
   LokaraLogicValidationReport? _lastValidationReport;
   LokaraRegistryIndexStatus _registryIndexStatus =
       LokaraRegistryIndexStatus.fallback(
-    indexGeneration: 1,
-    ruleCount: 11,
-    categoryCount: 9,
-    tagCount: 12,
-    keywordCount: 45,
-  );
+        indexGeneration: 1,
+        ruleCount: 11,
+        categoryCount: 9,
+        tagCount: 12,
+        keywordCount: 45,
+      );
   List<LokaraWorldRuleItem>? _hostRecoveryRulesBackup;
   bool _hostRecoveryCustomized = false;
 
@@ -420,11 +408,13 @@ class LokaraStudioController extends ChangeNotifier {
     Map<String, dynamic>? bundle, {
     bool persist = true,
   }) {
-    _activeWorldPbrBundle =
-        bundle == null ? null : Map<String, dynamic>.from(bundle);
+    _activeWorldPbrBundle = bundle == null
+        ? null
+        : Map<String, dynamic>.from(bundle);
     _activeWorldBundleRevision += 1;
     if (persist && _runtimeDataDir.isNotEmpty) {
-      final pid = (_activeWorldPbrBundle?['project_id'] as String?) ??
+      final pid =
+          (_activeWorldPbrBundle?['project_id'] as String?) ??
           activeProject.projectId;
       if (_activeWorldPbrBundle == null) {
         unawaited(
@@ -1093,12 +1083,14 @@ class LokaraStudioController extends ChangeNotifier {
       return (
         ok: false,
         savedCount: 0,
-        error: (resp?['error'] as String?) ??
+        error:
+            (resp?['error'] as String?) ??
             'Failed to persist territory identities',
       );
     }
-    _fallbackSavedTerritories[projectId] =
-        records.map((e) => Map<String, dynamic>.from(e)).toList();
+    _fallbackSavedTerritories[projectId] = records
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
     return (ok: true, savedCount: records.length, error: null);
   }
 
@@ -1260,13 +1252,15 @@ class LokaraStudioController extends ChangeNotifier {
       unawaited(restoreActiveWorldPbrBundleForProject(_activeProjectId));
       final pingRaw = bridge.tryPing();
       final pingDecoded = _decodeBridgeResponse(pingRaw);
-      _nativePingBanner = (pingDecoded?['data'] as String?) ??
+      _nativePingBanner =
+          (pingDecoded?['data'] as String?) ??
           (initDecoded['data'] as String?) ??
           'lokara_core connected';
       _lastBridgeError = null;
     } else {
       _nativeConnected = false;
-      _lastBridgeError = (initDecoded?['error'] as String?) ??
+      _lastBridgeError =
+          (initDecoded?['error'] as String?) ??
           'Failed to initialize lokara_init';
       _nativePingBanner = 'Rust FFI init error: $_lastBridgeError';
     }
@@ -1454,7 +1448,8 @@ class LokaraStudioController extends ChangeNotifier {
             LokaraProjectHealthStatus.unsupportedVersion) {
           _structuredError = LokaraBridgeError(
             code: 'ERR_UNSUPPORTED_PROJECT_VERSION',
-            message: _projects[idx].diagnosticMessage ??
+            message:
+                _projects[idx].diagnosticMessage ??
                 'Unsupported project schema version.',
             recoverable: false,
           );
@@ -1467,7 +1462,8 @@ class LokaraStudioController extends ChangeNotifier {
             LokaraProjectHealthStatus.needsRecovery) {
           _structuredError = LokaraBridgeError(
             code: 'ERR_PROJECT_RECOVERY_REQUIRED',
-            message: _projects[idx].diagnosticMessage ??
+            message:
+                _projects[idx].diagnosticMessage ??
                 'Project manifest corrupted; run recovery.',
             recoverable: true,
           );
@@ -2041,8 +2037,8 @@ class LokaraStudioController extends ChangeNotifier {
         try {
           final probeRes =
               await LokaraPlatformChannels.runMediaCodecProbeEncode(
-            '$_runtimeDataDir/probes/phase_0_2_probe.mp4',
-          ).timeout(const Duration(seconds: 6), onTimeout: () => null);
+                '$_runtimeDataDir/probes/phase_0_2_probe.mp4',
+              ).timeout(const Duration(seconds: 6), onTimeout: () => null);
           if (probeRes != null) {
             final bytes = probeRes['bytes'] ?? 0;
             final frames = probeRes['framesEncoded'] ?? 0;
@@ -2055,8 +2051,7 @@ class LokaraStudioController extends ChangeNotifier {
         }
       }
     } else {
-      _probeEncodeSummary =
-          'Host stub mode: native Android GPU & MediaCodec channels unavailable here.';
+      _probeEncodeSummary = 'Host stub mode: native Android GPU & MediaCodec channels unavailable here.';
     }
 
     _phase02ProbesRunning = false;
@@ -2087,15 +2082,13 @@ class LokaraStudioController extends ChangeNotifier {
     final conflicts = <LokaraRuleConflict>[];
     final wordRe = RegExp(r'[a-z0-9_]{2,}');
     Set<String> kws(LokaraWorldRuleItem r) => {
-          ...wordRe
-              .allMatches(
-                '${r.heading} ${r.category} ${r.explanation}'.toLowerCase(),
-              )
-              .map((m) => m.group(0)!),
-          ...r.tags
-              .map((t) => t.trim().toLowerCase())
-              .where((t) => t.isNotEmpty),
-        };
+      ...wordRe
+          .allMatches(
+            '${r.heading} ${r.category} ${r.explanation}'.toLowerCase(),
+          )
+          .map((m) => m.group(0)!),
+      ...r.tags.map((t) => t.trim().toLowerCase()).where((t) => t.isNotEmpty),
+    };
     final incomingKws = kws(candidate);
 
     for (final dep in candidate.dependencies) {
@@ -2253,8 +2246,9 @@ class LokaraStudioController extends ChangeNotifier {
 
     final hasBlocking = conflicts.any((c) => c.isBlockingContradiction);
     final hasAdvisory = conflicts.any((c) => !c.isBlockingContradiction);
-    final blockingCount =
-        conflicts.where((c) => c.isBlockingContradiction).length;
+    final blockingCount = conflicts
+        .where((c) => c.isBlockingContradiction)
+        .length;
     final advisoryCount = conflicts.length - blockingCount;
     return LokaraConflictAnalysisReport(
       incomingRuleId: candidate.id,
@@ -2265,8 +2259,8 @@ class LokaraStudioController extends ChangeNotifier {
       summary: conflicts.isEmpty
           ? "Rule '${candidate.id}' is clear: 0 structural conflicts detected."
           : hasBlocking
-              ? "Blocked '${candidate.id}': $blockingCount structural contradiction(s), $advisoryCount advisory similarity note(s)."
-              : "No blocking contradiction for '${candidate.id}' ($advisoryCount advisory similarity candidate(s)).",
+          ? "Blocked '${candidate.id}': $blockingCount structural contradiction(s), $advisoryCount advisory similarity note(s)."
+          : "No blocking contradiction for '${candidate.id}' ($advisoryCount advisory similarity candidate(s)).",
       loadedFromRustFfi: false,
     );
   }
@@ -2291,8 +2285,7 @@ class LokaraStudioController extends ChangeNotifier {
       scope: 'core_physical',
       opId: 'physics.set_gravity_y',
       expression: '-9.80665',
-      explanation:
-          'Applies downward terrestrial gravity along the world -Y axis in metres per second squared.',
+      explanation: 'Applies downward terrestrial gravity along the world -Y axis in metres per second squared.',
       priority: 100,
       overridePolicy: 'forbid',
       variables: [
@@ -2320,8 +2313,7 @@ class LokaraStudioController extends ChangeNotifier {
       scope: 'project',
       opId: 'scatter.allow_vegetation',
       expression: 'terrain.slope_deg <= 38.0',
-      explanation:
-          'Prevents trees from spawning on sheer cliff faces by limiting scatter to slopes <= 38 degrees.',
+      explanation: 'Prevents trees from spawning on sheer cliff faces by limiting scatter to slopes <= 38 degrees.',
       priority: 75,
       overridePolicy: 'allow_within_scope',
       dependencies: ['TERR-002'],
@@ -2348,8 +2340,7 @@ class LokaraStudioController extends ChangeNotifier {
       scope: 'project',
       opId: 'terrain.clamp_slope',
       expression: 'min(terrain.slope_deg, 72.0)',
-      explanation:
-          'Prevents vertical UV stretching and unstable footing along mountain valley ridges.',
+      explanation: 'Prevents vertical UV stretching and unstable footing along mountain valley ridges.',
       priority: 70,
       overridePolicy: 'allow_conditional',
       variables: [
@@ -2372,8 +2363,7 @@ class LokaraStudioController extends ChangeNotifier {
       scope: 'core_physical',
       opId: 'water.validate_downhill',
       expression: 'elevation_start - elevation_end >= 0.01',
-      explanation:
-          'Ensures river paths follow non-ascending terrain elevations toward waterfall drops.',
+      explanation: 'Ensures river paths follow non-ascending terrain elevations toward waterfall drops.',
       priority: 95,
       overridePolicy: 'forbid',
       dependencies: ['PHYS-001'],
@@ -2397,8 +2387,7 @@ class LokaraStudioController extends ChangeNotifier {
       scope: 'engine',
       opId: 'camera.enforce_clearance',
       expression: 'max(camera_y, terrain_y + 0.35)',
-      explanation:
-          'Prevents cameras from clipping beneath terrain surfaces during orbit or spline shots.',
+      explanation: 'Prevents cameras from clipping beneath terrain surfaces during orbit or spline shots.',
       priority: 90,
       overridePolicy: 'forbid',
       variables: [
@@ -2421,8 +2410,7 @@ class LokaraStudioController extends ChangeNotifier {
       scope: 'scene',
       opId: 'camera.fov_bounds',
       expression: 'max(24.0, min(75.0, camera.fov_deg))',
-      explanation:
-          'Keeps wide valley panoramas and close dialogue lenses free from extreme distortion.',
+      explanation: 'Keeps wide valley panoramas and close dialogue lenses free from extreme distortion.',
       priority: 65,
       overridePolicy: 'allow_within_scope',
       dependencies: ['CAM-001'],
@@ -2446,8 +2434,7 @@ class LokaraStudioController extends ChangeNotifier {
       scope: 'scene',
       opId: 'character.ground_snap',
       expression: 'max(0.0, min(4.2, character.speed_mps))',
-      explanation:
-          'Keeps the traveller planted on trails and caps locomotion speed so feet avoid sliding.',
+      explanation: 'Keeps the traveller planted on trails and caps locomotion speed so feet avoid sliding.',
       priority: 72,
       overridePolicy: 'allow_conditional',
       dependencies: ['PHYS-001'],
@@ -2471,8 +2458,7 @@ class LokaraStudioController extends ChangeNotifier {
       scope: 'scene',
       opId: 'lighting.sun_elevation',
       expression: 'max(8.0, sun_elevation_deg)',
-      explanation:
-          'Maintains readable terrain relief and warm specular highlights without pitch-black cliffs.',
+      explanation: 'Maintains readable terrain relief and warm specular highlights without pitch-black cliffs.',
       priority: 60,
       overridePolicy: 'allow_within_scope',
       variables: [
@@ -2495,8 +2481,7 @@ class LokaraStudioController extends ChangeNotifier {
       scope: 'sequence',
       opId: 'weather.mist_density',
       expression: 'max(0.05, min(0.55, mist_density))',
-      explanation:
-          'Adds atmospheric depth near cascades while keeping hero characters legible in fog.',
+      explanation: 'Adds atmospheric depth near cascades while keeping hero characters legible in fog.',
       priority: 55,
       overridePolicy: 'allow_within_scope',
       dependencies: ['WATR-001', 'LIGHT-001'],
@@ -2520,8 +2505,7 @@ class LokaraStudioController extends ChangeNotifier {
       scope: 'engine',
       opId: 'perf.lod_budget',
       expression: 'max(0.35, min(1.0, lod_scale))',
-      explanation:
-          'Prevents GPU memory exhaustion on mobile devices during thermal throttling or low RAM.',
+      explanation: 'Prevents GPU memory exhaustion on mobile devices during thermal throttling or low RAM.',
       priority: 92,
       overridePolicy: 'forbid',
       variables: [
@@ -2544,8 +2528,7 @@ class LokaraStudioController extends ChangeNotifier {
       scope: 'engine',
       opId: 'mesh.validate_printable',
       expression: 'is_watertight && is_manifold && wall_thickness_mm >= 1.2',
-      explanation:
-          'Blocks STL/3MF export when open boundaries, non-manifold edges, or thin walls are detected.',
+      explanation: 'Blocks STL/3MF export when open boundaries, non-manifold edges, or thin walls are detected.',
       priority: 98,
       overridePolicy: 'forbid',
       variables: [
@@ -2684,11 +2667,12 @@ class LokaraStudioController extends ChangeNotifier {
         }
       }
     }
-    final reverse = _rules
-        .where((r) => r.dependencies.contains(ruleId))
-        .map((r) => r.id)
-        .toList()
-      ..sort();
+    final reverse =
+        _rules
+            .where((r) => r.dependencies.contains(ruleId))
+            .map((r) => r.id)
+            .toList()
+          ..sort();
     return LokaraRuleDependencyLookup(
       ruleId: ruleId,
       directDependencies: direct,
@@ -2708,8 +2692,9 @@ class LokaraStudioController extends ChangeNotifier {
     if (_nativeConnected) {
       final payload = jsonEncode({
         'task_text': taskText,
-        'categories':
-            category != null && category != 'all' ? [category] : <String>[],
+        'categories': category != null && category != 'all'
+            ? [category]
+            : <String>[],
         'tags': const <String>[],
         if (scope != null && scope != 'all') 'scope': scope,
         if (ruleType != null && ruleType != 'all') 'rule_type': ruleType,
@@ -2795,8 +2780,7 @@ class LokaraStudioController extends ChangeNotifier {
       totalIndexedRules: _rules.length,
       uniqueKeywordCount: _registryIndexStatus.keywordCount,
       uniqueTagCount: _registryIndexStatus.tagCount,
-      disposableIndexNote:
-          'Index rebuilt on demand from WORLD_LOGIC_ACTIVE.md; disposable and never stored as canonical truth.',
+      disposableIndexNote: 'Index rebuilt on demand from WORLD_LOGIC_ACTIVE.md; disposable and never stored as canonical truth.',
       loadedFromRustFfi: false,
     );
   }
@@ -2997,9 +2981,11 @@ explanation: "$safeExpl"
       );
     } else {
       for (final tc in rule.tests) {
-        final expSummary =
-            tc.expected.entries.map((e) => '${e.key}=${e.value}').join(', ');
-        final matchedLiteral = tc.expected.isEmpty ||
+        final expSummary = tc.expected.entries
+            .map((e) => '${e.key}=${e.value}')
+            .join(', ');
+        final matchedLiteral =
+            tc.expected.isEmpty ||
             tc.expected.values.any((v) => v.toString() == expr) ||
             tc.inputs.isEmpty;
         results.add(
@@ -3112,8 +3098,8 @@ explanation: "$safeExpl"
     final incomingRank = scopeOrder.indexOf(incoming.scope);
     final bestScope =
         (incomingRank >= 0 && (existingRank < 0 || incomingRank < existingRank))
-            ? incoming.scope
-            : existing.scope;
+        ? incoming.scope
+        : existing.scope;
     final merged = existing.copyWith(
       scope: bestScope,
       priority: existing.priority >= incoming.priority
@@ -3179,9 +3165,9 @@ explanation: "$safeExpl"
 
     final spec = getSafeExecutionSpec();
     final opSpec = spec.operations.cast<LokaraAllowlistedOpSpec?>().firstWhere(
-          (o) => o?.opId == opId,
-          orElse: () => null,
-        );
+      (o) => o?.opId == opId,
+      orElse: () => null,
+    );
     final lowerExpr = expr.toLowerCase();
     final combined = '$expr $explanation'.toLowerCase();
     const forbidden = <String>[
@@ -3276,8 +3262,7 @@ explanation: "$safeExpl"
       opId: opSpec.opId,
       rustBinding: opSpec.rustBinding,
       classificationKind: 'configuration_rule',
-      classificationGuidance:
-          'Safe declarative configuration rule bound to a reviewed Rust implementation.',
+      classificationGuidance: 'Safe declarative configuration rule bound to a reviewed Rust implementation.',
       outputValue: expr.trim(),
       outputUnit: opSpec.outputUnit,
       outputType: opSpec.outputType,
@@ -3301,8 +3286,10 @@ explanation: "$safeExpl"
     final nextNum = _hostRevisionIndex.length + 1;
     final revId = 'rev_${nextNum.toString().padLeft(4, '0')}';
     final md = _rules.map(_formatRuleMarkdownBlock).join('\n---\n\n');
-    final pseudoSha =
-        md.hashCode.toUnsigned(32).toRadixString(16).padLeft(8, '0');
+    final pseudoSha = md.hashCode
+        .toUnsigned(32)
+        .toRadixString(16)
+        .padLeft(8, '0');
     _hostRevisionSnapshots[revId] = List<LokaraWorldRuleItem>.from(_rules);
     _hostRevisionIndex.add(
       LokaraLogicRevisionEntry(
@@ -3503,7 +3490,8 @@ explanation: "$safeExpl"
         notifyListeners();
         return true;
       }
-      _lastBridgeError = (resp?['error'] as String?) ??
+      _lastBridgeError =
+          (resp?['error'] as String?) ??
           "Failed to restore revision '$revisionId'.";
       notifyListeners();
       return false;
@@ -3546,8 +3534,10 @@ explanation: "$safeExpl"
       }
     }
     final md = loadActiveWorldLogicMarkdownForEditor();
-    final pseudoSha =
-        md.hashCode.toUnsigned(32).toRadixString(16).padLeft(8, '0');
+    final pseudoSha = md.hashCode
+        .toUnsigned(32)
+        .toRadixString(16)
+        .padLeft(8, '0');
     return LokaraLogicMarkdownExport(
       fileName: 'WORLD_LOGIC_ACTIVE.md',
       markdown: md,
@@ -3574,7 +3564,8 @@ explanation: "$safeExpl"
         notifyListeners();
         return true;
       }
-      _lastBridgeError = (resp?['error'] as String?) ??
+      _lastBridgeError =
+          (resp?['error'] as String?) ??
           'Import rejected: validation failed; active file preserved.';
       notifyListeners();
       return false;
@@ -3637,8 +3628,9 @@ explanation: "$safeExpl"
       final activeResp = _decodeBridgeResponse(
         bridge.tryReadActiveWorldLogicMarkdown(),
       );
-      final currentMd =
-          activeResp?['ok'] == true ? (activeResp?['data'] as String?) : null;
+      final currentMd = activeResp?['ok'] == true
+          ? (activeResp?['data'] as String?)
+          : null;
       if (currentMd != null && currentMd.isNotEmpty) {
         final nextMd = '$currentMd\n${_formatRuleMarkdownBlock(rule)}';
         final commitResp = _decodeBridgeResponse(
@@ -3829,8 +3821,7 @@ explanation: "$safeExpl"
               line: startLine,
               ruleId: ruleId,
               field: 'required_fields',
-              message:
-                  'missing required field (id, category, operation.op_id, or operation.expr)',
+              message: 'missing required field (id, category, operation.op_id, or operation.expr)',
             ),
           );
         }
@@ -3880,7 +3871,8 @@ explanation: "$safeExpl"
         notifyListeners();
         return true;
       }
-      _lastBridgeError = (resp?['error'] as String?) ??
+      _lastBridgeError =
+          (resp?['error'] as String?) ??
           'World logic Markdown validation failed.';
       notifyListeners();
       return false;
@@ -4055,17 +4047,17 @@ explanation: "$safeExpl"
         summary: !_nativeConnected
             ? '${_projects.length} in-memory UI project(s); Rust storage bridge not attached on this host.'
             : (recoveryProjects.isNotEmpty
-                ? '${_projects.length} project(s); ${recoveryProjects.length} marked needsRecovery (${recoveryProjects.map((p) => p.title).join(', ')}).'
-                : '${_projects.length} project(s); Rust atomic FileProjectRepository connected.'),
+                  ? '${_projects.length} project(s); ${recoveryProjects.length} marked needsRecovery (${recoveryProjects.map((p) => p.title).join(', ')}).'
+                  : '${_projects.length} project(s); Rust atomic FileProjectRepository connected.'),
         latencyMs: 1,
         rootCause: recoveryProjects.isNotEmpty
             ? LokaraRootCause(
                 whatHappened:
                     '${recoveryProjects.length} project(s) flagged needsRecovery.',
-                whyItHappened:
-                    'Project manifest or world state failed integrity verification or lacked a valid checkpoint.',
-                whatWasAffected:
-                    recoveryProjects.map((p) => p.title).join(', '),
+                whyItHappened: 'Project manifest or world state failed integrity verification or lacked a valid checkpoint.',
+                whatWasAffected: recoveryProjects
+                    .map((p) => p.title)
+                    .join(', '),
                 whatWasDone: 'Detected during live diagnostics audit.',
                 currentStatus: 'WARNING — RECOVERY RECOMMENDED',
                 howToVerify:
@@ -4082,29 +4074,27 @@ explanation: "$safeExpl"
         severity: _nativeConnected ? LokaraSeverity.low : LokaraSeverity.medium,
         summary: _nativeConnected
             ? (filamentReady
-                ? '$_nativePingBanner — Google Filament $filamentVer PBR viewport active (GLES30 fallback ready).'
-                : '$_nativePingBanner — Android EGL14/GLES30 viewport active (Filament $filamentVer initializes on viewport attach).')
+                  ? '$_nativePingBanner — Google Filament $filamentVer PBR viewport active (GLES30 fallback ready).'
+                  : '$_nativePingBanner — Android EGL14/GLES30 viewport active (Filament $filamentVer initializes on viewport attach).')
             : 'Native liblokara_bridge.so not active on this host.',
         latencyMs: 1,
         rootCause: LokaraRootCause(
           whatHappened: _nativeConnected
               ? (filamentReady
-                  ? 'Google Filament $filamentVer PBR engine is initialized and rendering live .glb worlds.'
-                  : 'Active Android viewport runs EGL14/GLES30 fallback; Filament $filamentVer initializes when a 3D surface attaches.')
+                    ? 'Google Filament $filamentVer PBR engine is initialized and rendering live .glb worlds.'
+                    : 'Active Android viewport runs EGL14/GLES30 fallback; Filament $filamentVer initializes when a 3D surface attaches.')
               : 'Rust native bridge is unavailable on this host.',
           whyItHappened: filamentReady
               ? 'Filament gltfio PBR renderer replaced the deferred status for live world rendering.'
               : 'No active Filament surface was probed at diagnostic time.',
           whatWasAffected: 'World 3D interactive viewport',
-          whatWasDone:
-              'Verified live Rust FFI init/ping/spec and probed Filament runtime status.',
+          whatWasDone: 'Verified live Rust FFI init/ping/spec and probed Filament runtime status.',
           currentStatus: _nativeConnected
               ? (filamentReady
-                  ? 'HEALTHY (FILAMENT $filamentVer PBR LIVE)'
-                  : 'HEALTHY (GLES30 READY · FILAMENT ON ATTACH)')
+                    ? 'HEALTHY (FILAMENT $filamentVer PBR LIVE)'
+                    : 'HEALTHY (GLES30 READY · FILAMENT ON ATTACH)')
               : 'UNAVAILABLE',
-          howToVerify:
-              'Open World Editor or Generate World review and confirm Filament PBR badge.',
+          howToVerify: 'Open World Editor or Generate World review and confirm Filament PBR badge.',
         ),
       ),
       LokaraSubsystemHealth(
@@ -4121,8 +4111,7 @@ explanation: "$safeExpl"
         name: 'Procedural Geometry & Scene Editing',
         status: LokaraSubsystemStatus.healthy,
         severity: LokaraSeverity.low,
-        summary:
-            'Phase 7 generators & Phase 12 SceneEditor (hierarchy, grouping, local/chunk regen, undo/redo & inspection) wired via FFI.',
+        summary: 'Phase 7 generators & Phase 12 SceneEditor (hierarchy, grouping, local/chunk regen, undo/redo & inspection) wired via FFI.',
         latencyMs: 1,
       ),
       const LokaraSubsystemHealth(
@@ -4130,8 +4119,7 @@ explanation: "$safeExpl"
         name: 'Physics & Environmental Simulation',
         status: LokaraSubsystemStatus.healthy,
         severity: LokaraSeverity.low,
-        summary:
-            'Phase 8 deterministic fixed-step rigid-body, capsule grounding, wind/weather & buoyancy solver wired via FFI (optional Rapier3D deferred).',
+        summary: 'Phase 8 deterministic fixed-step rigid-body, capsule grounding, wind/weather & buoyancy solver wired via FFI (optional Rapier3D deferred).',
         latencyMs: 1,
       ),
       LokaraSubsystemHealth(
@@ -4140,8 +4128,8 @@ explanation: "$safeExpl"
         status: invalidFormatModels.isNotEmpty
             ? LokaraSubsystemStatus.actionRequired
             : (relinkModels.isNotEmpty
-                ? LokaraSubsystemStatus.warning
-                : LokaraSubsystemStatus.healthy),
+                  ? LokaraSubsystemStatus.warning
+                  : LokaraSubsystemStatus.healthy),
         severity: invalidFormatModels.isNotEmpty
             ? LokaraSeverity.high
             : LokaraSeverity.low,
@@ -4161,13 +4149,12 @@ explanation: "$safeExpl"
                           '${m.modelId}: ${m.statusReason.isNotEmpty ? m.statusReason : m.status.name}',
                     )
                     .join(' | '),
-                whatWasAffected:
-                    invalidFormatModels.map((m) => m.modelId).join(', '),
-                whatWasDone:
-                    'Flagged automatically by ONNX header / MNN SD 1.5 bundle compatibility checks instead of reporting READY.',
+                whatWasAffected: invalidFormatModels
+                    .map((m) => m.modelId)
+                    .join(', '),
+                whatWasDone: 'Flagged automatically by ONNX header / MNN SD 1.5 bundle compatibility checks instead of reporting READY.',
                 currentStatus: 'ACTION REQUIRED — REPLACE OR RE-DOWNLOAD',
-                howToVerify:
-                    'Open Model Hub, replace flagged file(s) with verified runtime builds, then re-run Diagnostics.',
+                howToVerify: 'Open Model Hub, replace flagged file(s) with verified runtime builds, then re-run Diagnostics.',
               )
             : null,
       ),
@@ -4190,8 +4177,7 @@ explanation: "$safeExpl"
         name: 'Camera, Animation & Timeline',
         status: LokaraSubsystemStatus.healthy,
         severity: LokaraSeverity.low,
-        summary:
-            'Phases 13 & 14 rigs/IK/blending, 35mm focal-to-FOV, Catmull-Rom splines, multi-track timeline & selective shot rerender wired via FFI.',
+        summary: 'Phases 13 & 14 rigs/IK/blending, 35mm focal-to-FOV, Catmull-Rom splines, multi-track timeline & selective shot rerender wired via FFI.',
         latencyMs: 1,
       ),
       const LokaraSubsystemHealth(
@@ -4199,8 +4185,7 @@ explanation: "$safeExpl"
         name: 'Video, Still-Image & 3D-Print Export',
         status: LokaraSubsystemStatus.healthy,
         severity: LokaraSeverity.low,
-        summary:
-            'Phase 15 render queue validation, storage guard, checkpoint recovery, MediaCodec H.264/MP4 & still-image metadata wired via FFI.',
+        summary: 'Phase 15 render queue validation, storage guard, checkpoint recovery, MediaCodec H.264/MP4 & still-image metadata wired via FFI.',
         latencyMs: 1,
       ),
       LokaraSubsystemHealth(
@@ -4232,10 +4217,12 @@ explanation: "$safeExpl"
       ),
     ];
 
-    final passed =
-        items.where((e) => e.status == LokaraSubsystemStatus.healthy).length;
-    final warnings =
-        items.where((e) => e.status == LokaraSubsystemStatus.warning).length;
+    final passed = items
+        .where((e) => e.status == LokaraSubsystemStatus.healthy)
+        .length;
+    final warnings = items
+        .where((e) => e.status == LokaraSubsystemStatus.warning)
+        .length;
     final activeIssues = items
         .where(
           (e) =>
@@ -4451,7 +4438,7 @@ explanation: "$safeExpl"
 
   /// Lists real exported files under `<runtimeDataDir>/exports/` (empty when none exist).
   List<({String name, String kind, String sizeLabel, DateTime modified})>
-      listRealExports() {
+  listRealExports() {
     if (_runtimeDataDir.isEmpty) return const [];
     try {
       final dir = Directory('$_runtimeDataDir/exports');
@@ -4464,10 +4451,10 @@ explanation: "$safeExpl"
         final kind = lower.endsWith('.mp4')
             ? 'Video'
             : (lower.endsWith('.png') || lower.endsWith('.jpg'))
-                ? 'Image'
-                : (lower.endsWith('.stl') || lower.endsWith('.3mf'))
-                    ? '3D Print'
-                    : 'Export';
+            ? 'Image'
+            : (lower.endsWith('.stl') || lower.endsWith('.3mf'))
+            ? '3D Print'
+            : 'Export';
         final stat = entity.statSync();
         final bytes = stat.size;
         final sizeLabel = bytes >= 1024 * 1024
@@ -4512,7 +4499,8 @@ explanation: "$safeExpl"
     int previewsBytes,
     int deviceTotalBytes,
     int deviceAvailBytes,
-  }) computeStorageBreakdown() {
+  })
+  computeStorageBreakdown() {
     if (_runtimeDataDir.isEmpty) {
       return (
         projectsBytes: 0,
@@ -4647,7 +4635,8 @@ explanation: "$safeExpl"
     int height,
     String codecProfile,
     String? error,
-  }) validateExportJob({
+  })
+  validateExportJob({
     required String resolution,
     required int fps,
     required double durationS,
@@ -4842,8 +4831,7 @@ explanation: "$safeExpl"
       } else {
         return (
           ok: false,
-          message:
-              'Open World Editor and tap Save World first to capture a snapshot.',
+          message: 'Open World Editor and tap Save World first to capture a snapshot.',
           outputPath: null,
         );
       }
@@ -5085,11 +5073,13 @@ explanation: "$safeExpl"
       return;
     }
     final status = tel.thermalStatus.toLowerCase();
-    final isHot = status == 'warm' ||
+    final isHot =
+        status == 'warm' ||
         status == 'hot' ||
         status == 'critical' ||
         status == 'shutdown';
-    final isLowBattery = tel.batteryLevelPct != null &&
+    final isLowBattery =
+        tel.batteryLevelPct != null &&
         tel.batteryLevelPct! < 15 &&
         !tel.isCharging;
     final wasActive = _thermalThrottleActive;
@@ -5150,12 +5140,13 @@ explanation: "$safeExpl"
         count++;
 
         // Enforce retention cap: keep latest 5 snapshots per project
-        final snaps = recDir
-            .listSync()
-            .whereType<File>()
-            .where((f) => f.path.endsWith('.snapshot'))
-            .toList()
-          ..sort((a, b) => b.path.compareTo(a.path));
+        final snaps =
+            recDir
+                .listSync()
+                .whereType<File>()
+                .where((f) => f.path.endsWith('.snapshot'))
+                .toList()
+              ..sort((a, b) => b.path.compareTo(a.path));
         if (snaps.length > 5) {
           for (final old in snaps.sublist(5)) {
             try {

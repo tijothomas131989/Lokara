@@ -294,10 +294,9 @@ class LokaraAiRuntimeClient {
     String label = 'LOKARA 3D World Pipeline',
   }) async {
     try {
-      final ok = await _method.invokeMethod<bool>(
-        'beginPipelineSession',
-        {'label': label},
-      );
+      final ok = await _method.invokeMethod<bool>('beginPipelineSession', {
+        'label': label,
+      });
       return ok ?? false;
     } on MissingPluginException {
       return false;

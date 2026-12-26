@@ -554,18 +554,16 @@ void main() {
 
       await TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
           .handlePlatformMessage(
-        'flutter/system',
-        const JSONMessageCodec().encodeMessage({'type': 'memoryPressure'}),
-        (_) {},
-      );
+            'flutter/system',
+            const JSONMessageCodec().encodeMessage({'type': 'memoryPressure'}),
+            (_) {},
+          );
       await tester.pumpAndSettle();
       expect(find.text('Mem: LOW (15)'), findsOneWidget);
     },
   );
 
-  test(
-      'Phase 2.1 project lifecycle DTO, rename, duplicate, archive, version guard, and recovery work',
-      () {
+  test('Phase 2.1 project lifecycle DTO, rename, duplicate, archive, version guard, and recovery work', () {
     final parsed = LokaraProjectSummary.fromInventoryJson({
       'project_id': 'bad_proj',
       'status': 'unsupported_version',
@@ -731,9 +729,7 @@ void main() {
     },
   );
 
-  test(
-      'Phase 2.2 ProjectStructureSnapshot parses Rust layout, classification & migration policy',
-      () {
+  test('Phase 2.2 ProjectStructureSnapshot parses Rust layout, classification & migration policy', () {
     final snap = LokaraProjectStructureSnapshot.fromRustJson({
       'project_id': 'mountain_valley_01',
       'schema_version': 1,
@@ -852,9 +848,7 @@ void main() {
     },
   );
 
-  test(
-      'Phase 2.3 ProjectIntegrityReport parses SHA-256, orphan tmp files & storage exhaustion',
-      () {
+  test('Phase 2.3 ProjectIntegrityReport parses SHA-256, orphan tmp files & storage exhaustion', () {
     final dirty = LokaraProjectIntegrityReport.fromRustJson({
       'project_id': 'crash_proj',
       'manifest_checksum_valid': false,
@@ -873,9 +867,7 @@ void main() {
     expect(dirty.orphanTmpFiles, ['project.json.tmp']);
   });
 
-  test(
-      'Phase 3.1 LogicMasterSpec & WorldRuleItem parse taxonomies, variables & tests',
-      () {
+  test('Phase 3.1 LogicMasterSpec & WorldRuleItem parse taxonomies, variables & tests', () {
     final spec = LokaraLogicMasterSpec.fromRustJson({
       'schema_version': '1.0.0',
       'rule_id_convention': 'UPPERCASE_PREFIX-NNN',
@@ -1034,9 +1026,7 @@ void main() {
     },
   );
 
-  test(
-      'Phase 3.2 LogicStorageStatus parses active copy, customization & recovery flags',
-      () {
+  test('Phase 3.2 LogicStorageStatus parses active copy, customization & recovery flags', () {
     final st = LokaraLogicStorageStatus.fromRustJson({
       'active_copy_exists': true,
       'active_file_name': 'WORLD_LOGIC_ACTIVE.md',
@@ -1150,8 +1140,7 @@ void main() {
             'message': "unknown unit 'parsecs'",
           },
         ],
-        'summary':
-            "Rejected (1 issue(s)): first at line 14 [PHYS-002]: unknown unit 'parsecs'",
+        'summary': "Rejected (1 issue(s)): first at line 14 [PHYS-002]: unknown unit 'parsecs'",
       });
       expect(report.loadedFromRustFfi, isTrue);
       expect(report.valid, isFalse);
@@ -1218,9 +1207,7 @@ void main() {
     },
   );
 
-  test(
-      'Phase 3.4 RuleRetrievalResult, DependencyLookup & IndexStatus parse Rust FFI payloads',
-      () {
+  test('Phase 3.4 RuleRetrievalResult, DependencyLookup & IndexStatus parse Rust FFI payloads', () {
     final lookup = LokaraRuleDependencyLookup.fromRustJson({
       'rule_id': 'WEAT-001',
       'direct_dependencies': ['WATR-001'],
@@ -1315,9 +1302,7 @@ void main() {
     },
   );
 
-  test(
-      'Phase 3.5 ConflictAnalysisReport distinguishes contradictions from similarity candidates',
-      () {
+  test('Phase 3.5 ConflictAnalysisReport distinguishes contradictions from similarity candidates', () {
     final report = LokaraConflictAnalysisReport.fromRustJson({
       'incoming_rule_id': 'PHYS-088',
       'has_blocking_contradiction': false,
@@ -1339,8 +1324,7 @@ void main() {
           'scope_relation': 'incoming_narrower (Scene < CorePhysical)',
         },
       ],
-      'summary':
-          'No blocking contradiction (1 advisory candidate, 1 conditional exception).',
+      'summary': 'No blocking contradiction (1 advisory candidate, 1 conditional exception).',
     });
     expect(report.loadedFromRustFfi, isTrue);
     expect(report.hasBlockingContradiction, isFalse);
@@ -1428,9 +1412,7 @@ void main() {
     },
   );
 
-  test(
-      'Phase 3.6 RuleEvaluationReport, unique ID generator & safe replace/merge guards work',
-      () {
+  test('Phase 3.6 RuleEvaluationReport, unique ID generator & safe replace/merge guards work', () {
     final eval = LokaraRuleEvaluationReport.fromRustJson({
       'rule_id': 'PHYS-001',
       'valid_schema': true,
@@ -1574,9 +1556,7 @@ void main() {
     },
   );
 
-  test(
-      'Phase 3.7 SafeExecutionSpec & sandbox enforce allowlist, security blocks & algorithm classification',
-      () {
+  test('Phase 3.7 SafeExecutionSpec & sandbox enforce allowlist, security blocks & algorithm classification', () {
     final spec = LokaraSafeExecutionSpec.fromRustJson({
       'limits': {
         'max_ast_depth': 64,
@@ -1694,9 +1674,7 @@ void main() {
     },
   );
 
-  test(
-      'Phase 3.8 revision history, diff, restore, scenario runner & import/export work',
-      () {
+  test('Phase 3.8 revision history, diff, restore, scenario runner & import/export work', () {
     final ctrl = LokaraStudioController();
     addTearDown(ctrl.dispose);
 
@@ -1881,9 +1859,7 @@ void main() {
     expect(sq.spatialIndex, contains('SpatialHashGrid'));
   });
 
-  test(
-      'Phase 4.4 SpatialValidationReport parses Rust FFI payload and controller fallback works',
-      () {
+  test('Phase 4.4 SpatialValidationReport parses Rust FFI payload and controller fallback works', () {
     final report = LokaraSpatialValidationReport.fromRustJson({
       'total_checks': 6,
       'passed_count': 6,
@@ -2048,9 +2024,7 @@ void main() {
     },
   );
 
-  test(
-      'Phase 5.4 GeometryPerfReport parses Rust FFI payload and controller fallback works',
-      () {
+  test('Phase 5.4 GeometryPerfReport parses Rust FFI payload and controller fallback works', () {
     final rep = LokaraGeometryPerfReport.fromRustJson({
       'seed': 98765,
       'primitives_tested': 2,
@@ -2969,11 +2943,11 @@ void main() {
       );
 
       Widget buildEditor(Key key) => MaterialApp(
-            theme: themeData,
-            home: Scaffold(
-              body: WorldEditorScreen(key: key, controller: ctrl),
-            ),
-          );
+        theme: themeData,
+        home: Scaffold(
+          body: WorldEditorScreen(key: key, controller: ctrl),
+        ),
+      );
 
       await tester.pumpWidget(buildEditor(const ValueKey('initial')));
       await tester.pumpAndSettle();
@@ -5016,9 +4990,7 @@ void main() {
     },
   );
 
-  test(
-      'Stage A: LokaraIncidentHistoryItem reports real status instead of hardcoded RESOLVED',
-      () {
+  test('Stage A: LokaraIncidentHistoryItem reports real status instead of hardcoded RESOLVED', () {
     const interrupted = LokaraIncidentHistoryItem(
       incidentId: 'DL-1',
       subsystemName: 'Model Downloader (qwen3_vl_2b)',
@@ -5050,9 +5022,7 @@ void main() {
     expect(resolved.status, 'RESOLVED');
   });
 
-  test(
-      'Stage B/C: LokaraAppSettings and LokaraUserProfile round-trip JSON and map profiles cleanly',
-      () {
+  test('Stage B/C: LokaraAppSettings and LokaraUserProfile round-trip JSON and map profiles cleanly', () {
     const settings = LokaraAppSettings(
       wifiOnlyDownloads: false,
       defaultQuality: 'Advanced',
@@ -5089,9 +5059,7 @@ void main() {
     expect(parsedProfile.preferredLanguageCode, 'ml');
   });
 
-  test(
-      'Stage D: World Languages catalog ships 100+ languages with 5 verified OFL fonts and valid HTTPS/SHA-256 pins',
-      () {
+  test('Stage D: World Languages catalog ships 100+ languages with 5 verified OFL fonts and valid HTTPS/SHA-256 pins', () {
     expect(
       LokaraLanguageCatalog.allLanguages.length,
       greaterThanOrEqualTo(100),
@@ -5160,9 +5128,7 @@ void main() {
     },
   );
 
-  test(
-      'Zero-duplicate 13-category model catalog integrity and phone-memory location model',
-      () {
+  test('Zero-duplicate 13-category model catalog integrity and phone-memory location model', () {
     const catalog = LokaraModelManager.exactConceptCatalog21;
     expect(catalog.length, 32);
     final ids = catalog.map((m) => m.modelId).toSet();
@@ -5240,8 +5206,10 @@ void main() {
 
     // Laptop packs never auto-assigned on mobile RAM tiers
     final mgr = LokaraModelManager();
-    final laptopIds =
-        catalog.where((m) => m.isLaptopPack).map((m) => m.modelId).toSet();
+    final laptopIds = catalog
+        .where((m) => m.isLaptopPack)
+        .map((m) => m.modelId)
+        .toSet();
     expect(laptopIds, {
       'z_image_turbo_pack',
       'trellis_2_pack',
@@ -5324,9 +5292,7 @@ void main() {
     },
   );
 
-  test(
-      'Fresh ModelManager has zero dummy installed models, canonical filename matching, PERMISSION_LOST status, and shared broadcast EventChannel',
-      () {
+  test('Fresh ModelManager has zero dummy installed models, canonical filename matching, PERMISSION_LOST status, and shared broadcast EventChannel', () {
     final mgr = LokaraModelManager();
     expect(mgr.installedIds, isEmpty);
     expect(mgr.loadedIds, isEmpty);
@@ -5444,9 +5410,7 @@ void main() {
     expect(story.toScriptMarkdown(), contains('Foggy Trail'));
   });
 
-  test(
-      'LokaraPipelineWorkspaceStore round-trips story, scene, world, character, environment',
-      () async {
+  test('LokaraPipelineWorkspaceStore round-trips story, scene, world, character, environment', () async {
     final tmp = Directory.systemTemp.createTempSync('lokara_pipeline_test_');
     addTearDown(() {
       if (tmp.existsSync()) tmp.deleteSync(recursive: true);
@@ -5657,9 +5621,7 @@ void main() {
     },
   );
 
-  test(
-      'Generate World JSON prompt includes all 32 catalog models, theme rules, and honest statuses',
-      () {
+  test('Generate World JSON prompt includes all 32 catalog models, theme rules, and honest statuses', () {
     expect(LokaraWorldTheme.values.length, 6);
     expect(LokaraWorldTheme.photorealistic.disallowLowPoly, isTrue);
     expect(LokaraWorldTheme.cartoon.disallowLowPoly, isFalse);
@@ -5756,9 +5718,7 @@ void main() {
     expect(plan.executionSteps.last.assignedModelId, 'pbr_world_assembler');
   });
 
-  test(
-      'LokaraWorldBundleStore writes request, story plan, layer output, and PBR bundle atomically',
-      () async {
+  test('LokaraWorldBundleStore writes request, story plan, layer output, and PBR bundle atomically', () async {
     final tmp = Directory.systemTemp.createTempSync('lokara_world_bundle_');
     addTearDown(() {
       if (tmp.existsSync()) tmp.deleteSync(recursive: true);
@@ -5777,8 +5737,7 @@ void main() {
       createdAtUtc: '2026-12-25T12:00:00Z',
     );
     final plan = LokaraWorldGenPlan.parseFromLlmOutput(
-      rawText:
-          '{"world_name":"Test Valley","story":{"title":"Ridge","logline":"L","full_narrative":"N"},"world_specs":{},"execution_steps":[]}',
+      rawText: '{"world_name":"Test Valley","story":{"title":"Ridge","logline":"L","full_narrative":"N"},"world_specs":{},"execution_steps":[]}',
       request: req,
       storyModelId: 'qwen3_5_2b',
     );
@@ -5848,9 +5807,7 @@ void main() {
     },
   );
 
-  test(
-      'LokaraWorkSessionManager persists running/draft sessions atomically across restart',
-      () async {
+  test('LokaraWorkSessionManager persists running/draft sessions atomically across restart', () async {
     final tmp = await Directory.systemTemp.createTemp('lokara_recovery_test');
     addTearDown(() async {
       if (tmp.existsSync()) await tmp.delete(recursive: true);
@@ -5947,9 +5904,7 @@ void main() {
     },
   );
 
-  test(
-      'LokaraWorldBundleStore.savePlan handles 10 concurrent writes with zero .tmp race errors',
-      () async {
+  test('LokaraWorldBundleStore.savePlan handles 10 concurrent writes with zero .tmp race errors', () async {
     final tmp = await Directory.systemTemp.createTemp('lokara_race_test');
     addTearDown(() async {
       if (tmp.existsSync()) await tmp.delete(recursive: true);
@@ -5999,9 +5954,7 @@ void main() {
     expect(leftovers, isEmpty);
   });
 
-  test(
-      'LokaraWorldGenPlan.parseFromLlmOutput salvages truncated JSON and caps fallback_model_ids',
-      () {
+  test('LokaraWorldGenPlan.parseFromLlmOutput salvages truncated JSON and caps fallback_model_ids', () {
     final mgr = LokaraModelManager();
     final req = LokaraWorldGenRequest(
       worldId: 'beach_79810',
@@ -6076,9 +6029,7 @@ void main() {
     );
   });
 
-  test(
-      'LokaraWorldGenPlan.parseFromLlmOutput handles plain-string story and world_specs',
-      () {
+  test('LokaraWorldGenPlan.parseFromLlmOutput handles plain-string story and world_specs', () {
     final mgr = LokaraModelManager();
     final req = LokaraWorldGenRequest(
       worldId: 'plain_1',
@@ -6105,9 +6056,7 @@ void main() {
     expect(plan.executionSteps.last.assignedModelId, 'pbr_world_assembler');
   });
 
-  test(
-      'LokaraCategoryModelResolver picks 1 READY model per category, strips echoed JSON noise, builds 7-layer plan, and computes measured ETA',
-      () {
+  test('LokaraCategoryModelResolver picks 1 READY model per category, strips echoed JSON noise, builds 7-layer plan, and computes measured ETA', () {
     final fakeRoster = [
       const LokaraRosterModelEntry(
         modelId: 'minicpm5_1b',
@@ -6265,9 +6214,7 @@ void main() {
     expect(LokaraWorldBuildEtaEstimator.formatDuration(125), '02:05');
   });
 
-  test(
-      'Root-cause regressions: stable FNV-1a seed, MNN probe defaults, empty roster & zero-step ETA clamping',
-      () {
+  test('Root-cause regressions: stable FNV-1a seed, MNN probe defaults, empty roster & zero-step ETA clamping', () {
     final s1 = LokaraWorldGenPlan.stableSeedFromId('sea_view_valley_01');
     final s2 = LokaraWorldGenPlan.stableSeedFromId('sea_view_valley_01');
     final s3 = LokaraWorldGenPlan.stableSeedFromId('alpine_ridge_02');
@@ -6304,9 +6251,7 @@ void main() {
     );
   });
 
-  test(
-      'Legacy 1-step plan upgrades cleanly to 7-layer Rust GLB + Filament pipeline preserving story',
-      () {
+  test('Legacy 1-step plan upgrades cleanly to 7-layer Rust GLB + Filament pipeline preserving story', () {
     const legacy = LokaraWorldGenPlan(
       worldId: 'beach_82310',
       worldName: 'beach',
@@ -6384,9 +6329,7 @@ void main() {
     expect(upgraded.executionSteps.first.assignedModelId, 'granite_4_0_h_1b');
   });
 
-  test(
-      'LokaraWorldBundleStore persists and restores active_world_pbr_bundle.json atomically',
-      () async {
+  test('LokaraWorldBundleStore persists and restores active_world_pbr_bundle.json atomically', () async {
     final tmp = await Directory.systemTemp.createTemp('lokara_active_bundle_');
     try {
       const bundle = <String, dynamic>{
@@ -6502,9 +6445,7 @@ void main() {
     },
   );
 
-  test(
-      'Mis-ordered 1B LLM steps always normalize to strict DAG order (rust_world_builder before vista, pbr_world_assembler last)',
-      () {
+  test('Mis-ordered 1B LLM steps always normalize to strict DAG order (rust_world_builder before vista, pbr_world_assembler last)', () {
     const req = LokaraWorldGenRequest(
       worldId: 'beach_order_test',
       worldName: 'beach',
@@ -6643,9 +6584,7 @@ void main() {
     },
   );
 
-  test(
-      'Imported photoreal GLB bundle persists glb_source, sky_photo_path, and world summary',
-      () async {
+  test('Imported photoreal GLB bundle persists glb_source, sky_photo_path, and world summary', () async {
     final tmp = Directory.systemTemp.createTempSync('lokara_glb_import_test_');
     addTearDown(() {
       if (tmp.existsSync()) tmp.deleteSync(recursive: true);
@@ -6693,9 +6632,7 @@ void main() {
     expect(summaryFile.existsSync(), isTrue);
   });
 
-  test(
-      'Jungle report regressions: quality-first resolver, WRONG_FORMAT/INCOMPATIBLE_BUNDLE detection, and safe JSON decode',
-      () {
+  test('Jungle report regressions: quality-first resolver, WRONG_FORMAT/INCOMPATIBLE_BUNDLE detection, and safe JSON decode', () {
     final wrongFormat = LokaraModelLocation.fromMap({
       'modelId': 'realesrgan_x4plus',
       'fileFormat': 'onnx',
@@ -6835,7 +6772,8 @@ void main() {
 
     expect(
       LokaraWorldGenPlan.decodeJsonObjectSafe(
-          '{"tree_count":132,"boulder_count":64}'),
+        '{"tree_count":132,"boulder_count":64}',
+      ),
       {'tree_count': 132, 'boulder_count': 64},
     );
     expect(LokaraWorldGenPlan.decodeJsonObjectSafe('not json at all'), isNull);

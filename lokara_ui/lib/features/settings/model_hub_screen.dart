@@ -90,7 +90,8 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
   }
 
   Future<void> _handleLinkModel(LokaraModelMetadata? model) async {
-    final cat = model?.taskCategory ??
+    final cat =
+        model?.taskCategory ??
         (_filter == 'All' || _filter == 'Ready' ? 'Story' : _filter);
     final res = await _mgr.importModelForCategory(
       cat,
@@ -158,18 +159,14 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                 Text(
                   model.displayName,
                   textAlign: TextAlign.center,
-                  style: Theme.of(ctx)
-                      .textTheme
-                      .titleLarge
+                  style: Theme.of(ctx).textTheme.titleLarge
                       ?.copyWith(color: c.heading, fontWeight: FontWeight.w800),
                 ),
                 const SizedBox(height: 4),
                 Text(
                   '${model.allCategories.join(' · ')} · ${model.publisher} · v${model.version} · ${model.licenseLabel}',
                   textAlign: TextAlign.center,
-                  style: Theme.of(ctx)
-                      .textTheme
-                      .bodySmall
+                  style: Theme.of(ctx).textTheme.bodySmall
                       ?.copyWith(color: c.textSecondary),
                 ),
                 const SizedBox(height: 12),
@@ -182,25 +179,19 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                     children: [
                       Text(
                         model.recommendationReason,
-                        style: Theme.of(ctx)
-                            .textTheme
-                            .bodySmall
+                        style: Theme.of(ctx).textTheme.bodySmall
                             ?.copyWith(color: c.heading),
                       ),
                       const SizedBox(height: 6),
                       Text(
                         '${model.downloadSizeLabel} · ${model.estimatedRamLabel} · ${model.fileFormat.toUpperCase()} (${model.quantization}) · ${model.runtimeId}',
-                        style: Theme.of(ctx)
-                            .textTheme
-                            .bodySmall
+                        style: Theme.of(ctx).textTheme.bodySmall
                             ?.copyWith(color: c.textSecondary),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         model.compatibilityUncertainty,
-                        style: Theme.of(ctx)
-                            .textTheme
-                            .bodySmall
+                        style: Theme.of(ctx).textTheme.bodySmall
                             ?.copyWith(color: c.warning),
                       ),
                       if (model.licenceFlag != null) ...[
@@ -208,18 +199,16 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                         Text(
                           'Licence check: ${model.licenceFlag}',
                           style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                                color: c.warning,
-                                fontWeight: FontWeight.w700,
-                              ),
+                            color: c.warning,
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                       ],
                       if (model.upstreamUrl != null) ...[
                         const SizedBox(height: 6),
                         Text(
                           'Upstream repo: ${model.upstreamUrl}',
-                          style: Theme.of(ctx)
-                              .textTheme
-                              .bodySmall
+                          style: Theme.of(ctx).textTheme.bodySmall
                               ?.copyWith(color: c.info),
                         ),
                       ],
@@ -227,9 +216,7 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                         const SizedBox(height: 3),
                         Text(
                           '• $lim',
-                          style: Theme.of(ctx)
-                              .textTheme
-                              .bodySmall
+                          style: Theme.of(ctx).textTheme.bodySmall
                               ?.copyWith(color: c.textMuted),
                         ),
                       ],
@@ -254,33 +241,31 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                                   LokaraModelLocationStatus.wrongFormat =>
                                     'Wrong File Format — Replace Required',
                                   LokaraModelLocationStatus
-                                        .incompatibleBundle =>
+                                      .incompatibleBundle =>
                                     'Incompatible MNN Bundle Layout',
                                   _ =>
                                     'File Moved or Missing — Relink Required',
                                 },
                           style: Theme.of(ctx).textTheme.labelMedium?.copyWith(
-                                color: ready
-                                    ? c.success
-                                    : (loc.isInvalidFormat
-                                        ? c.error
-                                        : c.warning),
-                                fontWeight: FontWeight.w700,
-                              ),
+                            color: ready
+                                ? c.success
+                                : (loc.isInvalidFormat ? c.error : c.warning),
+                            fontWeight: FontWeight.w700,
+                          ),
                         ),
                         const SizedBox(height: 3),
                         Text(
                           loc.statusReason.isNotEmpty && !ready
                               ? loc.statusReason
                               : (loc.displayPath.isNotEmpty
-                                  ? loc.displayPath
-                                  : loc.fileName),
+                                    ? loc.displayPath
+                                    : loc.fileName),
                           style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                                color: loc.isInvalidFormat
-                                    ? c.error
-                                    : c.textSecondary,
-                                fontSize: 10.6,
-                              ),
+                            color: loc.isInvalidFormat
+                                ? c.error
+                                : c.textSecondary,
+                            fontSize: 10.6,
+                          ),
                         ),
                         const SizedBox(height: 8),
                         Wrap(
@@ -311,10 +296,10 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                               ),
                             OutlinedButton.icon(
                               onPressed: () async {
-                                final res =
-                                    await _mgr.verifyModelReadyOnPhoneMemory(
-                                  model.modelId,
-                                );
+                                final res = await _mgr
+                                    .verifyModelReadyOnPhoneMemory(
+                                      model.modelId,
+                                    );
                                 await _mgr.syncModelLocationsFromAndroid();
                                 if (!mounted) return;
                                 _showMsg(res.message);
@@ -383,9 +368,9 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                           'PyTorch source package (no direct phone runtime yet). Use our built-in procedural rig today or link a converted local pack below.',
                           textAlign: TextAlign.center,
                           style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                                color: c.textSecondary,
-                                fontWeight: FontWeight.w600,
-                              ),
+                            color: c.textSecondary,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ],
                     ),
@@ -403,9 +388,9 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                           'Laptop-made Studio Pack — generate on your laptop and import the pack from phone memory.',
                           textAlign: TextAlign.center,
                           style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                                color: c.warning,
-                                fontWeight: FontWeight.w600,
-                              ),
+                            color: c.warning,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                       ],
                     ),
@@ -418,9 +403,7 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                       model.hasVerifiedPin
                           ? 'Advanced: Custom Mirror & SHA-256'
                           : 'Attach Authorized HTTPS Mirror & SHA-256',
-                      style: Theme.of(ctx)
-                          .textTheme
-                          .labelMedium
+                      style: Theme.of(ctx).textTheme.labelMedium
                           ?.copyWith(color: gold, fontWeight: FontWeight.w700),
                     ),
                     children: [
@@ -472,8 +455,8 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                           label: ready
                               ? 'Ready'
                               : model.hasVerifiedPin
-                                  ? 'Download'
-                                  : 'Save Pin & Get',
+                              ? 'Download'
+                              : 'Save Pin & Get',
                           minHeight: 42,
                           borderRadius: 12,
                           onPressed: () async {
@@ -660,8 +643,8 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                                         ),
                                       ),
                                       onPressed: () async {
-                                        final picked =
-                                            await _mgr.chooseModelsFolder();
+                                        final picked = await _mgr
+                                            .chooseModelsFolder();
                                         if (!mounted) return;
                                         _showMsg(
                                           picked != null
@@ -738,9 +721,7 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                                 const SizedBox(height: 8),
                                 Text(
                                   'Recommended Plan · ${autoPlan.tier}',
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .labelSmall
+                                  style: Theme.of(context).textTheme.labelSmall
                                       ?.copyWith(
                                         color: gold,
                                         fontWeight: FontWeight.w700,
@@ -794,9 +775,7 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                                 const SizedBox(height: 6),
                                 Text(
                                   _mgr.statusMessage!,
-                                  style: Theme.of(context)
-                                      .textTheme
-                                      .bodySmall
+                                  style: Theme.of(context).textTheme.bodySmall
                                       ?.copyWith(color: gold, fontSize: 10.4),
                                 ),
                               ],
@@ -877,15 +856,15 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                                         ? 'No models are ready on phone memory yet. Download one or tap Link File.'
                                         : 'No matching models found.',
                                     textAlign: TextAlign.center,
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .bodySmall
+                                    style: Theme.of(context).textTheme.bodySmall
                                         ?.copyWith(color: c.textSecondary),
                                   ),
                                 ),
-                              for (var i = 0;
-                                  i < visibleModels.length;
-                                  i++) ...[
+                              for (
+                                var i = 0;
+                                i < visibleModels.length;
+                                i++
+                              ) ...[
                                 if (i > 0)
                                   Divider(
                                     height: 1,
@@ -966,7 +945,8 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
     final loc = _mgr.locationFor(m.modelId);
     final needsRelink = loc != null && loc.needsRelink;
     final task = _mgr.taskFor(m.modelId);
-    final activeDl = !ready &&
+    final activeDl =
+        !ready &&
         task != null &&
         (task.state == LokaraDownloadState.downloading ||
             task.state == LokaraDownloadState.verifying ||
@@ -992,9 +972,7 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                         children: [
                           Text(
                             m.displayName,
-                            style: Theme.of(context)
-                                .textTheme
-                                .labelLarge
+                            style: Theme.of(context).textTheme.labelLarge
                                 ?.copyWith(
                                   color: c.heading,
                                   fontWeight: FontWeight.w700,
@@ -1004,9 +982,7 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                           if (reused)
                             Text(
                               'Shared',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .labelSmall
+                              style: Theme.of(context).textTheme.labelSmall
                                   ?.copyWith(
                                     color: c.info,
                                     fontSize: 9.8,
@@ -1016,9 +992,7 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                           if (m.licenceFlag != null && !ready)
                             Text(
                               'Licence Check',
-                              style: Theme.of(context)
-                                  .textTheme
-                                  .labelSmall
+                              style: Theme.of(context).textTheme.labelSmall
                                   ?.copyWith(
                                     color: c.warning,
                                     fontSize: 9.6,
@@ -1032,9 +1006,7 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                         '${m.allCategories.join(', ')} · ${m.downloadSizeLabel} · ${m.estimatedRamLabel}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodySmall
+                        style: Theme.of(context).textTheme.bodySmall
                             ?.copyWith(color: c.textSecondary, fontSize: 10.6),
                       ),
                       if (loc != null && loc.displayPath.isNotEmpty)
@@ -1044,11 +1016,11 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                               : loc.displayPath,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style:
-                              Theme.of(context).textTheme.bodySmall?.copyWith(
-                                    color: needsRelink ? c.warning : c.success,
-                                    fontSize: 9.6,
-                                  ),
+                          style: Theme.of(context).textTheme.bodySmall
+                              ?.copyWith(
+                                color: needsRelink ? c.warning : c.success,
+                                fontSize: 9.6,
+                              ),
                         ),
                     ],
                   ),
@@ -1077,9 +1049,7 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                   alignment: Alignment.centerLeft,
                   child: Text(
                     task.message!,
-                    style: Theme.of(context)
-                        .textTheme
-                        .bodySmall
+                    style: Theme.of(context).textTheme.bodySmall
                         ?.copyWith(color: c.textMuted, fontSize: 9.8),
                   ),
                 ),
@@ -1101,25 +1071,25 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
     required LokaraModelDownloadTask? task,
   }) {
     Widget pill(String text, Color fg, {VoidCallback? onTap}) => InkWell(
+      borderRadius: BorderRadius.circular(11),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(11),
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(11),
-              color: fg.withValues(alpha: 0.16),
-              border: Border.all(color: fg.withValues(alpha: 0.55)),
-            ),
-            child: Text(
-              text,
-              style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                    color: fg,
-                    fontWeight: FontWeight.w700,
-                    fontSize: 10.6,
-                  ),
-            ),
+          color: fg.withValues(alpha: 0.16),
+          border: Border.all(color: fg.withValues(alpha: 0.55)),
+        ),
+        child: Text(
+          text,
+          style: Theme.of(context).textTheme.labelSmall?.copyWith(
+            color: fg,
+            fontWeight: FontWeight.w700,
+            fontSize: 10.6,
           ),
-        );
+        ),
+      ),
+    );
 
     if (inRam) {
       return pill('In RAM', gold, onTap: () => _openModelDetailSheet(m));
