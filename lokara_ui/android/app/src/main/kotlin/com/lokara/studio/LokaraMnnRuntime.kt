@@ -185,6 +185,15 @@ object LokaraMnnRuntime {
         val uriStr = (verified["uri"] as? String) ?: ""
         val displayPath = (verified["displayPath"] as? String) ?: ""
         if (uriStr.isBlank() && displayPath.isBlank()) return null
+
+        // Direct non-ZIP directory bundle: use directly in-place with zero extraction/copy.
+        if (displayPath.startsWith("/")) {
+            val directDir = File(displayPath)
+            if (directDir.exists() && directDir.isDirectory && missingSd15Files(directDir).isEmpty()) {
+                return directDir
+            }
+        }
+
         val outDir = stageDir(context, modelId)
         val marker = File(outDir, ".extracted_ok")
         if (marker.exists() && missingSd15Files(outDir).isEmpty()) {

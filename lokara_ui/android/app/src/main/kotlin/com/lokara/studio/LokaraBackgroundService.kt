@@ -63,6 +63,7 @@ class LokaraBackgroundService : Service() {
         const val EXTRA_JOB_TEXT = "jobText"
         const val EXTRA_JOB_PROGRESS = "jobProgress"
         const val EXTRA_JOB_SUCCESS = "jobSuccess"
+        const val EXTRA_BUNDLE_FILES_JSON = "bundleFilesJson"
 
         private const val FG_NOTIFICATION_ID = 4201
         private val RETRY_DELAYS_MS = longArrayOf(3_000L, 10_000L, 30_000L)
@@ -228,7 +229,9 @@ class LokaraBackgroundService : Service() {
                 val displayName = intent.getStringExtra(EXTRA_DISPLAY_NAME) ?: modelId
                 val fileFormat = intent.getStringExtra(EXTRA_FILE_FORMAT) ?: "gguf"
                 val category = intent.getStringExtra(EXTRA_CATEGORY) ?: "shared"
-                val url = intent.getStringExtra(EXTRA_URL) ?: return START_NOT_STICKY
+                val url = intent.getStringExtra(EXTRA_URL) ?: ""
+                val bundleFilesJson = intent.getStringExtra(EXTRA_BUNDLE_FILES_JSON) ?: ""
+                if (url.isBlank() && bundleFilesJson.isBlank()) return START_NOT_STICKY
                 val sha256 = intent.getStringExtra(EXTRA_SHA256) ?: ""
                 val estTotal = intent.getLongExtra(EXTRA_SIZE_BYTES, 0L)
                 val destSubdir = intent.getStringExtra(EXTRA_DEST_SUBDIR) ?: "models"
@@ -263,19 +266,32 @@ class LokaraBackgroundService : Service() {
 
                 downloadExecutor.execute {
                     try {
-                        runStreamingDownloadWithRetry(
-                            modelId = modelId,
-                            displayName = displayName,
-                            fileFormat = fileFormat,
-                            category = category,
-                            urlStr = url,
-                            expectedSha256 = sha256,
-                            estimatedTotalBytes = estTotal,
-                            destSubdir = destSubdir,
-                            customFileName = customFileName,
-                            jobKind = jobKind,
-                            wifiOnly = wifiOnlyForCall
-                        )
+                        if (bundleFilesJson.isNotBlank()) {
+                            runBundleDownload(
+                                modelId = modelId,
+                                displayName = displayName,
+                                fileFormat = fileFormat,
+                                category = category,
+                                bundleFilesJson = bundleFilesJson,
+                                estimatedTotalBytes = estTotal,
+                                jobKind = jobKind,
+                                wifiOnly = wifiOnlyForCall
+                            )
+                        } else {
+                            runStreamingDownloadWithRetry(
+                                modelId = modelId,
+                                displayName = displayName,
+                                fileFormat = fileFormat,
+                                category = category,
+                                urlStr = url,
+                                expectedSha256 = sha256,
+                                estimatedTotalBytes = estTotal,
+                                destSubdir = destSubdir,
+                                customFileName = customFileName,
+                                jobKind = jobKind,
+                                wifiOnly = wifiOnlyForCall
+                            )
+                        }
                     } catch (t: Throwable) {
                         val msg = t.message ?: t.javaClass.simpleName
                         emitInterrupted(
@@ -786,6 +802,319 @@ class LokaraBackgroundService : Service() {
         } finally {
             conn?.disconnect()
         }
+    }
+
+    /**
+     * Downloads a multi-file non-ZIP model bundle (e.g. stock alibaba/MNN 3.2.0
+     * SD 1.5 9-file flat layout) directly into external app storage with Range
+     * resume, per-file SHA-256 verification, and zero ZIP extraction overhead.
+     */
+    private fun runBundleDownload(
+        modelId: String,
+        displayName: String,
+        fileFormat: String,
+        category: String,
+        bundleFilesJson: String,
+        estimatedTotalBytes: Long,
+        jobKind: String,
+        wifiOnly: Boolean
+    ) {
+        val pauseFlag = pauseFlags[modelId] ?: AtomicBoolean(false)
+        val cancelFlag = cancelFlags[modelId] ?: AtomicBoolean(false)
+        val safeCat = category.lowercase(Locale.US).replace(Regex("[^a-z0-9_-]"), "_").ifBlank { "image" }
+        val safeId = modelId.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        val bundleDir = File(
+            getExternalFilesDir(null) ?: filesDir,
+            "LOKARA/Models/$safeCat/$safeId"
+        ).apply { mkdirs() }
+
+        val arr = org.json.JSONArray(bundleFilesJson)
+        if (arr.length() == 0) {
+            emitInterrupted(modelId, displayName, jobKind, "Bundle manifest is empty.", recordIncident = false)
+            return
+        }
+
+        data class BundleItem(val fileName: String, val url: String, val sha256: String, val sizeBytes: Long)
+        val items = ArrayList<BundleItem>(arr.length())
+        for (i in 0 until arr.length()) {
+            val obj = arr.getJSONObject(i)
+            val fn = obj.optString("fileName", "").trim()
+            val u = obj.optString("url", "").trim()
+            val s = obj.optString("sha256", "").trim()
+            val sz = obj.optLong("sizeBytes", 0L).coerceAtLeast(0L)
+            if (fn.isEmpty() || fn.contains("..") || fn.contains("/") || fn.contains("\\")) {
+                throw SecurityException("Unsafe filename in bundle manifest: $fn")
+            }
+            if (!u.startsWith("https://", ignoreCase = true)) {
+                throw SecurityException("Refused non-HTTPS URL for $fn")
+            }
+            items.add(BundleItem(fn, u, s, sz))
+        }
+
+        val totalBundleBytes = items.sumOf { it.sizeBytes }.takeIf { it > 0L } ?: estimatedTotalBytes
+        val (hasNet, isWifi) = queryNetworkState(this)
+        if (!hasNet) {
+            emitPaused(modelId, displayName, jobKind, 0L, totalBundleBytes, "Waiting for internet connection")
+            return
+        }
+        if (wifiOnly && !isWifi) {
+            emitPaused(modelId, displayName, jobKind, 0L, totalBundleBytes, "Paused — waiting for Wi-Fi")
+            LokaraNotificationManager.postAlert(
+                this,
+                modelId.hashCode(),
+                "$displayName Waiting for Wi-Fi",
+                "Download on Wi-Fi only is enabled. Reconnect to Wi-Fi to resume."
+            )
+            return
+        }
+
+        var completedBytes = 0L
+        val manifestFiles = org.json.JSONArray()
+
+        for ((idx, item) in items.withIndex()) {
+            if (cancelFlag.get()) {
+                activeJobs.remove(modelId)
+                emitEvent(mapOf("jobId" to modelId, "kind" to jobKind, "state" to "cancelled", "message" to "Cancelled"))
+                return
+            }
+            if (pauseFlag.get()) {
+                emitPaused(modelId, displayName, jobKind, completedBytes, totalBundleBytes, "Paused at file ${idx + 1}/${items.size} (${item.fileName})")
+                return
+            }
+
+            val destFile = File(bundleDir, item.fileName)
+            val partFile = File(bundleDir, "${item.fileName}.part")
+
+            // Resume fast-path: skip already verified files on disk.
+            if (destFile.exists() && destFile.length() > 0L) {
+                val existingSha = sha256OfFile(destFile)
+                if (item.sha256.isEmpty() || existingSha.equals(item.sha256, ignoreCase = true)) {
+                    completedBytes += destFile.length()
+                    manifestFiles.put(
+                        org.json.JSONObject().apply {
+                            put("fileName", item.fileName)
+                            put("sizeBytes", destFile.length())
+                            put("sha256", existingSha)
+                        }
+                    )
+                    continue
+                } else {
+                    destFile.delete()
+                }
+            }
+
+            val fileBaseBytes = completedBytes
+            var attempt = 0
+            val maxAttempts = RETRY_DELAYS_MS.size + 1
+            var lastErr: Throwable? = null
+            var downloadedFileOk = false
+
+            while (attempt < maxAttempts && !downloadedFileOk) {
+                var conn: HttpURLConnection? = null
+                try {
+                    var currentUrl = item.url
+                    var existingPart = if (partFile.exists()) partFile.length() else 0L
+                    var redirects = 0
+                    while (true) {
+                        if (!currentUrl.startsWith("https://", ignoreCase = true)) {
+                            throw SecurityException("Redirected to non-HTTPS URL for ${item.fileName}")
+                        }
+                        conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                            instanceFollowRedirects = false
+                            connectTimeout = 20_000
+                            readTimeout = 30_000
+                            setRequestProperty("User-Agent", "Lokara-Android/0.1")
+                            setRequestProperty("Accept-Encoding", "identity")
+                            if (existingPart > 0L) setRequestProperty("Range", "bytes=$existingPart-")
+                        }
+                        val code = conn.responseCode
+                        if (code in listOf(301, 302, 303, 307, 308) && redirects < 10) {
+                            val nextLoc = conn.getHeaderField("Location") ?: break
+                            val resolved = URL(URL(currentUrl), nextLoc).toString()
+                            conn.disconnect()
+                            conn = null
+                            currentUrl = resolved
+                            redirects++
+                            continue
+                        }
+                        if (code == 416) {
+                            existingPart = partFile.length()
+                            break
+                        }
+                        if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
+                            throw IllegalStateException("HTTP $code downloading ${item.fileName}")
+                        }
+                        val isResume = code == HttpURLConnection.HTTP_PARTIAL
+                        if (!isResume && partFile.exists()) {
+                            partFile.delete()
+                            existingPart = 0L
+                        }
+                        var fileDownloaded = existingPart
+                        var lastTick = 0L
+                        var lastNetCheck = System.currentTimeMillis()
+                        val buf = ByteArray(128 * 1024)
+                        RandomAccessFile(partFile, "rw").use { raf ->
+                            if (isResume) raf.seek(existingPart)
+                            conn.inputStream.use { input ->
+                                while (true) {
+                                    if (cancelFlag.get()) {
+                                        partFile.delete()
+                                        activeJobs.remove(modelId)
+                                        emitEvent(mapOf("jobId" to modelId, "kind" to jobKind, "state" to "cancelled", "message" to "Cancelled"))
+                                        return
+                                    }
+                                    if (pauseFlag.get()) {
+                                        emitPaused(modelId, displayName, jobKind, fileBaseBytes + fileDownloaded, totalBundleBytes, "Paused (${idx + 1}/${items.size}: ${item.fileName})")
+                                        return
+                                    }
+                                    val now = System.currentTimeMillis()
+                                    if (wifiOnly && now - lastNetCheck >= 1_500L) {
+                                        lastNetCheck = now
+                                        val (_, isWifiNow) = queryNetworkState(this)
+                                        if (!isWifiNow) {
+                                            emitPaused(modelId, displayName, jobKind, fileBaseBytes + fileDownloaded, totalBundleBytes, "Paused — switched off Wi-Fi")
+                                            return
+                                        }
+                                    }
+                                    val r = input.read(buf)
+                                    if (r <= 0) break
+                                    raf.write(buf, 0, r)
+                                    fileDownloaded += r
+                                    if (now - lastTick >= 250L) {
+                                        lastTick = now
+                                        val agg = fileBaseBytes + fileDownloaded
+                                        val pct = if (totalBundleBytes > 0L) {
+                                            ((agg * 100L) / totalBundleBytes).toInt().coerceIn(0, 100)
+                                        } else -1
+                                        val msg = String.format(
+                                            Locale.US,
+                                            "File %d/%d (%s) · %.1f / %.1f MB",
+                                            idx + 1,
+                                            items.size,
+                                            item.fileName,
+                                            agg / (1024.0 * 1024.0),
+                                            totalBundleBytes / (1024.0 * 1024.0)
+                                        )
+                                        activeJobs[modelId] = mapOf(
+                                            "jobId" to modelId,
+                                            "kind" to jobKind,
+                                            "title" to displayName,
+                                            "state" to "downloading",
+                                            "bytesDownloaded" to agg,
+                                            "totalBytes" to totalBundleBytes,
+                                            "message" to msg
+                                        )
+                                        enterForeground("Downloading $displayName", msg, pct, modelId)
+                                        emitEvent(activeJobs[modelId]!!)
+                                    }
+                                }
+                            }
+                        }
+                        break
+                    }
+
+                    val actualSha = sha256OfFile(partFile)
+                    if (item.sha256.isNotEmpty() && !actualSha.equals(item.sha256, ignoreCase = true)) {
+                        partFile.delete()
+                        throw SecurityException("SHA-256 mismatch on ${item.fileName} (got ${actualSha.take(8)}...)")
+                    }
+                    if (destFile.exists()) destFile.delete()
+                    if (!partFile.renameTo(destFile)) {
+                        partFile.copyTo(destFile, overwrite = true)
+                        partFile.delete()
+                    }
+                    completedBytes += destFile.length()
+                    manifestFiles.put(
+                        org.json.JSONObject().apply {
+                            put("fileName", item.fileName)
+                            put("sizeBytes", destFile.length())
+                            put("sha256", actualSha)
+                        }
+                    )
+                    downloadedFileOk = true
+                } catch (t: Throwable) {
+                    lastErr = t
+                    if (t is SecurityException || !isTransientNetworkError(t) || attempt >= RETRY_DELAYS_MS.size) {
+                        throw t
+                    }
+                    val delayMs = RETRY_DELAYS_MS[attempt++]
+                    if (!sleepInterruptibly(delayMs, pauseFlag, cancelFlag)) {
+                        if (cancelFlag.get()) {
+                            activeJobs.remove(modelId)
+                            emitEvent(mapOf("jobId" to modelId, "kind" to jobKind, "state" to "cancelled", "message" to "Cancelled"))
+                        } else {
+                            emitPaused(modelId, displayName, jobKind, completedBytes, totalBundleBytes, "Paused — resumable")
+                        }
+                        return
+                    }
+                } finally {
+                    conn?.disconnect()
+                }
+            }
+            if (!downloadedFileOk) {
+                throw lastErr ?: IOException("Failed downloading ${item.fileName}")
+            }
+        }
+
+        // Write bundle_manifest.json and inspect/register the completed non-ZIP folder.
+        val manifestObj = org.json.JSONObject().apply {
+            put("model_id", modelId)
+            put("category", safeCat)
+            put("bundle_layout", "mnn_sd15_stock")
+            put("size_bytes", completedBytes)
+            put("files", manifestFiles)
+        }
+        val manifestFile = File(bundleDir, "bundle_manifest.json")
+        manifestFile.writeText(manifestObj.toString())
+
+        val inspection = LokaraModelFormatPipeline.inspect(
+            context = this,
+            modelId = modelId,
+            declaredFormat = fileFormat,
+            uriStr = "file://${bundleDir.absolutePath}",
+            displayPath = bundleDir.absolutePath
+        )
+        LokaraModelStorageBridge.recordModelLocation(
+            context = this,
+            modelId = modelId,
+            category = safeCat,
+            fileName = bundleDir.name,
+            fileFormat = "mnn_bundle",
+            uriString = "file://${bundleDir.absolutePath}",
+            displayPath = bundleDir.absolutePath,
+            sizeBytes = completedBytes,
+            sha256 = sha256OfFile(manifestFile),
+            storageKind = "external_dir",
+            persistableGranted = true,
+            status = inspection.compatibilityStatus,
+            detectedFormat = inspection.detectedFormat,
+            bundleLayout = inspection.bundleLayout,
+            recommendedRuntime = inspection.recommendedRuntime,
+            statusReason = inspection.reason
+        )
+        activeJobs.remove(modelId)
+        LokaraIncidentRecorder.resolveBySubsystemPrefix(this, "Model Downloader ($modelId)")
+        emitEvent(
+            mapOf(
+                "jobId" to modelId,
+                "kind" to jobKind,
+                "title" to displayName,
+                "state" to if (inspection.isCompatible) "installed" else "interrupted",
+                "filePath" to bundleDir.absolutePath,
+                "uri" to "file://${bundleDir.absolutePath}",
+                "storageKind" to "external_dir",
+                "bytesDownloaded" to completedBytes,
+                "totalBytes" to completedBytes,
+                "verifiedSha256" to sha256OfFile(manifestFile),
+                "message" to "Downloaded ${items.size} direct non-ZIP files (${String.format("%.1f MB", completedBytes / (1024.0 * 1024.0))})"
+            )
+        )
+        LokaraNotificationManager.postAlert(
+            this,
+            modelId.hashCode(),
+            "$displayName Ready",
+            "Downloaded ${items.size} direct non-ZIP files (${String.format("%.1f MB", completedBytes / (1024.0 * 1024.0))})."
+        )
     }
 
     private fun emitPaused(

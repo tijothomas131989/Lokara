@@ -333,6 +333,10 @@ class MainActivity : FlutterActivity() {
                         putExtra(LokaraBackgroundService.EXTRA_DEST_SUBDIR, "models")
                         putExtra(LokaraBackgroundService.EXTRA_JOB_KIND, "model_download")
                         putExtra(LokaraBackgroundService.EXTRA_WIFI_ONLY, wifiOnlyArg)
+                        val bundleJson = call.argument<String>("bundleFilesJson") ?: ""
+                        if (bundleJson.isNotEmpty()) {
+                            putExtra(LokaraBackgroundService.EXTRA_BUNDLE_FILES_JSON, bundleJson)
+                        }
                     }
                     try {
                         LokaraBackgroundService.startForegroundSafe(this, intent)

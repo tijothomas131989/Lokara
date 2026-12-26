@@ -138,6 +138,14 @@ object LokaraModelFormatPipeline {
         val expectedFmt = declaredFormat.lowercase(Locale.US).trim()
         val manifestModelId = readSidecarManifestModelId(displayPath)
 
+        // 0. Direct non-ZIP model directory (e.g. stock alibaba/MNN 3.2.0 9-file SD 1.5 folder).
+        if (displayPath.startsWith("/")) {
+            val dir = File(displayPath)
+            if (dir.exists() && dir.isDirectory) {
+                return inspectDirectoryBundle(modelId, dir, manifestModelId)
+            }
+        }
+
         val head = readHeaderBytes(context, uriStr, displayPath, 128)
             ?: return ModelInspectionResult(
                 detectedFormat = "unknown",
@@ -749,10 +757,49 @@ object LokaraModelFormatPipeline {
         }
     }
 
+    private fun inspectDirectoryBundle(
+        modelId: String,
+        dir: File,
+        manifestModelId: String?
+    ): ModelInspectionResult {
+        val files = dir.listFiles()?.filter { it.isFile } ?: emptyList()
+        val names = files.map { it.name.lowercase(Locale.US) }.toSet()
+        val totalMb = (files.sumOf { it.length() } / (1024L * 1024L)).toInt()
+        val sample = files.map { it.name }.sorted().take(12)
+        val hasAllStock = requiredStockSd15Files.all { it in names }
+        if (hasAllStock) {
+            return ModelInspectionResult(
+                detectedFormat = "mnn_bundle",
+                containerKind = "directory",
+                bundleLayout = "mnn_sd15_stock",
+                recommendedRuntime = "mnn_diffusion",
+                compatibilityStatus = "READY",
+                reason = "Valid non-ZIP stock alibaba/MNN SD 1.5 folder (${files.size} files, ~$totalMb MB).",
+                entryCount = files.size,
+                sampleEntries = sample,
+                totalUncompressedMb = totalMb,
+                manifestModelId = manifestModelId
+            )
+        }
+        val missing = requiredStockSd15Files.filterNot { it in names }
+        return ModelInspectionResult(
+            detectedFormat = "mnn_bundle",
+            containerKind = "directory",
+            bundleLayout = "incomplete_dir",
+            recommendedRuntime = "mnn_diffusion",
+            compatibilityStatus = "INCOMPATIBLE_BUNDLE",
+            reason = "Model folder for $modelId is missing required files: ${missing.joinToString(", ")}.",
+            entryCount = files.size,
+            sampleEntries = sample,
+            totalUncompressedMb = totalMb,
+            manifestModelId = manifestModelId
+        )
+    }
+
     private fun inferRuntimeFromExtension(ext: String): String = when (ext) {
         "gguf" -> "llama.cpp"
         "onnx" -> "onnx_runtime"
-        "mnn" -> "mnn"
+        "mnn", "mnn_bundle" -> "mnn_diffusion"
         "zip" -> "mnn_diffusion"
         "tflite" -> "litert"
         "safetensors", "pth", "pt" -> "conversion_required"

@@ -202,6 +202,10 @@ class LokaraModelStorageBridge(private val activity: Activity) {
 
             try {
                 when {
+                    displayPath.startsWith("/") && File(displayPath).isDirectory -> {
+                        readable = File(displayPath).canRead()
+                        status = if (readable) "READY" else "MISSING"
+                    }
                     uriStr.startsWith("content://") -> {
                         val u = Uri.parse(uriStr)
                         if (storageKind == "saf_uri") {

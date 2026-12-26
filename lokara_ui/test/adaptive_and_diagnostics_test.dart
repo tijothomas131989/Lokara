@@ -6873,4 +6873,34 @@ void main() {
       expect(depthMeta?.servesCategory('3D'), isFalse);
     },
   );
+
+  test('SD 1.5 image models use verified 9-file non-ZIP stock MNN bundles and x4plus uses direct ONNX', () {
+    final mgr = LokaraModelManager();
+    const required = {
+      'text_encoder.mnn',
+      'unet.mnn',
+      'vae_decoder.mnn',
+      'vocab.json',
+      'merges.txt',
+    };
+    for (final id in ['realistic_vision_v6_lcm', 'cyberrealistic_sd15']) {
+      final meta = mgr.findById(id)!;
+      expect(meta.fileFormat, 'mnn_bundle');
+      expect(meta.isMultiFileBundle, isTrue);
+      expect(meta.hasVerifiedPin, isTrue);
+      expect(meta.bundleFiles.length, 9);
+      final names = meta.bundleFiles.map((f) => f.fileName).toSet();
+      expect(names.containsAll(required), isTrue);
+      for (final f in meta.bundleFiles) {
+        expect(f.url.startsWith('https://'), isTrue);
+        expect(f.url.toLowerCase().endsWith('.zip'), isFalse);
+        expect(f.sha256.length, 64);
+        expect(f.sizeBytes, greaterThan(0));
+      }
+    }
+    final upscale = mgr.findById('realesrgan_x4plus')!;
+    expect(upscale.fileFormat, 'onnx');
+    expect(upscale.downloadUrl!.endsWith('.onnx'), isTrue);
+    expect(upscale.expectedSha256!.length, 64);
+  });
 }

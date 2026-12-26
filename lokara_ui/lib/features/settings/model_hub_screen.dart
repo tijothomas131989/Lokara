@@ -325,6 +325,28 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                                 style: TextStyle(fontSize: 11),
                               ),
                             ),
+                            if (needsRelink && model.hasVerifiedPin)
+                              OutlinedButton.icon(
+                                onPressed: () async {
+                                  await _mgr.forgetModelLocation(model.modelId);
+                                  if (ctx.mounted) Navigator.of(ctx).pop();
+                                  await _handleGetModel(model);
+                                },
+                                icon: Icon(
+                                  Icons.download_rounded,
+                                  size: 14,
+                                  color: c.success,
+                                ),
+                                label: Text(
+                                  model.isMultiFileBundle
+                                      ? 'Download Non-ZIP (${model.bundleFiles.length} files)'
+                                      : 'Download Fresh Copy',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: c.success,
+                                  ),
+                                ),
+                              ),
                             OutlinedButton.icon(
                               onPressed: () async {
                                 Navigator.of(ctx).pop();
@@ -1023,13 +1045,26 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                       if (loc != null && loc.displayPath.isNotEmpty)
                         Text(
                           needsRelink
-                              ? 'Missing: ${loc.displayPath}'
+                              ? switch (loc.status) {
+                                  LokaraModelLocationStatus.permissionLost =>
+                                    'Permission revoked: ${loc.displayPath}',
+                                  LokaraModelLocationStatus.wrongFormat =>
+                                    'Wrong format: ${loc.displayPath}',
+                                  LokaraModelLocationStatus
+                                      .incompatibleBundle =>
+                                    'Incompatible bundle: ${loc.displayPath}',
+                                  _ => 'Missing: ${loc.displayPath}',
+                                }
                               : loc.displayPath,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: Theme.of(context).textTheme.bodySmall
                               ?.copyWith(
-                                color: needsRelink ? c.warning : c.success,
+                                color: needsRelink
+                                    ? (loc.isInvalidFormat
+                                          ? c.error
+                                          : c.warning)
+                                    : c.success,
                                 fontSize: 9.6,
                               ),
                         ),

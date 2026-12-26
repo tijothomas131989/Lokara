@@ -1293,7 +1293,7 @@ class _WorldGeneratorPipelineScreenState
               modelId: targetId,
               prompt: prompt,
               outputPath: outPng,
-              steps: 12,
+              steps: 6,
             );
             final ev = await comp.future.timeout(
               const Duration(minutes: 45),
