@@ -4,6 +4,7 @@
 #include <memory>
 #include <string>
 #include <exception>
+#include <functional>
 
 #include "diffusion/diffusion.hpp"
 
