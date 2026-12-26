@@ -107,6 +107,8 @@ class LokaraFilamentViewportPlugin(
     @Volatile private var pendingGlbResult: MethodChannel.Result? = null
     @Volatile private var pendingGlbClear: Boolean = false
     @Volatile private var activeGlbPath: String? = null
+    @Volatile private var activeSkyboxPhotoPath: String? = null
+    @Volatile private var pendingSkyboxPhotoDirty: Boolean = false
     @Volatile private var activeRendererBackend: String = "gles30"
     @Volatile private var filamentLightingDirty: Boolean = true
     private val mainUiHandler = android.os.Handler(android.os.Looper.getMainLooper())
@@ -274,6 +276,7 @@ class LokaraFilamentViewportPlugin(
                         "filamentVersion" to "1.82.0",
                         "activeRenderer" to activeRendererBackend,
                         "activeGlbPath" to (activeGlbPath ?: ""),
+                        "skyboxPhotoPath" to (activeSkyboxPhotoPath ?: ""),
                         "initError" to LokaraFilamentPbrEngine.initError
                     )
                 )
@@ -299,6 +302,17 @@ class LokaraFilamentViewportPlugin(
                 activeGlbPath = null
                 pendingGlbClear = true
                 result.success(true)
+            }
+            "setSkyboxPhoto" -> {
+                val path = call.argument<String>("path")?.trim()
+                if (!path.isNullOrEmpty() && !File(path).exists()) {
+                    result.error("SKY_NOT_FOUND", "Sky photo not found: $path", null)
+                } else {
+                    activeSkyboxPhotoPath = path?.takeIf { it.isNotEmpty() }
+                    pendingSkyboxPhotoDirty = true
+                    filamentLightingDirty = true
+                    result.success(true)
+                }
             }
             "pauseSurface" -> {
                 paused = true
@@ -652,6 +666,11 @@ class LokaraFilamentViewportPlugin(
                         fEngine.attachSurface(outputSurface, viewportWidth, viewportHeight)
                     }
                     if (attached) {
+                        val customSky = activeSkyboxPhotoPath
+                        if (!customSky.isNullOrBlank()) {
+                            pendingSkyboxPhotoDirty = false
+                            fEngine.setSkyboxPhotoPath(customSky)
+                        }
                         fEngine.applyLightingAndFog(
                             environmentMood = environmentMood,
                             sunElevationDeg = sunElevationDeg,
@@ -673,7 +692,7 @@ class LokaraFilamentViewportPlugin(
                                 targetX = (frame["targetX"] ?: 0.0).toFloat()
                                 targetY = (frame["targetY"] ?: 2.5).toFloat()
                                 targetZ = (frame["targetZ"] ?: 0.0).toFloat()
-                                distanceM = (frame["distance"] ?: distanceM).coerceIn(10.0, 160.0)
+                                distanceM = (frame["distance"] ?: distanceM).coerceIn(1.5, 320.0)
                                 yawRad = frame["yaw"] ?: yawRad
                                 pitchRad = (frame["pitch"] ?: pitchRad).coerceIn(0.10, 1.42)
                             }
@@ -684,6 +703,7 @@ class LokaraFilamentViewportPlugin(
                                         "path" to reqGlb,
                                         "activeRenderer" to "filament_1.82.0",
                                         "filamentVersion" to "1.82.0",
+                                        "skyboxPhotoPath" to (fEngine.activeSkyboxPhotoPath ?: ""),
                                         "recommendedOrbit" to frame
                                     )
                                 )
@@ -733,6 +753,11 @@ class LokaraFilamentViewportPlugin(
                     val fEngine = filamentEngine!!
                     val frameStartNs = System.nanoTime()
                     fEngine.resizeIfChanged(viewportWidth, viewportHeight, fovDeg.toDouble())
+                    if (pendingSkyboxPhotoDirty) {
+                        pendingSkyboxPhotoDirty = false
+                        fEngine.setSkyboxPhotoPath(activeSkyboxPhotoPath)
+                        filamentLightingDirty = true
+                    }
                     if (filamentLightingDirty) {
                         filamentLightingDirty = false
                         fEngine.applyLightingAndFog(

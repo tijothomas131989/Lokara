@@ -68,6 +68,10 @@ class LokaraProjectProgressReport {
           ..writeln(
             'Filament Active GLB: ${fil['activeGlbPath']?.toString().isNotEmpty == true ? maskPath(fil['activeGlbPath'].toString()) : 'none'}',
           );
+        final skyPath = fil['skyboxPhotoPath']?.toString();
+        if (skyPath != null && skyPath.isNotEmpty) {
+          buf.writeln('Filament Sky Photo: ${maskPath(skyPath)}');
+        }
         final err = fil['initError']?.toString();
         if (err != null && err.isNotEmpty) {
           buf.writeln('Filament Init Error: $err');

@@ -329,6 +329,19 @@ class LokaraPlatformChannels {
     }
   }
 
+  static Future<bool> setFilamentSkyboxPhoto(String? path) async {
+    try {
+      return await _viewportChannel.invokeMethod<bool>('setSkyboxPhoto', {
+            'path': path ?? '',
+          }) ??
+          false;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   static Future<void> setShowAxes(bool showAxes) async {
     try {
       await _viewportChannel.invokeMethod<void>('setShowAxes', {
@@ -1012,6 +1025,46 @@ class LokaraPlatformChannels {
           false;
     } on MissingPluginException {
       return false;
+    }
+  }
+
+  /// Opens Android SAF picker to import a photoreal binary glTF 2.0 (`.glb`) world/pack.
+  /// Returns `{ ok, path, fileName, sizeBytes, gltfVersion }` or `{ ok: false, error }` on failure,
+  /// or `null` if cancelled / unavailable.
+  static Future<Map<String, dynamic>?> pickAndImportGlbAsset({
+    required String projectId,
+    required String worldId,
+  }) async {
+    try {
+      final res = await _runtimeEnvChannel.invokeMapMethod<String, dynamic>(
+        'pickAndImportGlbAsset',
+        {'projectId': projectId, 'worldId': worldId},
+      );
+      return res;
+    } on MissingPluginException {
+      return null;
+    } on PlatformException catch (e) {
+      return {'ok': false, 'error': e.message ?? e.code};
+    }
+  }
+
+  /// Opens Android Photo Picker to import an equirectangular skybox panorama (`.jpg`/`.png`).
+  /// Returns `{ ok, path, fileName, width, height }` or `{ ok: false, error }` on failure,
+  /// or `null` if cancelled / unavailable.
+  static Future<Map<String, dynamic>?> pickAndImportSkyPhoto({
+    required String projectId,
+    required String worldId,
+  }) async {
+    try {
+      final res = await _runtimeEnvChannel.invokeMapMethod<String, dynamic>(
+        'pickAndImportSkyPhoto',
+        {'projectId': projectId, 'worldId': worldId},
+      );
+      return res;
+    } on MissingPluginException {
+      return null;
+    } on PlatformException catch (e) {
+      return {'ok': false, 'error': e.message ?? e.code};
     }
   }
 

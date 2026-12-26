@@ -1722,6 +1722,12 @@ class _WorldGeneratorPipelineScreenState
           borderRadius: 18,
           onPressed: _startPipeline,
         ),
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: _importPhotorealGlbPack,
+          icon: const Icon(Icons.view_in_ar_rounded, size: 17),
+          label: const Text('Import Photoreal .glb Pack (Blender / TRELLIS.2)'),
+        ),
         if (_savedDrafts.isNotEmpty) ...[
           const SizedBox(height: 16),
           const LokaraSectionTitleBar(title: 'Saved World Drafts'),
@@ -2540,6 +2546,63 @@ class _WorldGeneratorPipelineScreenState
     widget.onBack?.call();
   }
 
+  Future<void> _importPhotorealGlbPack() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final pid = widget.controller.activeProject.projectId;
+    final wid =
+        _plan?.worldId ??
+        'imported_${DateTime.now().millisecondsSinceEpoch % 100000}';
+    final res = await LokaraPlatformChannels.pickAndImportGlbAsset(
+      projectId: pid,
+      worldId: wid,
+    );
+    if (!mounted || res == null) return;
+    if (res['ok'] != true) {
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            res['error']?.toString() ?? 'Could not import selected .glb file.',
+          ),
+        ),
+      );
+      return;
+    }
+    final path = res['path']?.toString() ?? '';
+    final fileName = res['fileName']?.toString() ?? 'imported_world.glb';
+    final sizeBytes = (res['sizeBytes'] as num?)?.toInt() ?? 0;
+    final enteredName = _nameCtrl.text.trim();
+    final baseName = fileName
+        .replaceAll(RegExp(r'\.glb$', caseSensitive: false), '')
+        .replaceAll('_', ' ')
+        .trim();
+    final worldTitle = enteredName.isNotEmpty
+        ? enteredName
+        : (baseName.isNotEmpty ? baseName : 'Imported World');
+    final bundle = await LokaraWorldBundleStore.saveImportedGlbBundle(
+      dataRoot: widget.controller.runtimeDataDir,
+      projectId: pid,
+      worldId: wid,
+      worldName: worldTitle,
+      glbPath: path,
+      sourceFileName: fileName,
+      sizeBytes: sizeBytes,
+    );
+    if (!mounted || bundle == null) return;
+    widget.controller.setActiveWorldPbrBundle(bundle);
+    _sessions.markCompleted(_sessionId);
+    await _sessions.flushNow();
+    if (!mounted) return;
+    final mb = (sizeBytes / (1024 * 1024)).toStringAsFixed(1);
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          'Imported photoreal GLB "$worldTitle" ($mb MB) into Filament.',
+        ),
+      ),
+    );
+    (widget.onOpenWorldEditor ?? widget.onBack)?.call();
+  }
+
   void _resetForNewWorld() {
     _stopBuildClock();
     _loadSavedDrafts();
@@ -2717,6 +2780,12 @@ class _WorldGeneratorPipelineScreenState
             label: const Text('Mark Reviewed & Close'),
           ),
         ],
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: _importPhotorealGlbPack,
+          icon: const Icon(Icons.view_in_ar_rounded, size: 16),
+          label: const Text('Replace with Photoreal .glb Pack'),
+        ),
         const SizedBox(height: 8),
         if (hasRealGlb &&
             plan.executionSteps.any(

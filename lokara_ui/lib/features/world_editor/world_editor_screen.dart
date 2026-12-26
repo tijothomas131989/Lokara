@@ -15,6 +15,7 @@ import '../../core/design_system/theme/lokara_color_tokens.dart';
 import '../../core/design_system/widgets/center_aligned_sections.dart';
 import '../../core/design_system/widgets/lokara_cards.dart';
 import '../../core/design_system/widgets/lokara_concept_primitives.dart';
+import '../../core/pipelines/lokara_world_bundle_store.dart';
 import 'phase8_physics_panel.dart';
 import 'software_viewport_painter.dart';
 import 'world_editor_concept_widgets.dart';
@@ -261,10 +262,13 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
 
   // Accepted Generate World (.glb + Filament 1.82.0 PBR) state
   String? _activeGlbPath;
+  String? _activeSkyPhotoPath;
+  String? _activeGeneratedWorldId;
   String? _activeGeneratedWorldName;
   String? _activeGeneratedTheme;
   String? _glbLoadError;
   bool _glbMode = false;
+  bool _importingAsset = false;
   int _appliedBundleRevision = -1;
 
   int get _effectiveSeed => widget.controller.activeProject.seed + _seedOffset;
@@ -276,13 +280,17 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
 
   void _captureHandoffMetadata(Map<String, dynamic>? handoff) {
     if (handoff == null) {
+      _activeGeneratedWorldId = null;
       _activeGeneratedWorldName = null;
       _activeGeneratedTheme = null;
       _activeGlbPath = null;
+      _activeSkyPhotoPath = null;
       _glbLoadError = null;
       _glbMode = false;
       return;
     }
+    final wid = handoff['world_id']?.toString().trim();
+    if (wid != null && wid.isNotEmpty) _activeGeneratedWorldId = wid;
     final name = handoff['world_name']?.toString().trim();
     if (name != null && name.isNotEmpty) _activeGeneratedWorldName = name;
     final theme = handoff['theme']?.toString().trim();
@@ -294,6 +302,12 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
     } else {
       _activeGlbPath = null;
       _glbMode = false;
+    }
+    final skyPath = handoff['sky_photo_path']?.toString().trim();
+    if (skyPath != null && skyPath.isNotEmpty && File(skyPath).existsSync()) {
+      _activeSkyPhotoPath = skyPath;
+    } else {
+      _activeSkyPhotoPath = null;
     }
     final mood = handoff['environment_mood'] as String?;
     final sunEl = (handoff['sun_elevation_deg'] as num?)?.toDouble();
@@ -325,6 +339,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
     });
     if (handoff == null) {
       if (_textureId != null) {
+        await LokaraPlatformChannels.setFilamentSkyboxPhoto(null);
         await LokaraPlatformChannels.clearGlbAsset();
       }
       await _syncMeshForSeed(_effectiveSeed, forceUpload: true);
@@ -335,7 +350,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       setState(() {
         _glbMode = false;
         _glbLoadError =
-            'No scene/world.glb file found for "${_activeGeneratedWorldName ?? "world"}". Build the 3D mesh in Generate World first.';
+            'No scene/world.glb file found for "${_activeGeneratedWorldName ?? "world"}". Build the 3D mesh in Generate World or import a .glb pack.';
       });
       await _syncMeshForSeed(_effectiveSeed, forceUpload: true);
       return;
@@ -361,6 +376,7 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       });
       return;
     }
+    await LokaraPlatformChannels.setFilamentSkyboxPhoto(_activeSkyPhotoPath);
     await LokaraPlatformChannels.applyWorldPbrBundle(
       themeId: _activeGeneratedTheme ?? 'photorealistic',
       environmentMood: _environmentMood,
@@ -374,17 +390,17 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
     if (loaded != null && loaded['ok'] == true) {
       final orbit = loaded['recommendedOrbit'];
       if (orbit is Map) {
-        _yawRad = (orbit['yaw'] as num?)?.toDouble() ?? 0.58;
-        _pitchRad = ((orbit['pitch'] as num?)?.toDouble() ?? 0.38).clamp(
-          0.10,
+        _yawRad = (orbit['yaw'] as num?)?.toDouble() ?? 0.52;
+        _pitchRad = ((orbit['pitch'] as num?)?.toDouble() ?? 0.22).clamp(
+          0.08,
           1.42,
         );
-        _distanceM = ((orbit['distance'] as num?)?.toDouble() ?? 72.0).clamp(
-          12.0,
-          160.0,
+        _distanceM = ((orbit['distance'] as num?)?.toDouble() ?? 62.0).clamp(
+          1.5,
+          320.0,
         );
         _targetX = (orbit['targetX'] as num?)?.toDouble() ?? 0.0;
-        _targetY = (orbit['targetY'] as num?)?.toDouble() ?? 3.5;
+        _targetY = (orbit['targetY'] as num?)?.toDouble() ?? 3.2;
         _targetZ = (orbit['targetZ'] as num?)?.toDouble() ?? 0.0;
         await LokaraPlatformChannels.updateOrbit(
           yawRad: _yawRad,
@@ -413,6 +429,129 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       });
       await _syncMeshForSeed(_effectiveSeed, forceUpload: true);
     }
+  }
+
+  Future<void> _importGlbWorldPack() async {
+    if (_importingAsset) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final pid = widget.controller.activeProject.projectId;
+    final wid =
+        _activeGeneratedWorldId ??
+        'imported_${DateTime.now().millisecondsSinceEpoch % 100000}';
+    setState(() => _importingAsset = true);
+    try {
+      final res = await LokaraPlatformChannels.pickAndImportGlbAsset(
+        projectId: pid,
+        worldId: wid,
+      );
+      if (!mounted || res == null) return;
+      if (res['ok'] != true) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              res['error']?.toString() ??
+                  'Could not import selected .glb file.',
+            ),
+          ),
+        );
+        return;
+      }
+      final path = res['path']?.toString() ?? '';
+      final fileName = res['fileName']?.toString() ?? 'imported_world.glb';
+      final sizeBytes = (res['sizeBytes'] as num?)?.toInt() ?? 0;
+      final baseName = fileName
+          .replaceAll(RegExp(r'\.glb$', caseSensitive: false), '')
+          .replaceAll('_', ' ')
+          .trim();
+      final worldTitle = baseName.isNotEmpty ? baseName : 'Imported World';
+      final bundle = await LokaraWorldBundleStore.saveImportedGlbBundle(
+        dataRoot: widget.controller.runtimeDataDir,
+        projectId: pid,
+        worldId: wid,
+        worldName: worldTitle,
+        glbPath: path,
+        sourceFileName: fileName,
+        sizeBytes: sizeBytes,
+        skyPhotoPath: _activeSkyPhotoPath,
+      );
+      if (!mounted || bundle == null) return;
+      widget.controller.setActiveWorldPbrBundle(bundle);
+      final mb = (sizeBytes / (1024 * 1024)).toStringAsFixed(1);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            'Loaded photoreal GLB "$worldTitle" ($mb MB) in Filament.',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _importingAsset = false);
+    }
+  }
+
+  Future<void> _importSkyPhoto() async {
+    if (_importingAsset) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final pid = widget.controller.activeProject.projectId;
+    final wid = _activeGeneratedWorldId ?? 'imported_sky';
+    setState(() => _importingAsset = true);
+    try {
+      final res = await LokaraPlatformChannels.pickAndImportSkyPhoto(
+        projectId: pid,
+        worldId: wid,
+      );
+      if (!mounted || res == null) return;
+      if (res['ok'] != true) {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              res['error']?.toString() ??
+                  'Could not import selected sky photo.',
+            ),
+          ),
+        );
+        return;
+      }
+      final skyPath = res['path']?.toString() ?? '';
+      final fileName = res['fileName']?.toString() ?? 'sky_env.jpg';
+      final ok = await LokaraPlatformChannels.setFilamentSkyboxPhoto(skyPath);
+      if (!mounted) return;
+      setState(() => _activeSkyPhotoPath = skyPath);
+      final current = widget.controller.activeWorldPbrBundle;
+      if (current != null) {
+        final updated = Map<String, dynamic>.from(current)
+          ..['sky_photo_path'] = skyPath
+          ..['updated_at_utc'] = DateTime.now().toUtc().toIso8601String();
+        widget.controller.setActiveWorldPbrBundle(updated);
+      }
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            ok
+                ? 'Applied skybox panorama "$fileName" with matched IBL lighting.'
+                : 'Saved sky photo "$fileName" (activates on Android Filament view).',
+          ),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _importingAsset = false);
+    }
+  }
+
+  Future<void> _clearSkyPhoto() async {
+    await LokaraPlatformChannels.setFilamentSkyboxPhoto(null);
+    if (!mounted) return;
+    setState(() => _activeSkyPhotoPath = null);
+    final current = widget.controller.activeWorldPbrBundle;
+    if (current != null) {
+      final updated = Map<String, dynamic>.from(current)
+        ..remove('sky_photo_path')
+        ..['updated_at_utc'] = DateTime.now().toUtc().toIso8601String();
+      widget.controller.setActiveWorldPbrBundle(updated);
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Reset to procedural atmospheric sun sky.')),
+    );
   }
 
   @override
@@ -1238,10 +1377,10 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
     setState(() {
       if (yaw != null) _yawRad = yaw;
       if (pitch != null) _pitchRad = pitch.clamp(0.08, 1.42);
-      if (distance != null) _distanceM = distance.clamp(10.0, 160.0);
-      if (tx != null) _targetX = tx.clamp(-48.0, 48.0);
-      if (ty != null) _targetY = ty.clamp(0.0, 28.0);
-      if (tz != null) _targetZ = tz.clamp(-48.0, 48.0);
+      if (distance != null) _distanceM = distance.clamp(1.5, 320.0);
+      if (tx != null) _targetX = tx.clamp(-120.0, 120.0);
+      if (ty != null) _targetY = ty.clamp(-12.0, 80.0);
+      if (tz != null) _targetZ = tz.clamp(-120.0, 120.0);
     });
     if (_textureId != null) {
       LokaraPlatformChannels.updateOrbit(
@@ -2839,6 +2978,57 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       onToggleFullscreen: _toggleFullscreen,
     );
 
+    final photorealImportPane = LokaraBevelCard(
+      borderRadius: 20,
+      padding: const EdgeInsets.all(12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const LokaraSectionHeader(
+            title: 'Photoreal Assets & Skybox',
+            subtitle: 'Load scanned/baked glTF 2.0 (.glb) worlds (Blender, Poly Haven, TRELLIS.2) & real 360° sky photos straight into Filament',
+          ),
+          const SizedBox(height: 10),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton.icon(
+                onPressed: _importingAsset ? null : _importGlbWorldPack,
+                icon: const Icon(Icons.view_in_ar_rounded, size: 17),
+                label: const Text('Import .glb Pack'),
+              ),
+              OutlinedButton.icon(
+                onPressed: _importingAsset ? null : _importSkyPhoto,
+                icon: const Icon(Icons.landscape_rounded, size: 17),
+                label: Text(
+                  _activeSkyPhotoPath != null
+                      ? 'Replace Sky Photo'
+                      : 'Import Sky Photo',
+                ),
+              ),
+              if (_activeSkyPhotoPath != null)
+                TextButton.icon(
+                  onPressed: _importingAsset ? null : _clearSkyPhoto,
+                  icon: const Icon(Icons.refresh_rounded, size: 16),
+                  label: const Text('Procedural Sky'),
+                ),
+            ],
+          ),
+          if (_activeSkyPhotoPath != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              'Active skybox photo: ${_activeSkyPhotoPath!.split('/').last} (matched SH lighting bounce)',
+              textAlign: TextAlign.center,
+              style: Theme.of(context).textTheme.labelSmall
+                  ?.copyWith(color: c.accentLight),
+            ),
+          ],
+        ],
+      ),
+    );
+
     final activeToolPanel = switch (_activeWorldTool) {
       'Terrain' => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2862,6 +3052,8 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       'Paint' => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          photorealImportPane,
+          const SizedBox(height: 12),
           lightingAndLifecyclePane,
           const SizedBox(height: 12),
           viewportOverlaysPane,
@@ -2872,6 +3064,8 @@ class _WorldEditorScreenState extends State<WorldEditorScreen> {
       'Objects' => Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
+          photorealImportPane,
+          const SizedBox(height: 12),
           architectureSystemPane,
           const SizedBox(height: 12),
           streamingSystemPane,

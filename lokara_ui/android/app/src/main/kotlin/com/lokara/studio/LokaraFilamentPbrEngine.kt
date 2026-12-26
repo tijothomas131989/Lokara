@@ -1,6 +1,7 @@
 package com.lokara.studio
 
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Handler
 import android.os.Looper
 import android.view.Surface
@@ -29,6 +30,8 @@ import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import kotlin.math.asin
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 
@@ -83,11 +86,14 @@ class LokaraFilamentPbrEngine {
     private var resourceLoader: ResourceLoader? = null
     private var activeAsset: FilamentAsset? = null
     private var lastLoadedPath: String? = null
+    private var customSkyboxPath: String? = null
+    private var customSkyboxHorizon: FloatArray? = null
     private var lastWidth: Int = 0
     private var lastHeight: Int = 0
 
     val isReady: Boolean get() = engine != null && renderer != null && scene != null && view != null
     val hasGlbAsset: Boolean get() = activeAsset != null
+    val activeSkyboxPhotoPath: String? get() = customSkyboxPath
 
     /**
      * Generates a 6-face procedural atmospheric sky cubemap (Rayleigh zenith-to-horizon
@@ -187,6 +193,211 @@ class LokaraFilamentPbrEngine {
         } catch (_: Throwable) {
             null
         }
+    }
+
+    private data class SkyboxBuildResult(
+        val texture: Texture,
+        val zenith: FloatArray,
+        val horizon: FloatArray,
+        val ground: FloatArray
+    )
+
+    /**
+     * Projects any real equirectangular panorama photo (`.jpg`/`.png`) onto a 6-face
+     * `RGBA8` `SAMPLER_CUBEMAP` and derives average zenith/horizon/ground RGB so
+     * Filament's SH `IndirectLight` and fog bounce match the real photograph.
+     */
+    private fun buildEquirectangularSkyboxCubemap(
+        eng: Engine,
+        imagePath: String
+    ): SkyboxBuildResult? {
+        val f = File(imagePath)
+        if (!f.exists() || !f.canRead()) {
+            initError = "Sky photo unreadable: $imagePath"
+            return null
+        }
+        val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+        val bmp = BitmapFactory.decodeFile(f.absolutePath, opts) ?: run {
+            initError = "Failed to decode sky photo: ${f.name}"
+            return null
+        }
+        val bw = bmp.width
+        val bh = bmp.height
+        if (bw < 8 || bh < 8) {
+            bmp.recycle()
+            initError = "Sky photo too small (${bw}x${bh})"
+            return null
+        }
+        val pixels = IntArray(bw * bh)
+        bmp.getPixels(pixels, 0, bw, 0, 0, bw, bh)
+        bmp.recycle()
+
+        return try {
+            val size = 256
+            val tex = Texture.Builder()
+                .width(size)
+                .height(size)
+                .levels(1)
+                .sampler(Texture.Sampler.SAMPLER_CUBEMAP)
+                .format(Texture.InternalFormat.RGBA8)
+                .build(eng)
+            val totalBuf = ByteBuffer.allocateDirect(size * size * 4 * 6).order(ByteOrder.nativeOrder())
+            val twoPi = (Math.PI * 2.0)
+            val pi = Math.PI
+
+            var zR = 0.0; var zG = 0.0; var zB = 0.0; var zCnt = 0
+            var hR = 0.0; var hG = 0.0; var hB = 0.0; var hCnt = 0
+            var gR = 0.0; var gG = 0.0; var gB = 0.0; var gCnt = 0
+
+            for (face in 0 until 6) {
+                for (y in 0 until size) {
+                    val v = 1.0f - (y + 0.5f) / size * 2.0f
+                    for (x in 0 until size) {
+                        val u = (x + 0.5f) / size * 2.0f - 1.0f
+                        val dx: Float
+                        val dy: Float
+                        val dz: Float
+                        when (face) {
+                            0 -> { dx = 1f; dy = v; dz = -u }
+                            1 -> { dx = -1f; dy = v; dz = u }
+                            2 -> { dx = u; dy = 1f; dz = -v }
+                            3 -> { dx = u; dy = -1f; dz = v }
+                            4 -> { dx = u; dy = v; dz = 1f }
+                            else -> { dx = -u; dy = v; dz = -1f }
+                        }
+                        val invLen = 1.0f / kotlin.math.sqrt((dx * dx + dy * dy + dz * dz).toDouble()).toFloat()
+                        val nx = dx * invLen
+                        val ny = (dy * invLen).coerceIn(-1f, 1f)
+                        val nz = dz * invLen
+
+                        val lon = atan2(nz.toDouble(), nx.toDouble())
+                        val lat = asin(ny.toDouble())
+                        val fu = ((lon / twoPi) + 0.5) * bw
+                        val fv = (0.5 - (lat / pi)) * (bh - 1)
+
+                        val x0 = ((fu.toInt() % bw) + bw) % bw
+                        val x1 = (x0 + 1) % bw
+                        val tx = (fu - kotlin.math.floor(fu)).toFloat()
+                        val y0 = fv.toInt().coerceIn(0, bh - 1)
+                        val y1 = (y0 + 1).coerceIn(0, bh - 1)
+                        val ty = (fv - kotlin.math.floor(fv)).toFloat().coerceIn(0f, 1f)
+
+                        val p00 = pixels[y0 * bw + x0]
+                        val p10 = pixels[y0 * bw + x1]
+                        val p01 = pixels[y1 * bw + x0]
+                        val p11 = pixels[y1 * bw + x1]
+
+                        val r0 = ((p00 shr 16) and 0xFF) * (1f - tx) + ((p10 shr 16) and 0xFF) * tx
+                        val r1 = ((p01 shr 16) and 0xFF) * (1f - tx) + ((p11 shr 16) and 0xFF) * tx
+                        val g0 = ((p00 shr 8) and 0xFF) * (1f - tx) + ((p10 shr 8) and 0xFF) * tx
+                        val g1 = ((p01 shr 8) and 0xFF) * (1f - tx) + ((p11 shr 8) and 0xFF) * tx
+                        val b0 = (p00 and 0xFF) * (1f - tx) + (p10 and 0xFF) * tx
+                        val b1 = (p01 and 0xFF) * (1f - tx) + (p11 and 0xFF) * tx
+
+                        val rf = (r0 * (1f - ty) + r1 * ty).coerceIn(0f, 255f)
+                        val gf = (g0 * (1f - ty) + g1 * ty).coerceIn(0f, 255f)
+                        val bf = (b0 * (1f - ty) + b1 * ty).coerceIn(0f, 255f)
+
+                        totalBuf.put(rf.toInt().toByte())
+                        totalBuf.put(gf.toInt().toByte())
+                        totalBuf.put(bf.toInt().toByte())
+                        totalBuf.put(255.toByte())
+
+                        // Subsample to estimate sky/horizon/ground average irradiance cleanly.
+                        if (((x or y) and 7) == 0) {
+                            val rn = rf / 255.0
+                            val gn = gf / 255.0
+                            val bn = bf / 255.0
+                            if (ny > 0.35f) {
+                                zR += rn; zG += gn; zB += bn; zCnt++
+                            } else if (ny < -0.35f) {
+                                gR += rn; gG += gn; gB += bn; gCnt++
+                            } else {
+                                hR += rn; hG += gn; hB += bn; hCnt++
+                            }
+                        }
+                    }
+                }
+            }
+            totalBuf.flip()
+            val pbd = Texture.PixelBufferDescriptor(
+                totalBuf,
+                Texture.Format.RGBA,
+                Texture.Type.UBYTE
+            )
+            tex.setImage(eng, 0, 0, 0, 0, size, size, 6, pbd)
+
+            val zenith = if (zCnt > 0) {
+                floatArrayOf((zR / zCnt).toFloat(), (zG / zCnt).toFloat(), (zB / zCnt).toFloat())
+            } else {
+                floatArrayOf(0.24f, 0.48f, 0.80f)
+            }
+            val horizon = if (hCnt > 0) {
+                floatArrayOf((hR / hCnt).toFloat(), (hG / hCnt).toFloat(), (hB / hCnt).toFloat())
+            } else {
+                floatArrayOf(0.72f, 0.78f, 0.84f)
+            }
+            val ground = if (gCnt > 0) {
+                floatArrayOf((gR / gCnt).toFloat(), (gG / gCnt).toFloat(), (gB / gCnt).toFloat())
+            } else {
+                floatArrayOf(0.18f, 0.22f, 0.26f)
+            }
+            SkyboxBuildResult(tex, zenith, horizon, ground)
+        } catch (t: Throwable) {
+            initError = "Sky cubemap upload failed: ${t.message ?: t.javaClass.simpleName}"
+            null
+        }
+    }
+
+    /**
+     * Installs or clears an equirectangular photographic skybox and updates Filament's
+     * matching 3-band SH `IndirectLight` so water, rock, and metals reflect the photo.
+     */
+    fun setSkyboxPhotoPath(path: String?): Boolean {
+        val eng = engine ?: run {
+            // Remember path so applyLightingAndFog picks it up once initialized.
+            customSkyboxPath = path?.takeIf { it.isNotBlank() && File(it).exists() }
+            return customSkyboxPath != null || path.isNullOrBlank()
+        }
+        val scn = scene ?: return false
+        if (path.isNullOrBlank()) {
+            customSkyboxPath = null
+            customSkyboxHorizon = null
+            return true
+        }
+        val built = buildEquirectangularSkyboxCubemap(eng, path) ?: return false
+        customSkyboxPath = path
+        customSkyboxHorizon = built.horizon
+
+        skybox?.let { eng.destroySkybox(it) }
+        skyboxTexture?.let { eng.destroyTexture(it) }
+        skyboxTexture = built.texture
+        skybox = Skybox.Builder().environment(built.texture).build(eng)
+        scn.skybox = skybox
+
+        val avgR = (built.zenith[0] * 0.45f + built.horizon[0] * 0.40f + built.ground[0] * 0.15f).coerceIn(0.08f, 1.0f)
+        val avgG = (built.zenith[1] * 0.45f + built.horizon[1] * 0.40f + built.ground[1] * 0.15f).coerceIn(0.08f, 1.0f)
+        val avgB = (built.zenith[2] * 0.45f + built.horizon[2] * 0.40f + built.ground[2] * 0.15f).coerceIn(0.08f, 1.0f)
+        val sh = floatArrayOf(
+            avgR, avgG, avgB,
+            (built.zenith[0] - built.ground[0]) * 0.42f,
+            (built.zenith[1] - built.ground[1]) * 0.42f,
+            (built.zenith[2] - built.ground[2]) * 0.42f,
+            0.05f, 0.05f, 0.06f,
+            0.04f, 0.04f, 0.03f,
+            0.0f, 0.0f, 0.0f,
+            0.0f, 0.0f, 0.0f,
+            0.0f, 0.0f, 0.0f,
+            0.0f, 0.0f, 0.0f,
+            0.0f, 0.0f, 0.0f
+        )
+        indirectLight?.let { eng.destroyIndirectLight(it) }
+        indirectLight = IndirectLight.Builder()
+            .irradiance(3, sh)
+            .intensity(48_000.0f)
+            .build(eng)
+        scn.indirectLight = indirectLight
+        return true
     }
 
     fun attachSurface(surface: Surface, width: Int, height: Int): Boolean {
@@ -371,23 +582,32 @@ class LokaraFilamentPbrEngine {
                 ground = floatArrayOf(0.18f, 0.24f, 0.28f)
             }
         }
-        skybox?.let { eng.destroySkybox(it) }
-        skyboxTexture?.let { eng.destroyTexture(it) }
-        val nextSkyTex = buildAtmosphericSkyboxCubemap(
-            eng,
-            zenith = zenith,
-            horizon = horizon,
-            ground = ground,
-            sunDir = floatArrayOf(dx, dy, dz),
-            sunColor = sunColor
-        )
-        skyboxTexture = nextSkyTex
-        skybox = if (nextSkyTex != null) {
-            Skybox.Builder().environment(nextSkyTex).build(eng)
+        val customPath = customSkyboxPath
+        val fogHorizon: FloatArray
+        if (!customPath.isNullOrBlank() && File(customPath).exists() && skyboxTexture != null && customSkyboxHorizon != null) {
+            fogHorizon = customSkyboxHorizon!!
+        } else if (!customPath.isNullOrBlank() && File(customPath).exists() && setSkyboxPhotoPath(customPath)) {
+            fogHorizon = customSkyboxHorizon ?: horizon
         } else {
-            Skybox.Builder().color(horizon[0], horizon[1], horizon[2], 1.0f).build(eng)
+            skybox?.let { eng.destroySkybox(it) }
+            skyboxTexture?.let { eng.destroyTexture(it) }
+            val nextSkyTex = buildAtmosphericSkyboxCubemap(
+                eng,
+                zenith = zenith,
+                horizon = horizon,
+                ground = ground,
+                sunDir = floatArrayOf(dx, dy, dz),
+                sunColor = sunColor
+            )
+            skyboxTexture = nextSkyTex
+            skybox = if (nextSkyTex != null) {
+                Skybox.Builder().environment(nextSkyTex).build(eng)
+            } else {
+                Skybox.Builder().color(horizon[0], horizon[1], horizon[2], 1.0f).build(eng)
+            }
+            scn.skybox = skybox
+            fogHorizon = horizon
         }
-        scn.skybox = skybox
 
         val fog = View.FogOptions().apply {
             enabled = fogEnabled
@@ -395,7 +615,7 @@ class LokaraFilamentPbrEngine {
             distance = 54.0f
             maximumOpacity = 0.38f
             heightFalloff = 0.12f
-            color = floatArrayOf(horizon[0], horizon[1], horizon[2])
+            color = floatArrayOf(fogHorizon[0], fogHorizon[1], fogHorizon[2])
         }
         vw.fogOptions = fog
 
@@ -416,28 +636,42 @@ class LokaraFilamentPbrEngine {
     }
 
     /**
-     * Returns an auto-framed cinematic establishing orbit camera derived from the loaded GLB's
-     * real bounding box so the sky horizon, peaks, forest, beach, and surf compose naturally.
+     * Returns an auto-framed orbit camera derived from the loaded GLB's real bounding box:
+     * - Large landscapes (`radius > 12m`) use a low cinematic establishing shot.
+     * - Compact imported props/TRELLIS.2 hero assets center cleanly around the object.
      */
     fun recommendedCameraFrame(): Map<String, Double>? {
         val asset = activeAsset ?: return null
         return try {
             val box = asset.boundingBox
             val cx = box.center[0].toDouble()
-            val cy = (box.center[1] * 0.62).toDouble().coerceAtLeast(3.2)
             val cz = box.center[2].toDouble()
             val hx = box.halfExtent[0].toDouble()
             val hy = box.halfExtent[1].toDouble()
             val hz = box.halfExtent[2].toDouble()
-            val radius = kotlin.math.sqrt(hx * hx + hy * hy + hz * hz).coerceAtLeast(8.0)
-            val dist = (radius * 1.18).coerceIn(22.0, 96.0)
+            val radius = kotlin.math.sqrt(hx * hx + hy * hy + hz * hz).coerceAtLeast(0.5)
+            val isLandscape = radius > 12.0
+            val cy = if (isLandscape) {
+                (box.center[1] * 0.62).toDouble().coerceAtLeast(3.2)
+            } else {
+                box.center[1].toDouble()
+            }
+            val dist = if (isLandscape) {
+                (radius * 1.18).coerceIn(22.0, 260.0)
+            } else {
+                (radius * 2.6).coerceIn(2.0, 32.0)
+            }
+            val farPlane = (radius * 16.0).coerceIn(600.0, 2400.0)
+            val nearPlane = (radius * 0.004).coerceIn(0.05, 0.5)
+            val aspect = lastWidth.coerceAtLeast(1).toDouble() / lastHeight.coerceAtLeast(1).toDouble()
+            camera?.setProjection(46.0, aspect, nearPlane, farPlane, Camera.Fov.VERTICAL)
             mapOf(
                 "targetX" to cx,
                 "targetY" to cy,
                 "targetZ" to cz,
                 "distance" to dist,
-                "yaw" to 0.52,
-                "pitch" to 0.22
+                "yaw" to if (isLandscape) 0.52 else 0.65,
+                "pitch" to if (isLandscape) 0.22 else 0.28
             )
         } catch (_: Throwable) {
             null
@@ -666,6 +900,7 @@ class LokaraFilamentPbrEngine {
         "filamentVersion" to "1.82.0",
         "hasGlbAsset" to hasGlbAsset,
         "loadedGlbPath" to (lastLoadedPath ?: ""),
+        "skyboxPhotoPath" to (customSkyboxPath ?: ""),
         "initError" to initError
     )
 
@@ -682,6 +917,8 @@ class LokaraFilamentPbrEngine {
             skybox?.let { eng.destroySkybox(it) }
             skyboxTexture?.let { eng.destroyTexture(it) }
             skyboxTexture = null
+            customSkyboxPath = null
+            customSkyboxHorizon = null
             swapChain?.let { eng.destroySwapChain(it) }
             view?.let { eng.destroyView(it) }
             scene?.let { eng.destroyScene(it) }

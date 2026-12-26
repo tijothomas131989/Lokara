@@ -6581,4 +6581,52 @@ void main() {
       expect(report, contains('PROJECTS ('));
     },
   );
+
+  test('Imported photoreal GLB bundle persists glb_source, sky_photo_path, and world summary', () async {
+    final tmp = Directory.systemTemp.createTempSync('lokara_glb_import_test_');
+    addTearDown(() {
+      if (tmp.existsSync()) tmp.deleteSync(recursive: true);
+    });
+    final sceneDir = LokaraWorldBundleStore.bundleDir(
+      tmp.path,
+      'proj_1',
+      'coastal_scan_1',
+    );
+    final glbFile = File('${sceneDir.path}/scene/world.glb')
+      ..createSync(recursive: true)
+      ..writeAsBytesSync(const [0x67, 0x6C, 0x54, 0x46, 2, 0, 0, 0]);
+    final skyFile = File('${sceneDir.path}/scene/sky_env.jpg')
+      ..createSync(recursive: true)
+      ..writeAsBytesSync(const [0xFF, 0xD8, 0xFF, 0xE0]);
+
+    final saved = await LokaraWorldBundleStore.saveImportedGlbBundle(
+      dataRoot: tmp.path,
+      projectId: 'proj_1',
+      worldId: 'coastal_scan_1',
+      worldName: 'Coastal Scan',
+      glbPath: glbFile.path,
+      sourceFileName: 'coastal_scan.glb',
+      sizeBytes: 2457600,
+      skyPhotoPath: skyFile.path,
+    );
+    expect(saved, isNotNull);
+    expect(saved!['glb_source'], 'imported_glb');
+    expect(saved['glb_path'], glbFile.path);
+    expect(saved['sky_photo_path'], skyFile.path);
+    expect(saved['accepted'], isTrue);
+
+    final active = await LokaraWorldBundleStore.loadActivePbrBundle(
+      tmp.path,
+      'proj_1',
+    );
+    expect(active, isNotNull);
+    expect(active!['world_name'], 'Coastal Scan');
+    expect(active['sky_photo_path'], skyFile.path);
+    expect(active['source_file_name'], 'coastal_scan.glb');
+
+    final summaryFile = File(
+      '${tmp.path}/projects/proj_1/worlds/coastal_scan_1.json',
+    );
+    expect(summaryFile.existsSync(), isTrue);
+  });
 }

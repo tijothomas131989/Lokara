@@ -144,6 +144,7 @@ class LokaraWorldBundleStore {
               ? <String, dynamic>{'description': rawTerrain.toString()}
               : const <String, dynamic>{});
     final glbFile = File('${dir.path}/scene/world.glb');
+    final skyFile = File('${dir.path}/scene/sky_env.jpg');
     final vistaFile = File('${dir.path}/plates/key_vista.png');
     final upscaledFile = File('${dir.path}/plates/key_vista_4x.png');
     final depthFile = File('${dir.path}/maps/depth_relief.png');
@@ -169,6 +170,7 @@ class LokaraWorldBundleStore {
       'accepted': accepted,
       if (accepted) 'accepted_at_utc': now,
       if (glbFile.existsSync()) 'glb_path': glbFile.path,
+      if (skyFile.existsSync()) 'sky_photo_path': skyFile.path,
       if (vistaFile.existsSync()) 'key_vista_path': vistaFile.path,
       if (upscaledFile.existsSync()) 'upscaled_vista_path': upscaledFile.path,
       if (depthFile.existsSync()) 'depth_map_path': depthFile.path,
@@ -201,6 +203,77 @@ class LokaraWorldBundleStore {
       accepted: accepted,
     );
     return _writeJson(File('${dir.path}/scene/world_pbr_bundle.json'), bundle);
+  }
+
+  /// Persists a user-imported photoreal `.glb` world or studio pack (Blender, Poly Haven,
+  /// TRELLIS.2 export) as an active, accepted Filament PBR bundle.
+  static Future<Map<String, dynamic>?> saveImportedGlbBundle({
+    required String dataRoot,
+    required String projectId,
+    required String worldId,
+    required String worldName,
+    required String glbPath,
+    required String sourceFileName,
+    required int sizeBytes,
+    String? skyPhotoPath,
+  }) async {
+    if (dataRoot.isEmpty || projectId.trim().isEmpty) return null;
+    final now = DateTime.now().toUtc().toIso8601String();
+    final dir = bundleDir(dataRoot, projectId, worldId);
+    final resolvedSky =
+        (skyPhotoPath != null &&
+            skyPhotoPath.isNotEmpty &&
+            File(skyPhotoPath).existsSync())
+        ? skyPhotoPath
+        : (File('${dir.path}/scene/sky_env.jpg').existsSync()
+              ? '${dir.path}/scene/sky_env.jpg'
+              : null);
+    final bundle = <String, dynamic>{
+      'schema_version': 'lokara.world_pbr_bundle.v1',
+      'project_id': projectId,
+      'world_id': worldId,
+      'world_name': worldName,
+      'theme': 'photorealistic',
+      'rendering_profile': 'pbr_photorealistic',
+      'disallow_low_poly': true,
+      'glb_source': 'imported_glb',
+      'source_file_name': sourceFileName,
+      'glb_size_bytes': sizeBytes,
+      'environment_mood': 'golden_hour',
+      'sun_elevation_deg': 28.0,
+      'fog_density': 0.14,
+      'tone_mapping': 'aces_filmic',
+      'shadows_enabled': true,
+      'accepted': true,
+      'accepted_at_utc': now,
+      'glb_path': glbPath,
+      if (resolvedSky != null) 'sky_photo_path': resolvedSky,
+      'completed_layers': const ['imported_glb'],
+      'updated_at_utc': now,
+    };
+    await _writeJson(File('${dir.path}/scene/world_pbr_bundle.json'), bundle);
+    await saveActivePbrBundle(dataRoot, projectId, bundle);
+    await LokaraPipelineWorkspaceStore.saveWorld(
+      dataRoot,
+      LokaraWorldArtifact(
+        worldId: worldId,
+        projectId: projectId,
+        title: worldName,
+        prompt: 'Imported photoreal glTF 2.0 pack ($sourceFileName)',
+        seed: LokaraWorldGenPlan.stableSeedFromId(worldId),
+        layoutMode: 'Imported GLB',
+        terrainProfile: 'Scanned / Baked PBR',
+        hydrologyMode: 'Embedded',
+        biome: 'Imported Asset Pack',
+        architectureStyle: 'pbr_photorealistic',
+        qualityTier: 'photorealistic',
+        rulesPassed: 1,
+        pbrSurfaceCount: 8,
+        engineUsed: 'Filament 1.82.0 (imported_glb)',
+        updatedAtUtc: now,
+      ),
+    );
+    return bundle;
   }
 
   static File _activeBundleFile(String dataRoot, String projectId) => File(

@@ -37,6 +37,7 @@ class MainActivity : FlutterActivity() {
     private var modelStorageBridge: LokaraModelStorageBridge? = null
     private var projectImportBridge: LokaraProjectImportBridge? = null
     private var profileBridge: LokaraProfileBridge? = null
+    private var assetImportBridge: LokaraAssetImportBridge? = null
     private var appLockHelper: LokaraAppLockHelper? = null
     private var ttsHelper: LokaraTtsHelper? = null
     private var runtimeEnvChannel: MethodChannel? = null
@@ -65,6 +66,7 @@ class MainActivity : FlutterActivity() {
         modelStorageBridge = LokaraModelStorageBridge(this)
         projectImportBridge = LokaraProjectImportBridge(this)
         profileBridge = LokaraProfileBridge(this)
+        assetImportBridge = LokaraAssetImportBridge(this)
         appLockHelper = LokaraAppLockHelper(this)
         ttsHelper = LokaraTtsHelper(this)
 
@@ -163,6 +165,26 @@ class MainActivity : FlutterActivity() {
                 }
                 "removeAvatar" -> {
                     result.success(profileBridge?.removeAvatar() ?: false)
+                }
+                "pickAndImportGlbAsset" -> {
+                    val bridge = assetImportBridge
+                    val projectId = call.argument<String>("projectId") ?: "default"
+                    val worldId = call.argument<String>("worldId") ?: "imported_world"
+                    if (bridge == null) {
+                        result.error("UNAVAILABLE", "Asset import bridge unavailable.", null)
+                    } else {
+                        bridge.startPickGlbAsset(projectId, worldId, result)
+                    }
+                }
+                "pickAndImportSkyPhoto" -> {
+                    val bridge = assetImportBridge
+                    val projectId = call.argument<String>("projectId") ?: "default"
+                    val worldId = call.argument<String>("worldId") ?: "imported_world"
+                    if (bridge == null) {
+                        result.error("UNAVAILABLE", "Asset import bridge unavailable.", null)
+                    } else {
+                        bridge.startPickSkyPhoto(projectId, worldId, result)
+                    }
                 }
                 "canUseAppLock" -> {
                     val helper = appLockHelper
@@ -619,6 +641,9 @@ class MainActivity : FlutterActivity() {
         if (profileBridge?.handleActivityResult(requestCode, resultCode, data) == true) {
             return
         }
+        if (assetImportBridge?.handleActivityResult(requestCode, resultCode, data) == true) {
+            return
+        }
         if (appLockHelper?.handleActivityResult(requestCode, resultCode) == true) {
             return
         }
@@ -790,6 +815,7 @@ class MainActivity : FlutterActivity() {
         modelStorageBridge?.shutdown()
         projectImportBridge?.shutdown()
         profileBridge?.shutdown()
+        assetImportBridge?.shutdown()
         ttsHelper?.shutdown()
         super.onDestroy()
     }
