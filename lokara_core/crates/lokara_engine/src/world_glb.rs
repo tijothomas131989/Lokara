@@ -620,14 +620,20 @@ pub fn export_world_glb(
         || concept_lc.contains("tree")
         || concept_lc.contains("plant");
 
+    let world_spec_layer = req.world_specs.as_ref().and_then(|s| s.get("world_spec"));
     let micro_obj = req
         .world_specs
         .as_ref()
         .and_then(|s| s.get("micro_detail_director"));
+    let canopy_scale = micro_obj
+        .and_then(|m| m.get("canopy_density"))
+        .and_then(|v| v.as_f64())
+        .map(|v| (v as f32).clamp(0.45, 1.5))
+        .unwrap_or(1.0);
     let micro_tree_count = micro_obj
         .and_then(|m| m.get("tree_count"))
         .and_then(|v| v.as_u64())
-        .map(|v| v.clamp(24, 160) as usize);
+        .map(|v| (((v as f32) * canopy_scale).round() as usize).clamp(24, 160));
     let micro_rock_count = micro_obj
         .and_then(|m| m.get("boulder_count"))
         .and_then(|v| v.as_u64())
@@ -648,19 +654,29 @@ pub fn export_world_glb(
         116
     };
 
-    let spec_elev_m = req
-        .world_specs
-        .as_ref()
+    let spec_elev_m = world_spec_layer
         .and_then(|s| s.get("terrain"))
         .and_then(|t| t.get("elevation_m"))
         .and_then(|v| v.as_f64())
+        .or_else(|| {
+            req.world_specs
+                .as_ref()
+                .and_then(|s| s.get("terrain"))
+                .and_then(|t| t.get("elevation_m"))
+                .and_then(|v| v.as_f64())
+        })
         .map(|v| (v as f32 / 10.0).clamp(10.0, 38.0));
-    let spec_water_m = req
-        .world_specs
-        .as_ref()
+    let spec_water_m = world_spec_layer
         .and_then(|s| s.get("hydrology"))
         .and_then(|h| h.get("water_level_m"))
         .and_then(|v| v.as_f64())
+        .or_else(|| {
+            req.world_specs
+                .as_ref()
+                .and_then(|s| s.get("hydrology"))
+                .and_then(|h| h.get("water_level_m"))
+                .and_then(|v| v.as_f64())
+        })
         .map(|v| v as f32);
 
     let res = req.resolution.unwrap_or(default_res).clamp(24, 160);

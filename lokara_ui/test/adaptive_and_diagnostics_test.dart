@@ -6778,4 +6778,99 @@ void main() {
     );
     expect(LokaraWorldGenPlan.decodeJsonObjectSafe('not json at all'), isNull);
   });
+
+  test(
+    'Specialist role contract, routing guard, and format inspection fields',
+    () {
+      const roster = [
+        LokaraRosterModelEntry(
+          modelId: 'qwen3_5_2b',
+          name: 'Qwen3.5 2B',
+          primaryCategory: 'Story',
+          categories: ['Story', 'World'],
+          capabilities: ['story', 'world_layout'],
+          ramMb: 1900,
+          runtimeId: 'llama.cpp',
+          status: 'READY',
+          note: '',
+        ),
+        LokaraRosterModelEntry(
+          modelId: 'depth_anything_v2_small',
+          name: 'Depth Anything V2 Small',
+          primaryCategory: 'Depth',
+          categories: ['Depth'],
+          capabilities: ['depth_relief_map'],
+          ramMb: 384,
+          runtimeId: 'onnx_runtime',
+          status: 'READY',
+          note: '',
+        ),
+      ];
+
+      const req = LokaraWorldGenRequest(
+        worldId: 'verdant_kingdom_test',
+        worldName: 'The Verdant Kingdom',
+        concept: 'Dense waterfall jungle with mist and moss.',
+        theme: LokaraWorldTheme.photorealistic,
+        languageCode: 'en',
+        totalRamMb: 7435,
+        availRamMb: 3100,
+        qualityTier: 'Balanced',
+        roster: roster,
+        createdAtUtc: '2026-12-26T15:30:00Z',
+      );
+
+      final promptJson =
+          jsonDecode(req.toLlmPromptJson()) as Map<String, dynamic>;
+      expect(promptJson['schema'], 'lokara.world_gen.request.v2');
+      expect(promptJson['expand'].toString(), contains('film-grade bible'));
+      expect(promptJson['roles'], isA<List<dynamic>>());
+      expect((promptJson['roles'] as List).length, 9);
+
+      // Even if a small Story LLM erroneously puts depth_anything_v2_small on step 1,
+      // parseFromLlmOutput MUST reject it for world_spec and preserve the tailored directive.
+      const misroutedLlm = '''
+{"world_name":"The Verdant Kingdom","story":{"title":"Verdant","logline":"Wet basalt jungle.","full_narrative":"Mist clings to ancient canopy roots."},"world_specs":{"terrain":"steep basalt canyon"},"execution_steps":[{"step_index":1,"layer_id":"world_spec","title":"World Spec","assigned_model_id":"depth_anything_v2_small","prompt_payload":"Carve 240m basalt waterfall cliffs and misty gorge slopes."}]}
+''';
+      final plan = LokaraWorldGenPlan.parseFromLlmOutput(
+        rawText: misroutedLlm,
+        request: req,
+        storyModelId: 'qwen3_5_2b',
+      );
+      expect(plan.executionSteps[0].assignedModelId, 'qwen3_5_2b');
+      expect(
+        plan.executionSteps[0].promptPayload,
+        contains('240m basalt waterfall cliffs'),
+      );
+      expect(plan.executionSteps[0].effectiveRolePurpose, isNotEmpty);
+
+      final loc = LokaraModelLocation.fromMap({
+        'modelId': 'realistic_vision_v6_lcm',
+        'category': 'image',
+        'fileName': 'realistic_vision_v6_lcm.zip',
+        'fileFormat': 'zip',
+        'uri': 'content://example/realistic_vision_v6_lcm.zip',
+        'displayPath':
+            'Download/Lokara/Models/image/realistic_vision_v6_lcm.zip',
+        'sizeBytes': 1299000000,
+        'sha256': 'abc',
+        'storageKind': 'saf_uri',
+        'registeredAtUtc': '2026-12-26T15:00:00Z',
+        'status': 'INCOMPATIBLE_BUNDLE',
+        'detectedFormat': 'zip',
+        'bundleLayout': 'mnn_sd15_nezumi',
+        'recommendedRuntime': 'mnn_diffusion',
+      });
+      expect(loc.detectedFormat, 'zip');
+      expect(loc.bundleLayout, 'mnn_sd15_nezumi');
+      expect(loc.recommendedRuntime, 'mnn_diffusion');
+      expect(loc.formatSummary, contains('ZIP · mnn_sd15_nezumi'));
+
+      final depthMeta = LokaraModelManager().findById(
+        'depth_anything_v2_small',
+      );
+      expect(depthMeta?.servesCategory('Depth'), isTrue);
+      expect(depthMeta?.servesCategory('3D'), isFalse);
+    },
+  );
 }

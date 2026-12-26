@@ -48,6 +48,9 @@ class LokaraModelLocation {
     this.status = LokaraModelLocationStatus.ready,
     this.lastVerifiedUtc = '',
     this.statusReason = '',
+    this.detectedFormat = '',
+    this.bundleLayout = '',
+    this.recommendedRuntime = '',
   });
 
   final String modelId;
@@ -64,6 +67,9 @@ class LokaraModelLocation {
   final LokaraModelLocationStatus status;
   final String lastVerifiedUtc;
   final String statusReason;
+  final String detectedFormat;
+  final String bundleLayout;
+  final String recommendedRuntime;
 
   bool get isReady => status == LokaraModelLocationStatus.ready;
   bool get isInvalidFormat =>
@@ -74,11 +80,24 @@ class LokaraModelLocation {
       status == LokaraModelLocationStatus.permissionLost ||
       isInvalidFormat;
 
+  String get formatSummary {
+    final parts = <String>[
+      if (detectedFormat.isNotEmpty) detectedFormat.toUpperCase(),
+      if (bundleLayout.isNotEmpty) bundleLayout,
+      if (recommendedRuntime.isNotEmpty && recommendedRuntime != 'none')
+        'runtime: $recommendedRuntime',
+    ];
+    return parts.join(' · ');
+  }
+
   LokaraModelLocation copyWith({
     LokaraModelLocationStatus? status,
     bool? persistableGranted,
     String? lastVerifiedUtc,
     String? statusReason,
+    String? detectedFormat,
+    String? bundleLayout,
+    String? recommendedRuntime,
   }) => LokaraModelLocation(
     modelId: modelId,
     category: category,
@@ -94,6 +113,9 @@ class LokaraModelLocation {
     status: status ?? this.status,
     lastVerifiedUtc: lastVerifiedUtc ?? this.lastVerifiedUtc,
     statusReason: statusReason ?? this.statusReason,
+    detectedFormat: detectedFormat ?? this.detectedFormat,
+    bundleLayout: bundleLayout ?? this.bundleLayout,
+    recommendedRuntime: recommendedRuntime ?? this.recommendedRuntime,
   );
 
   static LokaraModelLocationStatus parseStatus(String? raw) =>
@@ -122,6 +144,9 @@ class LokaraModelLocation {
         lastVerifiedUtc: (m['lastVerifiedUtc'] as String?) ?? '',
         statusReason:
             (m['statusReason'] as String?) ?? (m['reason'] as String?) ?? '',
+        detectedFormat: (m['detectedFormat'] as String?) ?? '',
+        bundleLayout: (m['bundleLayout'] as String?) ?? '',
+        recommendedRuntime: (m['recommendedRuntime'] as String?) ?? '',
       );
 }
 
@@ -411,6 +436,13 @@ class LokaraModelManager extends ChangeNotifier {
             status: status,
             lastVerifiedUtc: DateTime.now().toUtc().toIso8601String(),
             statusReason: (check?['reason'] as String?) ?? '',
+            detectedFormat:
+                (check?['detectedFormat'] as String?) ?? rawLoc.detectedFormat,
+            bundleLayout:
+                (check?['bundleLayout'] as String?) ?? rawLoc.bundleLayout,
+            recommendedRuntime:
+                (check?['recommendedRuntime'] as String?) ??
+                rawLoc.recommendedRuntime,
           );
           // Always preserve the remembered entry so UI shows Relink instead of resetting to Get!
           allLocations[canonicalId] = verified;
@@ -1733,7 +1765,7 @@ class LokaraModelManager extends ChangeNotifier {
       modelId: 'depth_anything_v2_small',
       displayName: 'Depth Anything V2 Small',
       taskCategory: 'Depth',
-      categories: ['Depth', '3D'],
+      categories: ['Depth'],
       agentRole: 'depth_estimator',
       badge: 'Top Pick',
       publisher: 'Depth Anything',

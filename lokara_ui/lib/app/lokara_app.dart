@@ -120,10 +120,12 @@ class _LokaraAppState extends State<LokaraApp> with WidgetsBindingObserver {
         restoredDark ? LokaraThemeMode.dark : LokaraThemeMode.light,
       );
     }
-    final restoredTab = _studioController.restoredTabIndex;
-    if (restoredTab != null && restoredTab != _selectedIndex && mounted) {
+    // Always launch cleanly on Home (tab 0) so cold starts never land inside
+    // the Create New (+) modal/card from a previous session.
+    if (_selectedIndex != 0 && mounted) {
       setState(() {
-        _selectedIndex = restoredTab.clamp(0, 7);
+        _selectedIndex = 0;
+        _createSubpage = null;
       });
     }
   }

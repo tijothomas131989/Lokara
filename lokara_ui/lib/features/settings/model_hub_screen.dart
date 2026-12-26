@@ -253,6 +253,17 @@ class _ModelHubScreenState extends State<ModelHubScreen> {
                             fontWeight: FontWeight.w700,
                           ),
                         ),
+                        if (loc.formatSummary.isNotEmpty) ...[
+                          const SizedBox(height: 3),
+                          Text(
+                            'Detected: ${loc.formatSummary}',
+                            style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
+                              color: c.info,
+                              fontSize: 10.4,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
                         const SizedBox(height: 3),
                         Text(
                           loc.statusReason.isNotEmpty && !ready

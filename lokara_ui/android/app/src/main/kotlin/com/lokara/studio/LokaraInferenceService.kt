@@ -802,12 +802,38 @@ class LokaraInferenceService : Service() {
         displayPath: String,
         modelId: String
     ): Pair<String, File?> {
+        val extHint = displayPath.substringAfterLast('.', "onnx").lowercase()
+        val inspection = LokaraModelFormatPipeline.inspect(
+            context = this,
+            modelId = modelId,
+            declaredFormat = if (extHint == "zip") "zip" else "onnx",
+            uriStr = uriStr,
+            displayPath = displayPath
+        )
+        if (!inspection.isCompatible) {
+            throw IllegalStateException(inspection.reason)
+        }
+        val stageDir = File(cacheDir, "onnx_stage").apply { mkdirs() }
+        val safe = modelId.replace(Regex("[^a-zA-Z0-9._-]"), "_")
+        if (inspection.bundleLayout == "onnx_zip_bundle" && inspection.primaryOnnxEntry != null) {
+            val staged = File(stageDir, "${safe}_${System.nanoTime()}.onnx")
+            val ok = LokaraModelFormatPipeline.extractSingleZipEntry(
+                context = this,
+                uriStr = uriStr,
+                displayPath = displayPath,
+                targetEntryPath = inspection.primaryOnnxEntry,
+                outFile = staged
+            )
+            if (!ok) {
+                throw IllegalStateException("Failed to extract ${inspection.primaryOnnxEntry} from $modelId archive.")
+            }
+            validateOnnxHeader(staged, modelId)
+            return Pair(staged.absolutePath, staged)
+        }
         if (displayPath.startsWith("/") && File(displayPath).canRead()) {
             validateOnnxHeader(File(displayPath), modelId)
             return Pair(displayPath, null)
         }
-        val stageDir = File(cacheDir, "onnx_stage").apply { mkdirs() }
-        val safe = modelId.replace(Regex("[^a-zA-Z0-9._-]"), "_")
         val staged = File(stageDir, "${safe}_${System.nanoTime()}.onnx")
         try {
             val input = contentResolver.openInputStream(Uri.parse(uriStr))
@@ -840,28 +866,15 @@ class LokaraInferenceService : Service() {
                 "$modelId file is truncated or empty ($len bytes). Re-download it in Model Hub."
             )
         }
-        val head = ByteArray(64)
-        val n = file.inputStream().use { it.read(head) }.coerceAtLeast(0)
-        val ascii = String(head, 0, n, Charsets.US_ASCII)
-        if (ascii.startsWith("version https://git-lfs")) {
-            throw IllegalStateException(
-                "$modelId is a Git LFS pointer text file ($len bytes), not the ONNX weights. Re-download in Model Hub."
-            )
-        }
-        if (ascii.startsWith("<!DOCTYPE", ignoreCase = true) ||
-            ascii.startsWith("<html", ignoreCase = true) ||
-            ascii.startsWith("{\"error")
-        ) {
-            throw IllegalStateException(
-                "$modelId contains an HTTP error page ($len bytes) instead of an ONNX model. Re-download in Model Hub."
-            )
-        }
-        if (n >= 4 && head[0] == 0x50.toByte() && head[1] == 0x4B.toByte() &&
-            head[2] == 0x03.toByte() && head[3] == 0x04.toByte()
-        ) {
-            throw IllegalStateException(
-                "$modelId is a ZIP/PyTorch (.pth/.zip) archive ($len bytes), not an .onnx model."
-            )
+        val inspection = LokaraModelFormatPipeline.inspect(
+            context = this,
+            modelId = modelId,
+            declaredFormat = "onnx",
+            uriStr = "",
+            displayPath = file.absolutePath
+        )
+        if (!inspection.isCompatible) {
+            throw IllegalStateException(inspection.reason)
         }
     }
 

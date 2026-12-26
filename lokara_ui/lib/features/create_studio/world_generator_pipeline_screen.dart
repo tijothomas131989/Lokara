@@ -105,15 +105,15 @@ class _WorldGeneratorPipelineScreenState
   bool _restoring = false;
 
   static const _preferredStoryModels = [
-    'minicpm5_1b',
-    'gemma_3_1b_it',
-    'granite_4_0_h_1b',
-    'gemma_4_e2b',
     'phi_4_mini_3_8b',
-    'qwen3_5_2b',
     'granite_4_1_3b',
-    'smollm3_3b',
     'ministral_3_3b',
+    'smollm3_3b',
+    'gemma_4_e2b',
+    'qwen3_5_2b',
+    'granite_4_0_h_1b',
+    'gemma_3_1b_it',
+    'minicpm5_1b',
   ];
 
   LokaraModelManager get _models => widget.controller.modelManager;
@@ -700,8 +700,8 @@ class _WorldGeneratorPipelineScreenState
         systemPrompt: LokaraWorldGenGrammar.storyArchitectSystemPrompt,
         userPrompt: compactPrompt,
         grammar: '',
-        maxTokens: 1280,
-        contextTokens: 2560,
+        maxTokens: 1600,
+        contextTokens: 3072,
         temperature: 0.35,
       );
       final done = await completer.future;
@@ -895,23 +895,25 @@ class _WorldGeneratorPipelineScreenState
           });
           await Future<void>.delayed(const Duration(milliseconds: 20));
           final mergedSpecs = Map<String, dynamic>.from(approved.worldSpecs);
-          final microFile = File(
-            '$bundlePath/layers/micro_detail_director.json',
-          );
-          if (microFile.existsSync()) {
+          for (final layerName in const [
+            'world_spec',
+            'micro_detail_director',
+          ]) {
+            final layerFile = File('$bundlePath/layers/$layerName.json');
+            if (!layerFile.existsSync()) continue;
             try {
-              final decodedLayer = jsonDecode(await microFile.readAsString());
+              final decodedLayer = jsonDecode(await layerFile.readAsString());
               if (decodedLayer is Map) {
                 final rawOut = decodedLayer['output_text']?.toString() ?? '';
-                final parsedMicro = rawOut.trim().isNotEmpty
+                final parsedLayer = rawOut.trim().isNotEmpty
                     ? LokaraWorldGenPlan.decodeJsonObjectSafe(rawOut)
                     : null;
-                if (parsedMicro != null && parsedMicro.isNotEmpty) {
-                  mergedSpecs['micro_detail_director'] = parsedMicro;
+                if (parsedLayer != null && parsedLayer.isNotEmpty) {
+                  mergedSpecs[layerName] = parsedLayer;
                 }
               }
             } catch (_) {
-              // Keep base approved world_specs if micro-detail layer is partial text.
+              // Keep base approved world_specs if a specialist layer emitted partial text.
             }
           }
           final reqPayload = jsonEncode({
@@ -1169,16 +1171,40 @@ class _WorldGeneratorPipelineScreenState
 
         // Ensure the assigned AI model is runnable & READY on device.
         var targetId = step.assignedModelId;
+        final roleContract = LokaraSpecialistRoleContract.forLayer(
+          step.layerId,
+        );
+        if (roleContract != null && roleContract.llmOnly) {
+          final currentMeta = _models.findById(targetId);
+          if (currentMeta == null || currentMeta.runtimeId != 'llama.cpp') {
+            final rosterSnap = LokaraWorldGenRequest.buildRoster(_models);
+            final healedId =
+                LokaraCategoryModelResolver.readyModelForCategory(
+                  rosterSnap,
+                  'World',
+                ) ??
+                LokaraCategoryModelResolver.readyModelForCategory(
+                  rosterSnap,
+                  'Story',
+                );
+            if (healedId != null) {
+              targetId = healedId;
+              steps[i] = step.copyWith(assignedModelId: healedId);
+            }
+          }
+        }
         final targetMeta = _models.findById(targetId);
         final targetLoc = _models.locationFor(targetId);
         final isGguf = targetMeta?.runtimeId == 'llama.cpp';
         final isMnnDiffusion = targetMeta?.runtimeId == 'mnn_diffusion';
         final isOnnxDepth =
-            targetId == 'depth_anything_v2_small' ||
-            targetId == 'midas_v2_1_small';
+            !(roleContract?.llmOnly ?? false) &&
+            (targetId == 'depth_anything_v2_small' ||
+                targetId == 'midas_v2_1_small');
         final isOnnxUpscale =
-            targetId == 'realesrgan_x4plus' ||
-            targetId == 'realesrgan_general_x4v3';
+            !(roleContract?.llmOnly ?? false) &&
+            (targetId == 'realesrgan_x4plus' ||
+                targetId == 'realesrgan_general_x4v3');
 
         if (targetLoc != null && targetLoc.isInvalidFormat) {
           steps[i] = step.copyWith(
@@ -1232,12 +1258,20 @@ class _WorldGeneratorPipelineScreenState
           final outPng = '$bundlePath/plates/sd15_plate.png';
           final taskId = 'mnn_${i}_${DateTime.now().millisecondsSinceEpoch}';
           final comp = Completer<LokaraAiRuntimeEvent>();
+          final biomeCue = approved.worldSpecs['biome']?.toString() ?? '';
+          final geoCue = approved.worldSpecs['terrain']?.toString() ?? '';
           final summary = approved.logline.trim().isNotEmpty
               ? approved.logline.trim()
               : approved.worldName.trim();
-          final prompt =
-              'ultra photorealistic wide landscape photograph of ${approved.worldName}, $summary, '
-              'natural sunlight, crisp atmospheric sky, detailed vegetation and rock textures, 35mm DSLR';
+          final promptParts = <String>[
+            'ultra photorealistic wide 35mm DSLR photograph of ${approved.worldName}',
+            summary,
+            if (biomeCue.isNotEmpty) biomeCue,
+            if (geoCue.isNotEmpty) geoCue,
+            if (approved.atmosphereNotes.isNotEmpty) approved.atmosphereNotes,
+            'natural global illumination, wet rock strata, dense organic foliage, ACES filmic lighting, zero cartoon, zero low poly',
+          ];
+          final prompt = promptParts.join(', ');
           setState(() {
             _activeTaskId = taskId;
             _activeTaskCompleter = comp;
@@ -1468,22 +1502,29 @@ class _WorldGeneratorPipelineScreenState
           _plan = _plan!.copyWith(executionSteps: List.from(steps));
         });
 
+        final compactSpecs = approved.worldSpecs.isNotEmpty
+            ? jsonEncode(approved.worldSpecs)
+            : '{}';
+        final roleSummary = step.effectiveRolePurpose;
         final layerUserPrompt =
-            'World: ${approved.worldName} (${approved.theme.title}, disallow_low_poly=${approved.theme.disallowLowPoly})\n'
+            'World: ${approved.worldName} (${approved.theme.title}, profile=${approved.theme.renderingProfile}, disallow_low_poly=${approved.theme.disallowLowPoly})\n'
             'Layer: ${step.title} (${step.layerId})\n'
+            'Role & Purpose: ${roleSummary.isNotEmpty ? roleSummary : "Specialist environment director"}\n'
             'Approved Story Summary: ${approved.logline}\n'
-            'Directive: ${step.promptPayload}\n'
-            'Return compact JSON with concrete coordinates, PBR materials, roughness, flora, and lighting values.';
+            'Atmosphere & Light: ${approved.atmosphereNotes}\n'
+            'Existing Approved Specs: $compactSpecs\n'
+            'Hyper-Detail Directive: ${step.promptPayload}\n'
+            'Expand this layer aggressively with real numeric scales, densities, surface weathering, PBR roughness/metallic values, flora/geology details, and palette hex cues. Return ONLY compact valid JSON.';
 
         try {
           await LokaraAiRuntimeClient.runLlm(
             taskId: taskId,
             modelId: targetId,
-            systemPrompt: 'You are a specialist 3D environment agent contributing one layer to an approved world. Respond strictly with compact valid JSON.',
+            systemPrompt: LokaraWorldGenGrammar.specialistLayerSystemPrompt,
             userPrompt: layerUserPrompt,
             grammar: '',
-            maxTokens: 640,
-            contextTokens: 2048,
+            maxTokens: 1024,
+            contextTokens: 3072,
             temperature: 0.3,
           );
           final done = await comp.future;
@@ -3181,6 +3222,26 @@ class _WorldGeneratorPipelineScreenState
             style: Theme.of(context).textTheme.bodySmall
                 ?.copyWith(color: c.textSecondary, fontSize: 11),
           ),
+          if (step.effectiveRolePurpose.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Text(
+                'Purpose: ${step.effectiveRolePurpose}',
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: c.textPrimary, fontSize: 10.6),
+              ),
+            ),
+          if (step.promptPayload.trim().isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 3),
+              child: Text(
+                'Directive: ${step.promptPayload}',
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: c.textMuted, fontSize: 10.2),
+              ),
+            ),
           if (step.outputSummary != null)
             Padding(
               padding: const EdgeInsets.only(top: 3),

@@ -488,31 +488,36 @@ class LokaraWorldGenRequest {
   /// Compact, token-budgeted JSON sent directly to on-device `llama.cpp` models.
   ///
   /// Uses [LokaraCategoryModelResolver] so the LLM sees **at most 1 `READY` model
-  /// per category** (never a confusing mix of `READY` and `NOT_DOWNLOADED` models),
-  /// keeping the prompt tiny (~180 tokens) and preventing roster echo leaks.
+  /// per category** plus the explicit [LokaraSpecialistRoleContract] role/purpose
+  /// of every downstream specialist engine and the concept-expansion mandate.
   String toLlmPromptJson() {
     final offlineByCategory =
         LokaraCategoryModelResolver.offlineReadyByCategory(roster);
     final unavailable = LokaraCategoryModelResolver.unavailableCategories(
       roster,
     );
+    final specialistRoles = LokaraSpecialistRoleContract.buildManifestForRoster(
+      roster: roster,
+      theme: theme,
+    );
     return jsonEncode({
-      'schema': 'lokara.world_gen.request.v1',
+      'schema': 'lokara.world_gen.request.v2',
       'world_name': worldName,
       'concept': concept,
       'theme': theme.id,
       'rendering_profile': theme.renderingProfile,
       'disallow_low_poly': theme.disallowLowPoly,
       'style_directive': theme.promptDirective,
+      'expand': 'Expand into film-grade bible: elevation, strata, hydrology/foam, multi-tier flora/bark/roots/moss, wetness, PBR roughness/albedo hex, sun/fog/lens; zero low-poly/cartoon.',
       'language': languageCode,
       'free_ram_mb': availRamMb,
       'max_resident_models': 1,
       'offline_ready_by_category': offlineByCategory,
       'unavailable_categories': unavailable,
+      'roles': specialistRoles,
       'output_keys': [
-        'world_name',
         'story{title,logline,full_narrative,atmosphere_notes}',
-        'world_specs{terrain,hydrology,biome,architecture,hero_props,lighting}',
+        'world_specs{terrain,hydrology,biome,flora,geology,hero_props,materials_pbr,lighting,camera}',
         'minute_elements[]',
         'execution_steps[{step_index,layer_id,title,assigned_model_id,prompt_payload,output_target}]',
       ],
@@ -643,18 +648,198 @@ class LokaraWorldGenRequest {
       };
 }
 
+/// Authoritative role, purpose, and hyper-detail directive contract for every
+/// sequential stage in the LOKARA photoreal world pipeline.
+///
+/// Ensures both the Story Architect LLM and every downstream specialist agent
+/// receive explicit responsibilities, concrete parameter targets, and an
+/// exaggeration/detail-expansion mandate instead of vague 1-line prompts.
+class LokaraSpecialistRoleContract {
+  const LokaraSpecialistRoleContract({
+    required this.layerId,
+    required this.roleTitle,
+    required this.purpose,
+    required this.requiredDetails,
+    required this.outputFormat,
+    required this.llmOnly,
+  });
+
+  final String layerId;
+  final String roleTitle;
+  final String purpose;
+  final String requiredDetails;
+  final String outputFormat;
+  final bool llmOnly;
+
+  static const Map<String, LokaraSpecialistRoleContract> byLayerId = {
+    'world_spec': LokaraSpecialistRoleContract(
+      layerId: 'world_spec',
+      roleTitle: 'Geological & Macro World Architect (LLM)',
+      purpose: 'Translates the expanded story into concrete metric terrain, elevation, hydrology, cliff strata, lighting angle, and atmospheric fog parameters consumed by Rust lokara_core.',
+      requiredDetails: 'Include numeric terrain.elevation_m (120..360), terrain.slope_erosion (0..1), geology.strata_types[], hydrology.water_level_m, hydrology.type, lighting.time_of_day, lighting.sun_elevation_deg (8..65), lighting.fog_density (0.08..0.38), and camera.focal_length_mm.',
+      outputFormat: 'Compact JSON object persisted to layers/world_spec.json',
+      llmOnly: true,
+    ),
+    'micro_detail_director': LokaraSpecialistRoleContract(
+      layerId: 'micro_detail_director',
+      roleTitle: 'Botanical, Rock & Micro-Surface Director (LLM)',
+      purpose: 'Expands the environment with exaggerated, lifelike micro-detail densities, botanical tiers, rock fracture weathering, moss/wetness coverage, and PBR albedo/roughness palettes consumed by Rust lokara_core and SD 1.5.',
+      requiredDetails: 'Include tree_count (80..150 for dense forests/jungles), boulder_count (36..80), canopy_density (0..1), undergrowth_density (0..1), moss_factor (0..1), wetness (0..1), foliage_palette[], rock_palette[], micro_props[], and surface_weathering_notes.',
+      outputFormat:
+          'Compact JSON object persisted to layers/micro_detail_director.json',
+      llmOnly: true,
+    ),
+    'rust_terrain_pbr': LokaraSpecialistRoleContract(
+      layerId: 'rust_terrain_pbr',
+      roleTitle:
+          'Procedural 3D Mesh & PBR Texture Synthesizer (Rust lokara_core)',
+      purpose: 'Consumes world_spec.json and micro_detail_director.json to build high-tessellation smooth-normal binary glTF 2.0 geometry with embedded seamless 256px PBR maps.',
+      requiredDetails: 'Stratified terrain, flared roots, multi-tier organic canopy crowns, ferns/shrubs/grass undergrowth, fractured boulders, shoreline foam, and wet specular roughness.',
+      outputFormat: 'Binary glTF 2.0 (scene/world.glb)',
+      llmOnly: false,
+    ),
+    'vista_plate': LokaraSpecialistRoleContract(
+      layerId: 'vista_plate',
+      roleTitle: 'Establishing PBR Vista Renderer (Google Filament 1.82.0)',
+      purpose: 'Captures an upright ACES filmic establishing frame from world.glb to feed concept finishing, 4× upscaling, and monocular depth relief extraction.',
+      requiredDetails: 'Match sun elevation, fog density, and horizon framing from world_spec.json.',
+      outputFormat: 'PNG image (plates/key_vista.png)',
+      llmOnly: false,
+    ),
+    'photoreal_plate_diffusion': LokaraSpecialistRoleContract(
+      layerId: 'photoreal_plate_diffusion',
+      roleTitle: 'Photoreal Concept Plate Diffusion (SD 1.5 MNN)',
+      purpose: 'Runs sequentially alone in RAM to paint a film-grade photoreal establishing mood and surface texture reference plate matching the expanded world bible.',
+      requiredDetails: 'Synthesize crisp 77-token-budgeted descriptors: biome, hero geology, canopy/flora, water optics, sun lighting, atmospheric haze, 35mm lens, natural weathering, zero cartoon/CGI look.',
+      outputFormat: 'PNG image (plates/sd15_plate.png)',
+      llmOnly: false,
+    ),
+    'upscale_plate': LokaraSpecialistRoleContract(
+      layerId: 'upscale_plate',
+      roleTitle: '4× Super-Resolution Plate Finisher (ONNX)',
+      purpose: 'Runs tiled 4× super-resolution over the captured/generated establishing plate to sharpen fine foliage, bark, rock grain, and water ripples, then unloads immediately.',
+      requiredDetails: 'Verify ONNX protobuf header before staging; avoid PyTorch .pth archives.',
+      outputFormat: 'High-res PNG (plates/key_vista_4x.png)',
+      llmOnly: false,
+    ),
+    'depth_relief': LokaraSpecialistRoleContract(
+      layerId: 'depth_relief',
+      roleTitle: 'Monocular 2.5D Depth Relief Extractor (ONNX)',
+      purpose: 'Computes a normalized depth relief map from the upright key vista strictly for atmospheric depth auditing and 2.5D parallax preview (never generates 3D meshes).',
+      requiredDetails: 'Release ONNX session RAM immediately after saving PNG.',
+      outputFormat: 'Normalized PNG (maps/depth_relief.png)',
+      llmOnly: false,
+    ),
+    'animation_narration': LokaraSpecialistRoleContract(
+      layerId: 'animation_narration',
+      roleTitle: 'Camera Path, Rust IK & Narration Cue',
+      purpose: 'Validates grounded Traveller camera/character motion curves in Rust lokara_core and records the narration cue derived from the expanded story logline.',
+      requiredDetails:
+          'Keep audio_synthesized honest until the native TTS adapter runs.',
+      outputFormat: 'JSON cue (layers/animation_narration.json)',
+      llmOnly: false,
+    ),
+    'pbr_world_assembly': LokaraSpecialistRoleContract(
+      layerId: 'pbr_world_assembly',
+      roleTitle: 'Final Google Filament PBR Scene Assembler',
+      purpose: 'Binds scene/world.glb, ACES filmic tone mapping, directional PCF shadows, 3-band SH sky IBL, and height fog into the interactive live 3D viewport.',
+      requiredDetails: 'Apply exact lighting mood, sun elevation, fog density, and disallow_low_poly profile from the approved world plan.',
+      outputFormat: 'JSON scene bundle (scene/world_pbr_bundle.json)',
+      llmOnly: false,
+    ),
+  };
+
+  static LokaraSpecialistRoleContract? forLayer(String layerId) =>
+      byLayerId[layerId];
+
+  static String buildDirectivePayload({
+    required String layerId,
+    required LokaraWorldGenRequest request,
+    String? llmProvidedPayload,
+  }) {
+    final contract = byLayerId[layerId];
+    final llmText = (llmProvidedPayload ?? '').trim();
+    if (contract == null) return llmText;
+    final base =
+        'Role: ${contract.roleTitle}. Purpose: ${contract.purpose} '
+        'World "${request.worldName}" (${request.theme.title}, disallow_low_poly=${request.theme.disallowLowPoly}). '
+        'Required micro-details: ${contract.requiredDetails}';
+    if (llmText.isEmpty) return base;
+    // Preserve model-specific instructions written by the Story LLM while keeping
+    // the role's mandatory hyper-detail checklist attached.
+    if (llmText.toLowerCase().contains('required micro-details:')) {
+      return llmText;
+    }
+    return '$llmText | $base';
+  }
+
+  static List<Map<String, String>> buildManifestForRoster({
+    required List<LokaraRosterModelEntry> roster,
+    required LokaraWorldTheme theme,
+  }) {
+    final worldModel =
+        LokaraCategoryModelResolver.readyModelForCategory(roster, 'World') ??
+        LokaraCategoryModelResolver.readyModelForCategory(roster, 'Story') ??
+        'unassigned';
+    final detailModel =
+        LokaraCategoryModelResolver.readyModelForCategory(
+          roster,
+          'Character',
+        ) ??
+        worldModel;
+    final imageModel =
+        LokaraCategoryModelResolver.readyModelForCategory(roster, 'Image') ??
+        'realistic_vision_v6_lcm';
+    final upscaleModel =
+        LokaraCategoryModelResolver.readyModelForCategory(roster, 'Upscale') ??
+        'realesrgan_x4plus';
+    final depthModel =
+        LokaraCategoryModelResolver.readyModelForCategory(roster, 'Depth') ??
+        'depth_anything_v2_small';
+
+    String assignedFor(String layerId) => switch (layerId) {
+      'world_spec' => worldModel,
+      'micro_detail_director' => detailModel,
+      'rust_terrain_pbr' => 'rust_world_builder',
+      'vista_plate' => 'filament_vista_capture',
+      'photoreal_plate_diffusion' => imageModel,
+      'upscale_plate' => upscaleModel,
+      'depth_relief' => depthModel,
+      'animation_narration' => 'system_tts_rig',
+      _ => 'pbr_world_assembler',
+    };
+
+    return byLayerId.values
+        .map(
+          (c) => {
+            'l': c.layerId,
+            'm': assignedFor(c.layerId),
+            'r': c.roleTitle,
+          },
+        )
+        .toList();
+  }
+}
+
 /// System prompt & GBNF grammar for llama.cpp v1.2.0 constrained JSON output.
 class LokaraWorldGenGrammar {
   LokaraWorldGenGrammar._();
 
   static const String storyArchitectSystemPrompt =
-      'You are LOKARA World Architect, a veteran film production designer and environment director. '
-      'You receive a compact JSON request describing a user\'s world name, concept, visual theme, RAM budget, '
-      'and `offline_ready_by_category` (exactly 1 already-installed model per category on this phone). '
-      'Respond with ONLY a valid COMPACT (minified, no indentation or blank lines) JSON object matching schema_version "lokara.world_gen.plan.v1". '
-      'Keep story.full_narrative pure evocative prose — NEVER echo offline_ready_by_category or JSON arrays inside story.full_narrative. '
-      'Make the atmosphere, geology, hydrology, flora, architecture, hero props, and micro surface details deeply rich and photorealistic when disallow_low_poly is true. '
-      'Emit 3 to 5 ordered steps in execution_steps at the TOP LEVEL of the JSON object using ONLY model IDs from offline_ready_by_category (or "rust_world_builder", "filament_vista_capture", "pbr_world_assembler").';
+      'You are LOKARA World Architect, a veteran feature-film production designer, geologist, botanist, and lighting supervisor. '
+      'You receive a compact JSON request with world_name, concept, theme, rendering_profile, expand (detail expansion mandate), '
+      '`offline_ready_by_category`, and `roles` (l=layer_id, m=assigned model_id, r=specialist role/purpose). '
+      'Respond with ONLY a valid COMPACT (minified, no indentation or blank lines) JSON object matching schema_version "lokara.world_gen.plan.v2". '
+      'EXAGGERATE AND EXPAND the user\'s brief into rich, hyper-detailed, physically believable production specifications — never produce sparse or generic descriptions. '
+      'Keep story.full_narrative evocative pure prose — NEVER echo JSON keys or model rosters inside story.full_narrative. '
+      'Populate world_specs with concrete terrain elevation, slope erosion, geology strata, hydrology flow/foam/wetness, multi-tier flora/bark/roots/undergrowth, hero props, PBR materials (roughness/metallic/albedo hex), lighting (time_of_day, sun_elevation_deg, fog_density), and camera lens/framing. '
+      'Emit execution_steps matching roles in order: NEVER assign a depth/upscale/image model (e.g. depth_anything_v2_small) to world_spec or micro_detail_director! '
+      'For EVERY step in execution_steps, write a tailored, dense prompt_payload explaining the exact world-specific details that specialist model must generate or apply.';
+
+  static const String specialistLayerSystemPrompt =
+      'You are a senior specialist 3D environment director contributing one concrete production layer to an approved LOKARA photoreal world. '
+      'Expand the scene aggressively with believable physical micro-details (zero low-poly, cartoon, or vague placeholders when disallow_low_poly=true). '
+      'Respond strictly with a single compact valid JSON object matching the requested numeric and material fields.';
 
   /// Compact GBNF grammar guaranteeing syntactically valid JSON object output on 2B–3.8B models.
   static const String jsonObjectGbnf = r'''
@@ -686,6 +871,7 @@ class LokaraWorldExecutionStep {
     this.peakRssMb,
     this.usedModelId,
     this.error,
+    this.rolePurpose = '',
   });
 
   final int stepIndex;
@@ -703,9 +889,17 @@ class LokaraWorldExecutionStep {
   final int? peakRssMb;
   final String? usedModelId;
   final String? error;
+  final String rolePurpose;
+
+  String get effectiveRolePurpose {
+    if (rolePurpose.trim().isNotEmpty) return rolePurpose.trim();
+    return LokaraSpecialistRoleContract.forLayer(layerId)?.purpose ?? '';
+  }
 
   LokaraWorldExecutionStep copyWith({
     String? assignedModelId,
+    String? promptPayload,
+    String? rolePurpose,
     LokaraWorldStepStatus? status,
     String? outputSummary,
     String? outputPath,
@@ -719,7 +913,7 @@ class LokaraWorldExecutionStep {
     title: title,
     assignedModelId: assignedModelId ?? this.assignedModelId,
     fallbackModelIds: fallbackModelIds,
-    promptPayload: promptPayload,
+    promptPayload: promptPayload ?? this.promptPayload,
     dependsOn: dependsOn,
     outputTarget: outputTarget,
     status: status ?? this.status,
@@ -729,6 +923,7 @@ class LokaraWorldExecutionStep {
     peakRssMb: peakRssMb ?? this.peakRssMb,
     usedModelId: usedModelId ?? this.usedModelId,
     error: error,
+    rolePurpose: rolePurpose ?? this.rolePurpose,
   );
 
   Map<String, dynamic> toJson() => {
@@ -737,6 +932,7 @@ class LokaraWorldExecutionStep {
     'title': title,
     'assigned_model_id': assignedModelId,
     'fallback_model_ids': fallbackModelIds,
+    'role_purpose': effectiveRolePurpose,
     'prompt_payload': promptPayload,
     'depends_on': dependsOn,
     'output_target': outputTarget,
@@ -780,13 +976,18 @@ class LokaraWorldExecutionStep {
     final parsedIdx = rawIdx is num
         ? rawIdx.toInt()
         : int.tryParse(rawIdx?.toString() ?? '') ?? fallbackIndex;
+    final layerId = toCleanString(j['layer_id'], 'layer_$fallbackIndex');
 
     return LokaraWorldExecutionStep(
       stepIndex: parsedIdx,
-      layerId: toCleanString(j['layer_id'], 'layer_$fallbackIndex'),
+      layerId: layerId,
       title: toCleanString(j['title'], 'World Layer $fallbackIndex'),
       assignedModelId: toCleanString(j['assigned_model_id'], 'granite_4_1_3b'),
       fallbackModelIds: toStringList(j['fallback_model_ids']),
+      rolePurpose: toCleanString(
+        j['role_purpose'],
+        LokaraSpecialistRoleContract.forLayer(layerId)?.purpose ?? '',
+      ),
       promptPayload: toCleanString(j['prompt_payload'], ''),
       dependsOn: toStringList(j['depends_on']),
       outputTarget: toCleanString(
@@ -1235,8 +1436,12 @@ class LokaraWorldGenPlan {
         title: 'World Spec & Geological Layout',
         assignedModelId: worldReady,
         fallbackModelIds: const [],
-        promptPayload:
-            'Produce concrete terrain elevations, coastline/water level, cliff strata, ridge height, lighting mood, sun elevation, and fog density for "${request.worldName}" (${request.theme.title}, disallow_low_poly=${request.theme.disallowLowPoly}).',
+        rolePurpose: LokaraSpecialistRoleContract.forLayer('world_spec')!
+            .purpose,
+        promptPayload: LokaraSpecialistRoleContract.buildDirectivePayload(
+          layerId: 'world_spec',
+          request: request,
+        ),
         dependsOn: const [],
         outputTarget: 'worlds/$wid/layers/world_spec.json',
       ),
@@ -1246,8 +1451,13 @@ class LokaraWorldGenPlan {
         title: 'Botanical, Rock & Micro-Detail Pass',
         assignedModelId: detailReady,
         fallbackModelIds: const [],
-        promptPayload:
-            'Define dense multi-tier flora (canopy_density, tree_count, undergrowth_density, boulder_count, moss_factor, foliage_palette, rock_palette, water_tint, wetness) and grounded micro-details for "${request.worldName}" so Rust builds rich non-cartoon PBR geometry.',
+        rolePurpose: LokaraSpecialistRoleContract.forLayer(
+          'micro_detail_director',
+        )!.purpose,
+        promptPayload: LokaraSpecialistRoleContract.buildDirectivePayload(
+          layerId: 'micro_detail_director',
+          request: request,
+        ),
         dependsOn: const ['world_spec'],
         outputTarget: 'worlds/$wid/layers/micro_detail_director.json',
       ),
@@ -1257,7 +1467,12 @@ class LokaraWorldGenPlan {
         title: 'Generate High-Detail Rust 3D Mesh (.glb)',
         assignedModelId: 'rust_world_builder',
         fallbackModelIds: const [],
-        promptPayload: 'Build high-tessellation smooth-normal binary glTF 2.0 world geometry (strata terrain, organic multi-tier trees, ferns, shrubs, boulders, driftwood, shoreline foam, seamless 256px PBR maps) using lokara_core.',
+        rolePurpose: LokaraSpecialistRoleContract.forLayer('rust_terrain_pbr')!
+            .purpose,
+        promptPayload: LokaraSpecialistRoleContract.buildDirectivePayload(
+          layerId: 'rust_terrain_pbr',
+          request: request,
+        ),
         dependsOn: const ['world_spec', 'micro_detail_director'],
         outputTarget: 'worlds/$wid/scene/world.glb',
       ),
@@ -1267,7 +1482,12 @@ class LokaraWorldGenPlan {
         title: 'Capture Filament Key-Vista Plate',
         assignedModelId: 'filament_vista_capture',
         fallbackModelIds: const [],
-        promptPayload: 'Render upright establishing PBR vista from the assembled 3D world into plates/key_vista.png for SD 1.5 concept finishing, ONNX 4× upscale, and depth relief.',
+        rolePurpose: LokaraSpecialistRoleContract.forLayer('vista_plate')!
+            .purpose,
+        promptPayload: LokaraSpecialistRoleContract.buildDirectivePayload(
+          layerId: 'vista_plate',
+          request: request,
+        ),
         dependsOn: const ['rust_terrain_pbr'],
         outputTarget: 'worlds/$wid/plates/key_vista.png',
       ),
@@ -1277,8 +1497,13 @@ class LokaraWorldGenPlan {
         title: 'Photoreal Concept Plate (SD 1.5 MNN)',
         assignedModelId: imageModel,
         fallbackModelIds: const [],
-        promptPayload:
-            'Load SD 1.5 MNN diffusion alone in RAM to generate a photorealistic establishing mood & surface reference plate for "${request.worldName}", checkpoint to plates/sd15_plate.png, then unload immediately.',
+        rolePurpose: LokaraSpecialistRoleContract.forLayer(
+          'photoreal_plate_diffusion',
+        )!.purpose,
+        promptPayload: LokaraSpecialistRoleContract.buildDirectivePayload(
+          layerId: 'photoreal_plate_diffusion',
+          request: request,
+        ),
         dependsOn: const ['vista_plate'],
         outputTarget: 'worlds/$wid/plates/sd15_plate.png',
       ),
@@ -1288,7 +1513,12 @@ class LokaraWorldGenPlan {
         title: '4× Photoreal Plate Finish (ONNX)',
         assignedModelId: upscaleModel,
         fallbackModelIds: const [],
-        promptPayload: 'Run tiled ONNX 4× super-resolution over the vista/reference plate and release session RAM immediately after checkpoint.',
+        rolePurpose: LokaraSpecialistRoleContract.forLayer('upscale_plate')!
+            .purpose,
+        promptPayload: LokaraSpecialistRoleContract.buildDirectivePayload(
+          layerId: 'upscale_plate',
+          request: request,
+        ),
         dependsOn: const ['vista_plate'],
         outputTarget: 'worlds/$wid/plates/key_vista_4x.png',
       ),
@@ -1298,7 +1528,12 @@ class LokaraWorldGenPlan {
         title: 'Extract Depth Relief Map (ONNX)',
         assignedModelId: depthModel,
         fallbackModelIds: const [],
-        promptPayload: 'Estimate normalized high-resolution depth relief map from the upright key-vista plate to drive atmospheric depth auditing, then unload.',
+        rolePurpose: LokaraSpecialistRoleContract.forLayer('depth_relief')!
+            .purpose,
+        promptPayload: LokaraSpecialistRoleContract.buildDirectivePayload(
+          layerId: 'depth_relief',
+          request: request,
+        ),
         dependsOn: const ['vista_plate'],
         outputTarget: 'worlds/$wid/maps/depth_relief.png',
       ),
@@ -1308,7 +1543,13 @@ class LokaraWorldGenPlan {
         title: 'Motion Path & Narration Cue (Rust IK)',
         assignedModelId: 'system_tts_rig',
         fallbackModelIds: const [],
-        promptPayload: 'Validate grounded Traveller camera/character path in Rust lokara_core and write narration script cue (voice audio synthesis runs separately when TTS adapter is linked).',
+        rolePurpose: LokaraSpecialistRoleContract.forLayer(
+          'animation_narration',
+        )!.purpose,
+        promptPayload: LokaraSpecialistRoleContract.buildDirectivePayload(
+          layerId: 'animation_narration',
+          request: request,
+        ),
         dependsOn: const ['rust_terrain_pbr'],
         outputTarget: 'worlds/$wid/layers/animation_narration.json',
       ),
@@ -1318,8 +1559,13 @@ class LokaraWorldGenPlan {
         title: 'Assemble Google Filament PBR 3D World',
         assignedModelId: 'pbr_world_assembler',
         fallbackModelIds: const [],
-        promptPayload:
-            'Load scene/world.glb into Google Filament 1.82.0 with ${request.theme.renderingProfile} ACES filmic tone mapping, PCF sun shadows, 3-band SH sky IBL, and height fog.',
+        rolePurpose: LokaraSpecialistRoleContract.forLayer(
+          'pbr_world_assembly',
+        )!.purpose,
+        promptPayload: LokaraSpecialistRoleContract.buildDirectivePayload(
+          layerId: 'pbr_world_assembly',
+          request: request,
+        ),
         dependsOn: const [
           'rust_terrain_pbr',
           'photoreal_plate_diffusion',
@@ -1462,20 +1708,42 @@ class LokaraWorldGenPlan {
       request,
       storyModelId: storyModelId,
     );
-    // Preserve an explicitly chosen READY World/Story model and its capped fallback list
-    // from the LLM's first non-built-in step, while keeping truthful engine step titles
-    // and strict dependency order.
-    final firstLlmStep = parsedSteps
-        .where((s) => !kLokaraBuiltInWorldEngineIds.contains(s.assignedModelId))
+    // Strictly enforce runtime + category compatibility so a small Story LLM can
+    // never route an ONNX depth/upscale model (e.g. depth_anything_v2_small) onto
+    // an LLM world-planning layer, while preserving the LLM's tailored per-layer
+    // prompt_payload instructions merged with the mandatory role checklist.
+    bool isWorldOrStoryLlm(LokaraRosterModelEntry? entry) =>
+        entry != null &&
+        entry.runtimeId == 'llama.cpp' &&
+        (entry.servesCategory('World') || entry.servesCategory('Story'));
+
+    final parsedByLayer = <String, LokaraWorldExecutionStep>{
+      for (final s in parsedSteps) s.layerId.toLowerCase(): s,
+    };
+    final firstWorldLlmStep = parsedSteps
+        .where(
+          (s) =>
+              !kLokaraBuiltInWorldEngineIds.contains(s.assignedModelId) &&
+              isWorldOrStoryLlm(rosterById[s.assignedModelId]),
+        )
         .cast<LokaraWorldExecutionStep?>()
         .firstWhere((_) => true, orElse: () => null);
     final preferredSpecModel =
-        (firstLlmStep != null &&
-            rosterById[firstLlmStep.assignedModelId]?.status == 'READY')
-        ? firstLlmStep.assignedModelId
+        (firstWorldLlmStep != null &&
+            rosterById[firstWorldLlmStep.assignedModelId]?.status == 'READY')
+        ? firstWorldLlmStep.assignedModelId
         : '';
     final List<LokaraWorldExecutionStep> steps = canonicalSteps.map((st) {
-      if (st.layerId == 'world_spec' && firstLlmStep != null) {
+      final matched = parsedByLayer[st.layerId.toLowerCase()];
+      final enrichedPayload =
+          (matched != null && matched.promptPayload.trim().isNotEmpty)
+          ? LokaraSpecialistRoleContract.buildDirectivePayload(
+              layerId: st.layerId,
+              request: request,
+              llmProvidedPayload: matched.promptPayload,
+            )
+          : st.promptPayload;
+      if (st.layerId == 'world_spec' && firstWorldLlmStep != null) {
         return LokaraWorldExecutionStep(
           stepIndex: st.stepIndex,
           layerId: st.layerId,
@@ -1483,11 +1751,15 @@ class LokaraWorldGenPlan {
           assignedModelId: preferredSpecModel.isNotEmpty
               ? preferredSpecModel
               : st.assignedModelId,
-          fallbackModelIds: firstLlmStep.fallbackModelIds,
-          promptPayload: st.promptPayload,
+          fallbackModelIds: firstWorldLlmStep.fallbackModelIds,
+          rolePurpose: st.rolePurpose,
+          promptPayload: enrichedPayload,
           dependsOn: st.dependsOn,
           outputTarget: st.outputTarget,
         );
+      }
+      if (matched != null && matched.promptPayload.trim().isNotEmpty) {
+        return st.copyWith(promptPayload: enrichedPayload);
       }
       return st;
     }).toList();
