@@ -44,6 +44,8 @@ class LokaraInferenceService : Service() {
         const val ACTION_RUN_ONNX_DEPTH = "com.lokara.studio.ai.RUN_ONNX_DEPTH"
         const val ACTION_RUN_ONNX_UPSCALE = "com.lokara.studio.ai.RUN_ONNX_UPSCALE"
         const val ACTION_RUN_MNN_DIFFUSION = "com.lokara.studio.ai.RUN_MNN_DIFFUSION"
+        const val ACTION_BEGIN_PIPELINE_SESSION = "com.lokara.studio.ai.BEGIN_PIPELINE_SESSION"
+        const val ACTION_END_PIPELINE_SESSION = "com.lokara.studio.ai.END_PIPELINE_SESSION"
         const val ACTION_CANCEL = "com.lokara.studio.ai.CANCEL"
 
         const val EXTRA_TASK_ID = "taskId"
@@ -57,6 +59,7 @@ class LokaraInferenceService : Service() {
         const val EXTRA_INPUT_IMAGE_PATH = "inputImagePath"
         const val EXTRA_OUTPUT_PATH = "outputPath"
         const val EXTRA_STEPS = "steps"
+        const val EXTRA_PIPELINE_LABEL = "pipelineLabel"
 
         private const val NOTIF_ID = 42090
 
@@ -67,15 +70,43 @@ class LokaraInferenceService : Service() {
         private val worker = Executors.newSingleThreadExecutor()
         private val activeHandle = AtomicLong(0L)
         private val activeCancel = AtomicBoolean(false)
+        private val pipelineSessionActive = AtomicBoolean(false)
+        @Volatile private var activeInstance: LokaraInferenceService? = null
         @Volatile private var activeTaskId: String = ""
         @Volatile private var activeModelId: String = ""
         @Volatile private var isBusy: Boolean = false
 
         fun startForegroundSafe(context: Context, intent: Intent) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+            // When a sequential multi-model pipeline session already holds the live
+            // foreground service, dispatch directly onto it instead of calling
+            // startForegroundService() again (which Android 12+ rejects when the
+            // user locks the screen or switches apps between steps).
+            val live = activeInstance
+            if (live != null && (pipelineSessionActive.get() || isBusy)) {
+                mainHandler.post { live.handleActionIntent(intent) }
+                return
+            }
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (t: Throwable) {
+                val retryLive = activeInstance
+                if (retryLive != null) {
+                    mainHandler.post { retryLive.handleActionIntent(intent) }
+                    return
+                }
+                throw t
+            }
+        }
+
+        fun endPipelineSession() {
+            pipelineSessionActive.set(false)
+            val live = activeInstance
+            if (live != null && !isBusy) {
+                mainHandler.post { live.stopSelfSafely(force = true) }
             }
         }
 
@@ -212,11 +243,46 @@ class LokaraInferenceService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onCreate() {
+        super.onCreate()
+        activeInstance = this
+    }
+
+    override fun onDestroy() {
+        if (activeInstance === this) {
+            activeInstance = null
+        }
+        pipelineSessionActive.set(false)
+        releaseWakeLock()
+        super.onDestroy()
+    }
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        activeInstance = this
+        handleActionIntent(intent)
+        return START_NOT_STICKY
+    }
+
+    internal fun handleActionIntent(intent: Intent?) {
         when (intent?.action) {
+            ACTION_BEGIN_PIPELINE_SESSION -> {
+                pipelineSessionActive.set(true)
+                val label = intent.getStringExtra(EXTRA_PIPELINE_LABEL) ?: "LOKARA 3D World Pipeline"
+                enterForeground(label, "Holding sequential AI session (1 model in RAM)...")
+                acquireWakeLock()
+            }
+            ACTION_END_PIPELINE_SESSION -> {
+                pipelineSessionActive.set(false)
+                if (!isBusy) {
+                    stopSelfSafely(force = true)
+                }
+            }
             ACTION_CANCEL -> {
+                pipelineSessionActive.set(false)
                 requestCancel()
-                return START_NOT_STICKY
+                if (!isBusy) {
+                    stopSelfSafely(force = true)
+                }
             }
             ACTION_RUN_LLM -> {
                 enterForeground("LOKARA AI Runtime", "Preparing model...")
@@ -264,7 +330,6 @@ class LokaraInferenceService : Service() {
                 }
             }
         }
-        return START_NOT_STICKY
     }
 
     private fun enterForeground(title: String, text: String) {
@@ -295,14 +360,22 @@ class LokaraInferenceService : Service() {
     private fun acquireWakeLock() {
         try {
             val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+            val existing = wakeLock
+            if (existing != null && existing.isHeld) return
+            val timeoutMs = if (pipelineSessionActive.get()) {
+                3 * 60 * 60 * 1000L
+            } else {
+                20 * 60 * 1000L
+            }
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "lokara:ai_inference").apply {
                 setReferenceCounted(false)
-                acquire(20 * 60 * 1000L)
+                acquire(timeoutMs)
             }
         } catch (_: Throwable) {}
     }
 
     private fun releaseWakeLock() {
+        if (pipelineSessionActive.get() && activeInstance === this) return
         try {
             wakeLock?.let { if (it.isHeld) it.release() }
         } catch (_: Throwable) {}
@@ -1436,7 +1509,14 @@ class LokaraInferenceService : Service() {
         }
     }
 
-    private fun stopSelfSafely() {
+    private fun stopSelfSafely(force: Boolean = false) {
+        if (!force && pipelineSessionActive.get()) {
+            enterForeground(
+                "LOKARA 3D World Pipeline",
+                "Model unloaded cleanly — preparing next sequential stage..."
+            )
+            return
+        }
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
                 stopForeground(STOP_FOREGROUND_REMOVE)

@@ -513,6 +513,23 @@ class MainActivity : FlutterActivity() {
                 "getActiveTaskState" -> {
                     result.success(LokaraInferenceService.getActiveTaskState(this))
                 }
+                "beginPipelineSession" -> {
+                    val label = call.argument<String>("label") ?: "LOKARA 3D World Pipeline"
+                    val intent = Intent(this, LokaraInferenceService::class.java).apply {
+                        action = LokaraInferenceService.ACTION_BEGIN_PIPELINE_SESSION
+                        putExtra(LokaraInferenceService.EXTRA_PIPELINE_LABEL, label)
+                    }
+                    try {
+                        LokaraInferenceService.startForegroundSafe(this, intent)
+                        result.success(true)
+                    } catch (t: Throwable) {
+                        result.error("SESSION_START_FAILED", t.message ?: "Unable to start pipeline foreground session.", null)
+                    }
+                }
+                "endPipelineSession" -> {
+                    LokaraInferenceService.endPipelineSession()
+                    result.success(true)
+                }
                 "getTaskState" -> {
                     val tid = call.argument<String>("taskId") ?: ""
                     result.success(if (tid.isEmpty()) null else LokaraInferenceService.getTaskState(this, tid))
