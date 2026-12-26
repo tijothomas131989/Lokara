@@ -1253,30 +1253,27 @@ class LokaraInferenceService : Service() {
     }
 
     /**
-     * Stage 6 honest MNN SD 1.5 diffusion entrypoint: validates the user's downloaded `.zip`
-     * bundle with Zip-Slip safety and reports `MNN_RUNTIME_PENDING` truthfully when native
-     * `libMNN.so` / `liblokara_mnn_diffusion.so` are not bundled in this APK.
+     * Executes native `alibaba/MNN 3.2.0` SD 1.5 diffusion (`libMNN.so` + `liblokara_mnn_diffusion.so`)
+     * using memory-saving mode (`memoryMode = 0`) so 6–8 GB Android devices stay safe.
      */
     private fun runMnnDiffusionTask(
         taskId: String,
         modelId: String,
-        @Suppress("UNUSED_PARAMETER") prompt: String,
-        @Suppress("UNUSED_PARAMETER") outputPath: String,
-        @Suppress("UNUSED_PARAMETER") steps: Int
+        prompt: String,
+        outputPath: String,
+        steps: Int
     ) {
         activeTaskId = taskId
         activeModelId = modelId
         isBusy = true
+        activeCancel.set(false)
+        acquireWakeLock()
+        val startedAt = System.currentTimeMillis()
         try {
-            val report = LokaraMnnRuntime.inspectBundleZip(this, modelId)
-            val mnnLoaded = report["mnnRuntimeLoaded"] == true
-            val complete = report["completeSd15Bundle"] == true
-            if (!mnnLoaded) {
-                val msg = if (complete) {
-                    "$modelId archive verified (text_encoder, unet, vae_decoder present). Native libMNN.so / liblokara_mnn_diffusion.so plugin is pending; using live Filament 3D vista plate."
-                } else {
-                    "Native libMNN.so / liblokara_mnn_diffusion.so plugin is pending. (${report["reason"] ?: "Add prebuilt arm64 MNN libraries to enable on-device SD 1.5 diffusion."})"
-                }
+            if (!LokaraMnnRuntime.ensureProbed()) {
+                val msg = LokaraMnnRuntime.loadError
+                    ?: "Native libMNN.so / liblokara_mnn_diffusion.so not bundled in this build."
+                persistTaskSnapshot(this, taskId, modelId, "error", "error", msg, "", 0, 0L, 0.0, 0, availRamMb(), "MNN_RUNTIME_PENDING", msg)
                 emitEvent(
                     mapOf(
                         "type" to "error",
@@ -1288,16 +1285,133 @@ class LokaraInferenceService : Service() {
                 )
                 return
             }
+
             emitEvent(
                 mapOf(
-                    "type" to "error",
+                    "type" to "phase",
                     "taskId" to taskId,
                     "modelId" to modelId,
-                    "code" to "MNN_ADAPTER_REQUIRED",
-                    "message" to "MNN libraries detected; hook JNI executeDiffusion() entrypoint to run $modelId."
+                    "phase" to "extracting",
+                    "availRamMb" to availRamMb(),
+                    "message" to "Preparing $modelId diffusion bundle on disk..."
                 )
             )
+            persistTaskSnapshot(this, taskId, modelId, "running", "extracting", "Preparing $modelId bundle...", "", 0, 0L, 0.0, 0, availRamMb())
+
+            val stageDir = LokaraMnnRuntime.extractBundleSafely(this, modelId)
+            if (stageDir == null) {
+                val msg = "Model archive for $modelId not found or unreadable on phone memory."
+                persistTaskSnapshot(this, taskId, modelId, "error", "error", msg, "", 0, 0L, 0.0, 0, availRamMb(), "MISSING", msg)
+                emitEvent(mapOf("type" to "error", "taskId" to taskId, "modelId" to modelId, "code" to "MISSING", "message" to msg))
+                return
+            }
+
+            val missing = LokaraMnnRuntime.missingSd15Files(stageDir)
+            if (missing.isNotEmpty()) {
+                val msg = "SD 1.5 bundle for $modelId is missing required files: ${missing.joinToString(", ")}. Ensure the archive contains MNN graphs + CLIP vocab.json & merges.txt."
+                persistTaskSnapshot(this, taskId, modelId, "error", "error", msg, "", 0, 0L, 0.0, 0, availRamMb(), "MNN_BUNDLE_INCOMPLETE", msg)
+                emitEvent(mapOf("type" to "error", "taskId" to taskId, "modelId" to modelId, "code" to "MNN_BUNDLE_INCOMPLETE", "message" to msg))
+                return
+            }
+
+            val outFile = File(outputPath)
+            outFile.parentFile?.mkdirs()
+
+            emitEvent(
+                mapOf(
+                    "type" to "phase",
+                    "taskId" to taskId,
+                    "modelId" to modelId,
+                    "phase" to "generating",
+                    "availRamMb" to availRamMb(),
+                    "message" to "Running $modelId SD 1.5 diffusion ($steps steps, CPU memory-safe mode)..."
+                )
+            )
+            val safeSeed = (System.currentTimeMillis() and 0x7FFFFFFF).toInt()
+            val ok = LokaraMnnRuntime.nativeRunDiffusion(
+                modelDir = stageDir.absolutePath,
+                prompt = prompt,
+                outputPath = outFile.absolutePath,
+                steps = steps,
+                seed = safeSeed,
+                callback = object : LokaraMnnRuntime.ProgressCallback {
+                    override fun onProgress(percent: Int) {
+                        val elapsed = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
+                        persistTaskSnapshot(
+                            this@LokaraInferenceService,
+                            taskId,
+                            modelId,
+                            "running",
+                            "generating",
+                            "Generating photoreal plate ($percent%)...",
+                            "",
+                            percent,
+                            elapsed,
+                            0.0,
+                            0,
+                            availRamMb()
+                        )
+                        emitEvent(
+                            mapOf(
+                                "type" to "token",
+                                "taskId" to taskId,
+                                "modelId" to modelId,
+                                "token" to "",
+                                "tokensGenerated" to percent,
+                                "elapsedMs" to elapsed,
+                                "availRamMb" to availRamMb()
+                            )
+                        )
+                    }
+                }
+            )
+            val elapsedMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L)
+            if (ok && outFile.exists() && outFile.length() > 1024L) {
+                persistTaskSnapshot(
+                    this,
+                    taskId,
+                    modelId,
+                    "completed",
+                    "completed",
+                    "Generated photoreal SD 1.5 plate (${outFile.length() / 1024} KB).",
+                    outFile.absolutePath,
+                    100,
+                    elapsedMs,
+                    0.0,
+                    0,
+                    availRamMb()
+                )
+                emitEvent(
+                    mapOf(
+                        "type" to "completed",
+                        "taskId" to taskId,
+                        "modelId" to modelId,
+                        "text" to outFile.absolutePath,
+                        "outputPath" to outFile.absolutePath,
+                        "tokensGenerated" to 100,
+                        "elapsedMs" to elapsedMs,
+                        "availRamMb" to availRamMb()
+                    )
+                )
+            } else {
+                val msg = "MNN diffusion returned failure for $modelId (output size=${outFile.length()} bytes)."
+                persistTaskSnapshot(this, taskId, modelId, "error", "error", msg, "", 0, elapsedMs, 0.0, 0, availRamMb(), "MNN_EXECUTION_FAILED", msg)
+                emitEvent(
+                    mapOf(
+                        "type" to "error",
+                        "taskId" to taskId,
+                        "modelId" to modelId,
+                        "code" to "MNN_EXECUTION_FAILED",
+                        "message" to msg
+                    )
+                )
+            }
+        } catch (t: Throwable) {
+            val msg = t.message ?: t.javaClass.simpleName
+            persistTaskSnapshot(this, taskId, modelId, "error", "error", msg, "", 0, System.currentTimeMillis() - startedAt, 0.0, 0, availRamMb(), "MNN_EXCEPTION", msg)
+            emitEvent(mapOf("type" to "error", "taskId" to taskId, "modelId" to modelId, "code" to "MNN_EXCEPTION", "message" to msg))
         } finally {
+            releaseWakeLock()
             isBusy = false
             activeTaskId = ""
             activeModelId = ""

@@ -68,6 +68,63 @@ jobs:
           cargo ndk -t arm64-v8a -o ../lokara_ui/android/app/src/main/jniLibs build --release -p lokara_bridge
           ls -lh ../lokara_ui/android/app/src/main/jniLibs/arm64-v8a/liblokara_bridge.so
 
+      - name: Restore Cached alibaba/MNN 3.2.0 Diffusion Library (arm64-v8a)
+        id: mnn_cache
+        uses: actions/cache@v4
+        with:
+          path: /tmp/mnn_prebuilt
+          key: mnn-3.2.0-diffusion-cpu-arm82-api26-v1
+
+      - name: Build alibaba/MNN 3.2.0 (MNN_BUILD_DIFFUSION=ON, arm64-v8a)
+        run: |
+          if [ ! -f /tmp/mnn_prebuilt/lib/libMNN.so ]; then
+            if [ -z "${ANDROID_NDK_HOME:-}" ] && [ -d "${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk" ]; then
+              export ANDROID_NDK_HOME="$(ls -d ${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk/* | sort -V | tail -n 1)"
+            fi
+            CMAKE_BIN="$(ls -d ${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmake/*/bin/cmake 2>/dev/null | sort -V | tail -n 1 || command -v cmake)"
+            echo "Building MNN 3.2.0 with NDK=${ANDROID_NDK_HOME} CMAKE=${CMAKE_BIN}"
+            git clone --depth 1 --branch 3.2.0 https://github.com/alibaba/MNN.git /tmp/mnn_src
+            mkdir -p /tmp/mnn_build /tmp/mnn_prebuilt/lib /tmp/mnn_prebuilt/include/diffusion
+            "$CMAKE_BIN" -S /tmp/mnn_src -B /tmp/mnn_build -G Ninja \
+              -DCMAKE_TOOLCHAIN_FILE="${ANDROID_NDK_HOME}/build/cmake/android.toolchain.cmake" \
+              -DANDROID_ABI=arm64-v8a \
+              -DANDROID_PLATFORM=android-26 \
+              -DANDROID_STL=c++_shared \
+              -DCMAKE_BUILD_TYPE=Release \
+              -DMNN_BUILD_SHARED_LIBS=ON \
+              -DMNN_SEP_BUILD=OFF \
+              -DMNN_BUILD_DIFFUSION=ON \
+              -DMNN_BUILD_OPENCV=ON \
+              -DMNN_IMGCODECS=ON \
+              -DMNN_LOW_MEMORY=ON \
+              -DMNN_SUPPORT_TRANSFORMER_FUSE=ON \
+              -DMNN_ARM82=ON \
+              -DMNN_USE_LOGCAT=ON \
+              -DMNN_OPENCL=OFF \
+              -DMNN_VULKAN=OFF \
+              -DMNN_BUILD_TOOLS=OFF \
+              -DMNN_BUILD_DEMO=OFF \
+              -DMNN_BUILD_CONVERTER=OFF \
+              -DMNN_BUILD_QUANTOOLS=OFF \
+              -DMNN_BUILD_TRAIN=OFF \
+              -DMNN_BUILD_LLM=OFF \
+              -DMNN_BUILD_AUDIO=OFF \
+              -DMNN_BUILD_TEST=OFF \
+              -DCMAKE_SHARED_LINKER_FLAGS="-Wl,-z,max-page-size=16384"
+            "$CMAKE_BIN" --build /tmp/mnn_build --target MNN -j"$(nproc)"
+            cp /tmp/mnn_build/libMNN.so /tmp/mnn_prebuilt/lib/libMNN.so
+            "${ANDROID_NDK_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-unneeded /tmp/mnn_prebuilt/lib/libMNN.so
+            cp -r /tmp/mnn_src/include/MNN /tmp/mnn_prebuilt/include/
+            cp /tmp/mnn_src/transformers/diffusion/engine/include/diffusion/diffusion.hpp /tmp/mnn_prebuilt/include/diffusion/
+            rm -rf /tmp/mnn_src /tmp/mnn_build
+          else
+            echo "Restored cached libMNN.so"
+          fi
+          mkdir -p lokara_ui/android/app/src/main/jniLibs/arm64-v8a
+          cp /tmp/mnn_prebuilt/lib/libMNN.so lokara_ui/android/app/src/main/jniLibs/arm64-v8a/libMNN.so
+          echo "LOKARA_MNN_DIR=/tmp/mnn_prebuilt" >> "$GITHUB_ENV"
+          ls -lh lokara_ui/android/app/src/main/jniLibs/arm64-v8a/libMNN.so
+
       - name: Decode Permanent Release Keystore (if configured in Secrets)
         id: keystore
         env:
@@ -97,6 +154,7 @@ jobs:
       - name: Bootstrap Gradle Wrapper & Build Android Release APK (arm64-v8a)
         working-directory: lokara_ui
         env:
+          LOKARA_MNN_DIR: /tmp/mnn_prebuilt
           LOKARA_KEYSTORE_PATH: ${{ steps.keystore.outputs.path }}
           LOKARA_KEYSTORE_PASSWORD: ${{ secrets.LOKARA_KEYSTORE_PASSWORD }}
           LOKARA_KEY_ALIAS: ${{ secrets.LOKARA_KEY_ALIAS }}

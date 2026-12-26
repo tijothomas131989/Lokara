@@ -50,6 +50,20 @@ android {
         }
     }
 
+    packaging {
+        resources {
+            excludes += listOf(
+                "DebugProbesKt.bin",
+                "kotlin-tooling-metadata.json",
+                "META-INF/*.version",
+                "META-INF/LICENSE*",
+                "META-INF/**/LICENSE*",
+                "META-INF/AL2.0",
+                "META-INF/LGPL2.1"
+            )
+        }
+    }
+
     signingConfigs {
         if (hasReleaseKeystore) {
             create("release") {

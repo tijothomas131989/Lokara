@@ -2087,7 +2087,7 @@ class _WorldGeneratorPipelineScreenState
                     const SizedBox(width: 6),
                     Expanded(
                       child: Text(
-                        'Stage 6 MNN SD 1.5 archive ready to inspect · Filament vista plate active until libMNN.so is bundled (tap to verify)',
+                        'MNN 3.2.0 SD 1.5 diffusion bundled · tap to verify downloaded archive',
                         style: Theme.of(context).textTheme.labelSmall
                             ?.copyWith(color: c.info, fontSize: 9.8),
                       ),
@@ -2615,6 +2615,95 @@ class _WorldGeneratorPipelineScreenState
     (widget.onOpenWorldEditor ?? widget.onBack)?.call();
   }
 
+  Future<void> _generatePhotorealPlateSd15(
+    LokaraWorldGenPlan plan,
+    String modelId,
+  ) async {
+    if (_runningTask) return;
+    final messenger = ScaffoldMessenger.of(context);
+    final pid = widget.controller.activeProject.projectId;
+    final dataRoot = widget.controller.runtimeDataDir;
+    final outPath =
+        '${LokaraWorldBundleStore.bundleDir(dataRoot, pid, plan.worldId).path}/plates/key_vista_sd15.png';
+    final taskId =
+        'mnn_${plan.worldId}_${DateTime.now().millisecondsSinceEpoch}';
+    final summary = plan.logline.trim().isNotEmpty
+        ? plan.logline.trim()
+        : plan.worldName.trim();
+    // Stay crisp inside SD 1.5's 77-token CLIP encoder limit.
+    final prompt =
+        'ultra photorealistic wide landscape photograph of ${plan.worldName}, $summary, '
+        'natural sunlight, crisp atmospheric sky, detailed vegetation and rock textures, 35mm DSLR, filmic lighting';
+    final completer = Completer<LokaraAiRuntimeEvent>();
+    setState(() {
+      _runningTask = true;
+      _activeTaskId = taskId;
+      _activeTaskCompleter = completer;
+      _liveTokens = 0;
+      _activePhaseText = 'Preparing $modelId (memory-safe SD 1.5)...';
+    });
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          'Starting $modelId (6 LCM steps, CPU memory-safe mode). Keep the notification active; CPU rendering can take several minutes on mobile.',
+        ),
+      ),
+    );
+    try {
+      await LokaraAiRuntimeClient.runMnnDiffusion(
+        taskId: taskId,
+        modelId: modelId,
+        prompt: prompt,
+        outputPath: outPath,
+        steps: 6,
+      );
+      final ev = await completer.future.timeout(
+        const Duration(minutes: 40),
+        onTimeout: () => LokaraAiRuntimeEvent(
+          type: 'error',
+          taskId: taskId,
+          modelId: modelId,
+          message: 'SD 1.5 generation timed out after 40 minutes.',
+        ),
+      );
+      if (!mounted) return;
+      if (ev.type == 'completed' && File(outPath).existsSync()) {
+        setState(() {
+          _builtVistaPath = outPath;
+          _activePhaseText = 'Photoreal SD 1.5 plate generated.';
+        });
+        messenger.showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Photoreal SD 1.5 plate saved to plates/key_vista_sd15.png!',
+            ),
+          ),
+        );
+      } else {
+        messenger.showSnackBar(
+          SnackBar(
+            content: Text(
+              ev.message ??
+                  'MNN SD 1.5 generation failed (${ev.code ?? "error"}).',
+            ),
+          ),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        messenger.showSnackBar(SnackBar(content: Text('MNN SD 1.5 error: $e')));
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _runningTask = false;
+          _activeTaskId = '';
+          _activeTaskCompleter = null;
+        });
+      }
+    }
+  }
+
   void _resetForNewWorld() {
     _stopBuildClock();
     _loadSavedDrafts();
@@ -2790,6 +2879,28 @@ class _WorldGeneratorPipelineScreenState
             onPressed: () => unawaited(_markReviewedAndClose()),
             icon: const Icon(Icons.check_rounded, size: 16),
             label: const Text('Mark Reviewed & Close'),
+          ),
+        ],
+        if (_models.isInstalled('realistic_vision_v6_lcm') ||
+            _models.isInstalled('cyberrealistic_sd15')) ...[
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _runningTask
+                ? null
+                : () => unawaited(
+                    _generatePhotorealPlateSd15(
+                      plan,
+                      _models.isInstalled('realistic_vision_v6_lcm')
+                          ? 'realistic_vision_v6_lcm'
+                          : 'cyberrealistic_sd15',
+                    ),
+                  ),
+            icon: const Icon(Icons.auto_awesome_rounded, size: 16),
+            label: Text(
+              _runningTask
+                  ? 'Generating SD 1.5 Plate ($_liveTokens%)...'
+                  : 'Generate Photoreal Plate (SD 1.5)',
+            ),
           ),
         ],
         const SizedBox(height: 8),

@@ -132,9 +132,39 @@ object LokaraMnnRuntime {
         }
     }
 
+    interface ProgressCallback {
+        fun onProgress(percent: Int)
+    }
+
+    @JvmStatic
+    external fun nativeRunDiffusion(
+        modelDir: String,
+        prompt: String,
+        outputPath: String,
+        steps: Int,
+        seed: Int,
+        callback: ProgressCallback?
+    ): Boolean
+
+    val requiredSd15Files: List<String> = listOf(
+        "text_encoder.mnn",
+        "unet.mnn",
+        "vae_decoder.mnn",
+        "vocab.json",
+        "merges.txt"
+    )
+
+    fun missingSd15Files(dir: File): List<String> =
+        requiredSd15Files.filter { name ->
+            val f = File(dir, name)
+            !f.exists() || f.length() == 0L
+        }
+
     /**
-     * Safely extracts a validated `.zip` MNN archive with Zip-Slip path guard so a future
-     * prebuilt `liblokara_mnn_diffusion.so` can memory-map the `.mnn` graphs directly.
+     * Safely extracts a validated `.zip` MNN archive with Zip-Slip path guard so
+     * `liblokara_mnn_diffusion.so` can load `text_encoder.mnn`, `unet.mnn`,
+     * `vae_decoder.mnn`, `vocab.json`, and `merges.txt` directly from the stage root.
+     * Flattens top-level archive subfolders and caches via `.extracted_ok` marker.
      */
     fun extractBundleSafely(context: Context, modelId: String): File? {
         val verified = LokaraModelStorageBridge.verifyModelLocation(context, modelId)
@@ -142,6 +172,11 @@ object LokaraMnnRuntime {
         val uriStr = (verified["uri"] as? String) ?: ""
         val displayPath = (verified["displayPath"] as? String) ?: ""
         val outDir = stageDir(context, modelId)
+        val marker = File(outDir, ".extracted_ok")
+        if (marker.exists() && missingSd15Files(outDir).isEmpty()) {
+            return outDir
+        }
+
         val canonicalRoot = outDir.canonicalPath
         outDir.mkdirs()
 
@@ -152,13 +187,24 @@ object LokaraMnnRuntime {
         } ?: return null
 
         stream.use { raw ->
-            ZipInputStream(raw.buffered(64 * 1024)).use { zis ->
+            ZipInputStream(raw.buffered(128 * 1024)).use { zis ->
                 val buf = ByteArray(128 * 1024)
                 var entry = zis.nextEntry
                 while (entry != null) {
                     val name = entry.name
                     if (!entry.isDirectory && !name.contains("..") && !name.startsWith("/")) {
-                        val target = File(outDir, name)
+                        val baseName = File(name).name
+                        // Flatten required SD 1.5 diffusion graphs & tokenizer files directly into outDir.
+                        val relTarget = if (baseName in requiredSd15Files) {
+                            baseName
+                        } else if (baseName.endsWith(".mnn") || baseName.endsWith(".mnn.weight") ||
+                            baseName == "tokenizer.json" || baseName == "tokenizer_config.json"
+                        ) {
+                            baseName
+                        } else {
+                            name
+                        }
+                        val target = File(outDir, relTarget)
                         if (target.canonicalPath.startsWith(canonicalRoot)) {
                             target.parentFile?.mkdirs()
                             val tmp = File(target.parentFile, "${target.name}.${System.nanoTime()}.tmp")
@@ -168,6 +214,7 @@ object LokaraMnnRuntime {
                                     fos.write(buf, 0, read)
                                     read = zis.read(buf)
                                 }
+                                fos.fd.sync()
                             }
                             if (!tmp.renameTo(target)) {
                                 tmp.copyTo(target, overwrite = true)
@@ -179,6 +226,11 @@ object LokaraMnnRuntime {
                     entry = zis.nextEntry
                 }
             }
+        }
+        if (missingSd15Files(outDir).isEmpty()) {
+            try {
+                marker.writeText("ok")
+            } catch (_: Throwable) {}
         }
         return outDir
     }

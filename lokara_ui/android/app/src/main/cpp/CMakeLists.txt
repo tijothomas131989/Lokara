@@ -61,3 +61,35 @@ target_link_libraries(
     ggml
     ${log-lib}
 )
+
+target_link_options(lokara_llama PRIVATE "-Wl,-z,max-page-size=16384")
+
+# Optional native alibaba/MNN 3.2.0 SD 1.5 diffusion JNI bridge.
+# Built automatically in CI after libMNN.so is compiled & cached.
+set(LOKARA_MNN_DIR "$ENV{LOKARA_MNN_DIR}")
+set(LOKARA_MNN_SO "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/arm64-v8a/libMNN.so")
+if(LOKARA_MNN_DIR AND EXISTS "${LOKARA_MNN_DIR}/include/diffusion/diffusion.hpp" AND EXISTS "${LOKARA_MNN_SO}")
+    message(STATUS "Enabling lokara_mnn_diffusion using ${LOKARA_MNN_DIR}")
+    add_library(mnn_prebuilt SHARED IMPORTED)
+    set_target_properties(mnn_prebuilt PROPERTIES IMPORTED_LOCATION "${LOKARA_MNN_SO}")
+
+    add_library(
+        lokara_mnn_diffusion
+        SHARED
+        LokaraMnnBridge.cpp
+    )
+    target_include_directories(
+        lokara_mnn_diffusion
+        PRIVATE
+        "${LOKARA_MNN_DIR}/include"
+    )
+    target_link_libraries(
+        lokara_mnn_diffusion
+        PRIVATE
+        mnn_prebuilt
+        ${log-lib}
+    )
+    target_link_options(lokara_mnn_diffusion PRIVATE "-Wl,-z,max-page-size=16384")
+else()
+    message(STATUS "LOKARA_MNN_DIR not configured or libMNN.so absent; skipping lokara_mnn_diffusion")
+endif()
