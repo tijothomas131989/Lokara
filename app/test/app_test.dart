@@ -28,6 +28,16 @@ void main() {
     }
   });
 
+  testWidgets('the licences open and close', (tester) async {
+    final app = TestApp();
+    await app.start(tester);
+    await app.open(tester, 'Licences');
+    expect(find.byType(LicensePage), findsOneWidget);
+    await tester.tap(find.byType(BackButton).first);
+    await tester.pumpAndSettle();
+    expect(find.text('Final Picture'), findsOneWidget);
+  });
+
   testWidgets('an unknown address explains itself and leads home', (
     tester,
   ) async {

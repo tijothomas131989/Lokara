@@ -19,7 +19,7 @@ Allowed: Apache-2.0, MIT, BSD, ISC, Zlib, CC0; OFL for fonts. Ask the owner firs
 | Sora | 2019 | OFL-1.1 | Headings |
 | Logo | – | The owner's | Icon, start page |
 
-Filament brings its own third parties (listed in its download); the licence page inside the app must show them before any public release. **Not done yet.**
+Filament and the Rust libraries bring further parts. `scripts/collect_licences.py` gathers all their texts for the Licences page in the app; CI fails when its list is out of date.
 
 ## For building and testing only
 

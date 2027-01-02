@@ -2,6 +2,7 @@ import 'package:go_router/go_router.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../core/design_system/theme/app_theme.dart';
+import '../../../core/design_system/widgets/buttons.dart';
 import '../../../core/design_system/widgets/lokara_page.dart';
 import '../../../core/design_system/widgets/panel.dart';
 import '../../../core/navigation/routes.dart';
@@ -19,7 +20,8 @@ class HomePage extends StatelessWidget {
       children: [
         Center(
           child: ClipRRect(
-            borderRadius: BorderRadius.circular(panelRadius),
+            // The logo has round corners itself, on black; cut just inside them.
+            borderRadius: BorderRadius.circular(28),
             child: Image.asset(
               'assets/brand/logo.webp',
               width: 148,
@@ -54,6 +56,14 @@ class HomePage extends StatelessWidget {
           title: 'Report',
           text: 'The measured numbers, ready to copy and send.',
           route: Routes.report,
+        ),
+        const SizedBox(height: Gap.large),
+        Center(
+          child: QuietButton(
+            label: 'Licences',
+            icon: Icons.description_outlined,
+            onPressed: () => context.push(Routes.licences),
+          ),
         ),
       ],
     ),

@@ -29,6 +29,14 @@ class QualityNotifier extends Notifier<EngineQuality> {
   }
 }
 
+extension QualityWords on EngineQuality {
+  String get label => switch (this) {
+    EngineQuality.low => 'Low',
+    EngineQuality.medium => 'Medium',
+    EngineQuality.high => 'High',
+  };
+}
+
 /// Ready when the engine runs and its scene is loaded. Pages that need the
 /// engine watch this; invalidating it tries again.
 final engineReadyProvider = FutureProvider<void>(

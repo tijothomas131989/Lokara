@@ -20,6 +20,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
       - run: scripts/check_layers.sh
+      - run: scripts/collect_licences.py --check
       - name: Bridge is up to date
         run: |
           flutter_rust_bridge_codegen --version 2>/dev/null | grep -q 2.13.0 || cargo install flutter_rust_bridge_codegen --version 2.13.0 --locked

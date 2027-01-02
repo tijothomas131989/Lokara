@@ -93,13 +93,9 @@ class _Controls extends ConsumerWidget {
               const SizedBox(height: Gap.small),
               SegmentedButton<EngineQuality>(
                 showSelectedIcon: false,
-                segments: const [
-                  ButtonSegment(value: EngineQuality.low, label: Text('Low')),
-                  ButtonSegment(
-                    value: EngineQuality.medium,
-                    label: Text('Medium'),
-                  ),
-                  ButtonSegment(value: EngineQuality.high, label: Text('High')),
+                segments: [
+                  for (final q in EngineQuality.values)
+                    ButtonSegment(value: q, label: Text(q.label)),
                 ],
                 selected: {ref.watch(qualityProvider)},
                 onSelectionChanged: (s) =>

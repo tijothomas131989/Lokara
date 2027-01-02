@@ -49,7 +49,7 @@ class Report {
         if (status.problem != null) 'Problem': status.problem!,
       },
       'Live View': {
-        'Quality': quality.name,
+        'Quality': quality.label,
         'Speed': s == null
             ? notMeasured
             : '${s.averageFps.toStringAsFixed(1)} per second',
