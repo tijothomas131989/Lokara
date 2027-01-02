@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Shown before Flutter draws. Equals the first background colour of Royal Sapphire Dark. -->
+<resources>
+    <color name="launch_background">#040A2C</color>
+</resources>
