@@ -1,0 +1,40 @@
+name: Set up LOKARA
+description: Rust, Filament and Flutter in the pinned versions
+runs:
+  using: composite
+  steps:
+    - name: Rust (version from rust-toolchain.toml)
+      shell: bash
+      run: rustup toolchain install
+    - uses: actions/cache@v4
+      with:
+        path: |
+          ~/.cargo/registry
+          ~/.cargo/bin
+          engine/target
+        key: rust-${{ github.job }}-${{ hashFiles('rust-toolchain.toml', 'engine/Cargo.lock') }}-${{ github.sha }}
+        restore-keys: rust-${{ github.job }}-${{ hashFiles('rust-toolchain.toml', 'engine/Cargo.lock') }}-
+    - uses: actions/cache@v4
+      with:
+        path: third_party/filament
+        key: filament-${{ hashFiles('scripts/fetch_filament.sh') }}
+    - name: Filament
+      shell: bash
+      run: scripts/fetch_filament.sh
+    - name: Libraries for drawing without a graphics card
+      shell: bash
+      run: |
+        sudo apt-get update -q
+        sudo apt-get install -yq --no-install-recommends clang libc++-dev libc++abi-dev libx11-dev mesa-vulkan-drivers
+    - uses: actions/cache@v4
+      id: flutter
+      with:
+        path: ~/flutter
+        key: flutter-3.50.4
+    - name: Flutter 3.50.4
+      shell: bash
+      run: |
+        [ -x ~/flutter/bin/flutter ] || git clone -q --depth 1 -b 3.50.4 https://github.com/flutter/flutter.git ~/flutter
+        echo "$HOME/flutter/bin" >> "$GITHUB_PATH"
+        ~/flutter/bin/flutter --disable-analytics
+        ~/flutter/bin/flutter precache --android

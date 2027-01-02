@@ -1,0 +1,126 @@
+name: Build
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    name: App code and layers
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: scripts/check_layers.sh
+      - name: Bridge is up to date
+        run: |
+          flutter_rust_bridge_codegen --version 2>/dev/null | grep -q 2.13.0 || cargo install flutter_rust_bridge_codegen --version 2.13.0 --locked
+          cargo expand --version 2>/dev/null || cargo install cargo-expand --locked
+          (cd app && flutter pub get --enforce-lockfile)
+          scripts/generate_bridge.sh --check
+      - name: Format, analysis, tests
+        working-directory: app
+        run: |
+          dart format --output none --set-exit-if-changed lib test integration_test
+          flutter analyze
+          flutter test
+
+  engine:
+    name: Engine and pictures
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - run: cargo fmt --check
+        working-directory: engine
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+        working-directory: engine
+      - run: scripts/test_engine.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-pictures
+          path: engine/target/pictures
+
+  apk:
+    name: APK for phones
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('app/android/**/*.kts', 'app/android/gradle/wrapper/*.properties') }}
+      - uses: actions/cache@v4
+        with:
+          path: ~/.lokara/debug.keystore
+          key: lokara-debug-key-v1
+      - name: Test key (made once, then reused, so updates install over each other)
+        run: |
+          KS="$HOME/.lokara/debug.keystore"
+          if [ ! -f "$KS" ]; then
+            mkdir -p "$HOME/.lokara"
+            keytool -genkeypair -keystore "$KS" -storepass android -alias androiddebugkey \
+              -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=LOKARA test builds"
+          fi
+          echo "LOKARA_DEBUG_KEYSTORE=$KS" >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          command -v cargo-ndk || cargo install cargo-ndk --locked
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.2.13676358" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          (cd engine && cargo ndk -P 29 -t arm64-v8a clippy -p lokara_bridge --locked -- -D warnings)
+          cd app && flutter build apk --release --target-platform android-arm64 --build-number ${{ github.run_number }}
+      - run: scripts/check_apk.sh app/build/app/outputs/flutter-apk/app-release.apk arm64-v8a
+      - run: mv app/build/app/outputs/flutter-apk/app-release.apk "lokara-${{ github.run_number }}.apk"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lokara-apk
+          path: lokara-*.apk
+
+  emulator:
+    name: 3D view on an Android emulator
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/setup
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ hashFiles('app/android/**/*.kts', 'app/android/gradle/wrapper/*.properties') }}
+      - name: Let the emulator use the processor directly
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Build
+        run: |
+          command -v cargo-ndk || cargo install cargo-ndk --locked
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.2.13676358" "platforms;android-36" "build-tools;36.0.0" "emulator" "platform-tools" "system-images;android-34;google_apis;x86_64" > /dev/null
+          cd app && LOKARA_ABIS=x86_64 flutter build apk --debug --target-platform android-x64 -t integration_test/engine_test.dart
+      - name: Test
+        run: scripts/test_on_emulator.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: emulator
+          path: out/emulator
