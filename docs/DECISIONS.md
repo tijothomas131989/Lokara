@@ -1,0 +1,17 @@
+# Decisions
+
+Newest last. One decision, one reason. Conflicts between the three rule documents are settled in `MASTER-PLAN.md`, section 3.
+
+| # | Date | Decision | Why |
+|---|---|---|---|
+| L1 | 2 Jan 2027 | The repository is public. | The owner's choice. So: no secrets, story texts or personal data in it. |
+| L2 | 2 Jan 2027 | Application id `app.lokara.studio`. | Cannot change after the first Play release; can change until then. |
+| L3 | 2 Jan 2027 | Android 10 (API 29) and 64-bit only. | Heat readings and safe shared storage start at 29; Filament and large scenes need 64 bits. |
+| L4 | 2 Jan 2027 | Filament behind the Rust trait `Renderer`, reached through a small C++ shim. | It can be replaced without touching the rest. No decisions are made in C++. |
+| L5 | 2 Jan 2027 | One thread owns the 3D engine; everyone else sends it messages. | Graphics belong to one thread, and no screen can block another. |
+| L6 | 2 Jan 2027 | OpenGL ES on Android at first. | Filament's own default there. Vulkan is built in and will be measured. |
+| L7 | 2 Jan 2027 | A final picture is the average of many passes, each with its own point on the pixel, lens and sun. | Smooth edges, depth blur and soft shadows from one method. Passes are separate steps, so the phone stays answerable. |
+| L8 | 2 Jan 2027 | Equal input gives an equal picture. Random film grain is replaced by grain that depends only on the place in the picture. | The shot cache depends on it: a redrawn piece must match its neighbours. |
+| L9 | 2 Jan 2027 | We compile Filament's materials with our own small tool. | Filament's ready-made compiler does not run on GitHub's machines. The library underneath is the same. |
+| L10 | 2 Jan 2027 | Test builds are signed with a key kept in GitHub's cache. | New builds install over old ones. If the cache is lost, the app must be removed once. A real key comes with Play. |
+| L11 | 2 Jan 2027 | No permissions in the release app, not even internet. | Stage 0 needs none. The build fails if one appears. |

@@ -1,0 +1,184 @@
+{
+  "artboards": [
+    {
+      "file": "Main.dc.html",
+      "x": 0,
+      "y": 0,
+      "w": 390,
+      "h": 1661,
+      "title": "LOKARA Home (scrollable)"
+    },
+    {
+      "file": "Projects.dc.html",
+      "x": 450,
+      "y": 0,
+      "w": 390,
+      "h": 1123,
+      "title": "LOKARA Projects"
+    },
+    {
+      "file": "CreateNew.dc.html",
+      "x": 900,
+      "y": 0,
+      "w": 390,
+      "h": 683,
+      "title": "LOKARA Create New (card)"
+    },
+    {
+      "file": "Studio.dc.html",
+      "x": 1350,
+      "y": 0,
+      "w": 390,
+      "h": 1106,
+      "title": "LOKARA Studio"
+    },
+    {
+      "file": "Library.dc.html",
+      "x": 1800,
+      "y": 0,
+      "w": 390,
+      "h": 1371,
+      "title": "LOKARA Library"
+    },
+    {
+      "file": "Settings.dc.html",
+      "x": 2250,
+      "y": 0,
+      "w": 390,
+      "h": 2239,
+      "title": "LOKARA Profile and Settings"
+    },
+    {
+      "file": "ProjectDetail.dc.html",
+      "x": 2700,
+      "y": 0,
+      "w": 390,
+      "h": 1492,
+      "title": "LOKARA Project Detail (The Great Flood)"
+    },
+    {
+      "file": "AIDirector.dc.html",
+      "x": 3150,
+      "y": 0,
+      "w": 390,
+      "h": 1821,
+      "title": "LOKARA Studio / AI Director"
+    },
+    {
+      "file": "WorldEditor.dc.html",
+      "x": 3600,
+      "y": 0,
+      "w": 390,
+      "h": 1900,
+      "title": "LOKARA Studio / World Editor"
+    },
+    {
+      "file": "CharacterStudio.dc.html",
+      "x": 4050,
+      "y": 0,
+      "w": 390,
+      "h": 1741,
+      "title": "LOKARA Studio / Character Studio"
+    },
+    {
+      "file": "CameraStudio.dc.html",
+      "x": 4500,
+      "y": 0,
+      "w": 390,
+      "h": 1630,
+      "title": "LOKARA Studio / Camera Studio"
+    },
+    {
+      "file": "TimelineEditor.dc.html",
+      "x": 4950,
+      "y": 0,
+      "w": 390,
+      "h": 1770,
+      "title": "LOKARA Studio / Timeline Editor"
+    },
+    {
+      "file": "LightingStudio.dc.html",
+      "x": 5400,
+      "y": 0,
+      "w": 390,
+      "h": 1839,
+      "title": "LOKARA Studio / Lighting Studio"
+    },
+    {
+      "file": "RenderStudio.dc.html",
+      "x": 0,
+      "y": 2400,
+      "w": 390,
+      "h": 1670,
+      "title": "LOKARA Render Studio"
+    },
+    {
+      "file": "ExportCenter.dc.html",
+      "x": 450,
+      "y": 2400,
+      "w": 390,
+      "h": 1317,
+      "title": "LOKARA Export Center"
+    },
+    {
+      "file": "ModelHub.dc.html",
+      "x": 900,
+      "y": 2400,
+      "w": 390,
+      "h": 2846,
+      "title": "LOKARA Model Hub"
+    },
+    {
+      "file": "AIRuntime.dc.html",
+      "x": 1350,
+      "y": 2400,
+      "w": 390,
+      "h": 1146,
+      "title": "LOKARA AI Runtime"
+    },
+    {
+      "file": "NotificationCenter.dc.html",
+      "x": 1800,
+      "y": 2400,
+      "w": 390,
+      "h": 1141,
+      "title": "LOKARA Notification Center"
+    },
+    {
+      "file": "StorageDownloads.dc.html",
+      "x": 2250,
+      "y": 2400,
+      "w": 390,
+      "h": 1062,
+      "title": "LOKARA Storage and Downloads"
+    },
+    {
+      "file": "DiagnosticsPage.dc.html",
+      "x": 2700,
+      "y": 2400,
+      "w": 390,
+      "h": 1095,
+      "title": "LOKARA Diagnostics"
+    },
+    {
+      "file": "AgentsLogic.dc.html",
+      "x": 3150,
+      "y": 2400,
+      "w": 390,
+      "h": 1297,
+      "title": "LOKARA Agents and Logic"
+    },
+    {
+      "file": "PrintStudio.dc.html",
+      "x": 3600,
+      "y": 2400,
+      "w": 390,
+      "h": 1433,
+      "title": "LOKARA 3D Print Studio"
+    }
+  ],
+  "launch": {
+    "view": "focused",
+    "file": "Main.dc.html"
+  }
+}

@@ -1,0 +1,317 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>LOKARA Home</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&amp;family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button{font-family:inherit}
+</style>
+</helmet>
+<div style="width:390px;position:relative;overflow:hidden;box-sizing:border-box;font-family:Inter,system-ui,sans-serif;color:#EAF2FF;background:linear-gradient(135deg,#040A2C 0%,#0A1F72 55%,#1442B0 100%)">
+
+<div style="position:absolute;left:-120px;top:700px;width:330px;height:330px;border-radius:50%;background:radial-gradient(closest-side,rgba(61,123,255,.45),rgba(61,123,255,0))"></div>
+<div style="position:absolute;right:-130px;top:1100px;width:340px;height:340px;border-radius:50%;background:radial-gradient(closest-side,rgba(255,190,80,.2),rgba(255,190,80,0))"></div>
+
+<!-- HERO + APP BAR -->
+<header style="position:relative;height:248px;overflow:hidden">
+<div style="position:absolute;inset:0;-webkit-mask-image:linear-gradient(180deg,#000 0%,#000 66%,rgba(0,0,0,0) 100%);mask-image:linear-gradient(180deg,#000 0%,#000 66%,rgba(0,0,0,0) 100%)">
+<img src="./assets/b4c974556eed042b05f9576b6fee6a6e.jpg" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:right top">
+<div style="position:absolute;inset:0;background:linear-gradient(90deg,rgba(3,8,34,.82) 0%,rgba(3,8,34,.4) 40%,rgba(3,8,34,0) 66%)"></div>
+<div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(3,8,34,.55) 0%,rgba(3,8,34,0) 32%)"></div>
+</div>
+
+<img src="./assets/6f177c8992639ee9c9aad6c5062614f2.png" alt="LOKARA logo" style="position:absolute;left:0px;top:-2px;width:112px;height:112px;mix-blend-mode:screen;-webkit-mask-image:radial-gradient(closest-side,#000 56%,rgba(0,0,0,0) 100%);mask-image:radial-gradient(closest-side,#000 56%,rgba(0,0,0,0) 100%);filter:saturate(1.15) brightness(1.08)">
+<h1 style="position:absolute;left:14px;top:96px;margin:0;font:800 35px/1 Sora,sans-serif;letter-spacing:1.5px;background:linear-gradient(180deg,#FFF0C2 0%,#F2BE55 48%,#A8691A 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 3px 6px rgba(0,0,0,.65))">LOKARA</h1>
+<div style="position:absolute;left:15px;top:138px;font:500 12.5px/1.2 Inter,sans-serif;color:#D6E4FF;text-shadow:0 1px 4px rgba(0,0,0,.8)">Create • Explore • Experience</div>
+
+<button aria-label="Notifications, 3 new" style="appearance:none;position:absolute;right:70px;top:12px;width:48px;height:48px;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;border:1px solid rgba(190,215,255,.4);background:rgba(8,16,60,.55);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 6px 14px rgba(0,5,40,.5)">
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0"></path></svg>
+<span style="position:absolute;top:-3px;right:-3px;min-width:19px;height:19px;border-radius:10px;display:flex;align-items:center;justify-content:center;font:700 11px/1 Inter,sans-serif;color:#2a0a10;background:linear-gradient(135deg,#FFC2C9 0%,#FF6B7A 50%,#D63A4E 100%);box-shadow:0 2px 6px rgba(0,0,0,.5)">3</span>
+</button>
+<button aria-label="Profile and settings" style="appearance:none;position:absolute;right:14px;top:12px;width:48px;height:48px;border-radius:50%;padding:2.5px;border:0;cursor:pointer;background:linear-gradient(135deg,#FFE9A8 0%,#FFB63A 50%,#B86E10 100%);box-shadow:0 0 16px rgba(255,190,80,.45),0 6px 14px rgba(0,5,40,.55)">
+<span style="display:flex;width:100%;height:100%;border-radius:50%;align-items:center;justify-content:center;background:linear-gradient(135deg,#4A7BF0 0%,#1F46B8 50%,#0A1C66 100%);box-shadow:inset 0 2px 3px rgba(255,255,255,.35)">
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.5-6 8-6s8 2 8 6"></path></svg>
+</span>
+<span style="position:absolute;right:-3px;bottom:-3px;width:21px;height:21px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#FFE9A8 0%,#FFB63A 60%,#C77A12 100%);border:1.5px solid #0A1C66;box-shadow:0 2px 5px rgba(0,0,0,.5)">
+<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#3A2204" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path></svg>
+</span>
+</button>
+
+<button style="appearance:none;position:absolute;left:12px;top:180px;width:236px;height:56px;box-sizing:border-box;padding:0 10px 0 12px;border-radius:19px;cursor:pointer;display:flex;align-items:center;gap:10px;text-align:left;color:#fff;border:1px solid rgba(200,220,255,.32);background:linear-gradient(135deg,rgba(52,92,200,.82) 0%,rgba(22,48,140,.92) 50%,rgba(9,24,92,.96) 100%);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 10px 20px rgba(0,5,40,.55)">
+<svg width="26" height="26" viewBox="0 0 24 24" fill="#FFD76A" stroke="#FFD76A" stroke-width="1.2" stroke-linejoin="round" aria-hidden="true" style="flex:none;filter:drop-shadow(0 0 6px rgba(255,200,90,.8))"><path d="M12 2l2.2 6.3L21 10l-5.2 3.8L17.5 21 12 16.9 6.5 21l1.7-7.2L3 10l6.8-1.7z"></path></svg>
+<span style="flex:1;font:600 13px/1.25 Inter,sans-serif;text-align:center">Turn your ideas into stunning 3D worlds</span>
+<span style="flex:none;display:flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;border:1.5px solid #FFC24D;box-shadow:0 0 10px rgba(255,190,80,.5)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#FFC24D" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></span>
+</button>
+</header>
+
+<div style="position:relative;z-index:1;display:flex;flex-direction:column;gap:14px;padding:0 14px 14px;margin-top:-4px">
+
+<!-- QUICK ACTIONS -->
+<section style="display:flex;flex-direction:column;gap:8px">
+<div style="display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:10px">
+<div style="height:2px;border-radius:2px;background:linear-gradient(90deg,transparent,#FFD76A)"></div>
+<h2 style="margin:0;font:700 15px/1.2 Sora,sans-serif;color:#EAF2FF">Quick Actions</h2>
+<a href="#all" style="justify-self:end;text-decoration:none;font:600 12px/1 Inter,sans-serif;color:#9CC4FF">See all ›</a>
+</div>
+<div style="display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px">
+<sc-for list="{{quick}}" as="q" hint-placeholder-count="5">
+<button style="appearance:none;cursor:pointer;color:#EAF2FF;min-height:88px;box-sizing:border-box;padding:7px 2px 8px;display:flex;flex-direction:column;align-items:center;justify-content:space-between;gap:2px;text-align:center;border-radius:18px;border:1px solid rgba(140,185,255,.38);background:linear-gradient(135deg,#244BB8 0%,#163590 50%,#0A1E68 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -2px 0 rgba(2,8,40,.5),0 4px 0 #061246,0 12px 18px rgba(1,6,34,.55)">
+<img src="{{q.img}}" alt="" style="width:48px;height:44px;object-fit:contain">
+<span style="font:600 11.5px/1.2 Inter,sans-serif;color:#EAF2FF">{{q.label}}</span>
+</button>
+</sc-for>
+</div>
+</section>
+
+<!-- CONTINUE WORKING -->
+<section style="display:flex;flex-direction:column;gap:8px">
+<div style="display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:10px">
+<div style="height:2px;border-radius:2px;background:linear-gradient(90deg,transparent,#FFD76A)"></div>
+<h2 style="margin:0;font:700 15px/1.2 Sora,sans-serif;color:#EAF2FF">Continue Working</h2>
+<a href="#projects" style="justify-self:end;text-decoration:none;font:600 12px/1 Inter,sans-serif;color:#9CC4FF">See all ›</a>
+</div>
+<div style="display:grid;grid-template-columns:132px minmax(0,1fr);gap:10px;align-items:center;padding:8px;border-radius:22px;border:1.5px solid rgba(255,215,106,.55);background:linear-gradient(135deg,#3C6FF0 0%,#1F46B8 45%,#0A1C66 100%);box-shadow:inset 0 1.5px 0 rgba(255,255,255,.3),inset 0 -3px 0 rgba(2,8,40,.5),0 5px 0 #061246,0 16px 26px rgba(1,6,34,.6),0 0 26px rgba(70,130,255,.3)">
+<img src="./assets/6bfb2cd2c58822bb4a62aab9b098d3bd.jpg" alt="The Lost Kingdom thumbnail" style="width:132px;height:96px;object-fit:cover;border-radius:15px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.3),0 8px 14px rgba(0,5,40,.55)">
+<div style="display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;min-width:0">
+<h3 style="margin:0;font:700 15px/1.2 Sora,sans-serif;color:#fff">The Lost Kingdom</h3>
+<div style="display:flex;align-items:center;justify-content:center;gap:5px;font:500 11.5px/1 Inter,sans-serif;color:#D6E4FF"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#D6E4FF" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 7v5l3 2"></path></svg>Scene 9 of 12 · 2h ago</div>
+<div style="display:flex;align-items:center;gap:7px;width:100%">
+<div style="flex:1;height:8px;border-radius:4px;background:rgba(3,8,34,.65);box-shadow:inset 0 1px 3px rgba(0,0,0,.6)"><div style="width:78%;height:100%;border-radius:4px;background:linear-gradient(90deg,#6EC1FF 0%,#4ADE9B 55%,#FFD76A 100%);box-shadow:0 0 10px rgba(110,193,255,.7)"></div></div>
+<span style="font:700 12px/1 Inter,sans-serif;color:#fff">78%</span>
+</div>
+<button style="appearance:none;width:100%;min-height:36px;border-radius:13px;border:1px solid rgba(255,255,255,.7);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:7px;font:700 13.5px/1 Sora,sans-serif;color:#fff;background:linear-gradient(135deg,#6FA2FF 0%,#2F66F0 48%,#1236A8 100%);box-shadow:inset 0 1.5px 0 rgba(255,255,255,.45),inset 0 -2px 0 rgba(2,8,40,.4),0 3px 0 #0A1D66,0 8px 14px rgba(0,5,40,.5)"><svg width="14" height="14" viewBox="0 0 24 24" fill="#fff" stroke="#fff" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M8 5v14l11-7z"></path></svg>Continue</button>
+</div>
+</div>
+</section>
+
+<!-- RECENT PROJECTS -->
+<section style="display:flex;flex-direction:column;gap:8px">
+<div style="display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:10px">
+<div style="height:2px;border-radius:2px;background:linear-gradient(90deg,transparent,#FFD76A)"></div>
+<h2 style="margin:0;font:700 15px/1.2 Sora,sans-serif;color:#EAF2FF">Recent Projects</h2>
+<a href="#projects" style="justify-self:end;text-decoration:none;font:600 12px/1 Inter,sans-serif;color:#9CC4FF">See all ›</a>
+</div>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+<sc-for list="{{projects}}" as="p" hint-placeholder-count="3">
+<div style="box-sizing:border-box;padding:6px 6px 9px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:6px;border-radius:18px;border:1px solid rgba(140,185,255,.38);background:linear-gradient(135deg,#244BB8 0%,#163590 50%,#0A1E68 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -2px 0 rgba(2,8,40,.5),0 4px 0 #061246,0 12px 18px rgba(1,6,34,.55)">
+<img src="{{p.img}}" alt="" style="width:100%;height:66px;object-fit:cover;border-radius:12px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.25),0 5px 9px rgba(0,5,40,.5)">
+<div style="font:700 12.5px/1.2 Sora,sans-serif;color:#fff;margin-top:2px">{{p.name}}</div>
+<div style="display:flex;align-items:center;gap:6px;width:100%">
+<div style="flex:1;height:6px;border-radius:3px;background:rgba(3,8,34,.65);box-shadow:inset 0 1px 2px rgba(0,0,0,.6)"><div style="width:{{p.pct}};height:100%;border-radius:3px;background:{{p.bar}}"></div></div>
+<span style="font:700 11px/1 Inter,sans-serif;color:#EAF2FF">{{p.pct}}</span>
+</div>
+</div>
+</sc-for>
+</div>
+</section>
+
+<!-- RECENT WORLDS -->
+<section style="display:flex;flex-direction:column;gap:8px">
+<div style="display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:10px">
+<div style="height:2px;border-radius:2px;background:linear-gradient(90deg,transparent,#FFD76A)"></div>
+<h2 style="margin:0;font:700 15px/1.2 Sora,sans-serif;color:#EAF2FF">Recently Generated Worlds</h2>
+<a href="#library" style="justify-self:end;text-decoration:none;font:600 12px/1 Inter,sans-serif;color:#9CC4FF">See all ›</a>
+</div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
+<sc-for list="{{worlds}}" as="w" hint-placeholder-count="2">
+<div style="box-sizing:border-box;padding:6px 6px 10px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px;border-radius:20px;border:1px solid rgba(255,215,106,.45);background:linear-gradient(135deg,#3868DC 0%,#1B3C9E 50%,#0A1E68 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.3),inset 0 -2px 0 rgba(2,8,40,.5),0 4px 0 #061246,0 14px 22px rgba(1,6,34,.6)">
+<img src="{{w.img}}" alt="" style="width:100%;height:78px;object-fit:cover;border-radius:14px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.28),0 6px 10px rgba(0,5,40,.55)">
+<div style="font:700 13.5px/1.2 Sora,sans-serif;color:#fff;margin-top:4px">{{w.name}}</div>
+<div style="font:500 11.5px/1.2 Inter,sans-serif;color:#C4D4F8">{{w.meta}}</div>
+</div>
+</sc-for>
+</div>
+</section>
+
+<!-- RECENT EXPORTS -->
+<section style="display:flex;flex-direction:column;gap:8px">
+<div style="display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:10px">
+<div style="height:2px;border-radius:2px;background:linear-gradient(90deg,transparent,#FFD76A)"></div>
+<h2 style="margin:0;font:700 15px/1.2 Sora,sans-serif;color:#EAF2FF">Recent Exports</h2>
+<a href="#export" style="justify-self:end;text-decoration:none;font:600 12px/1 Inter,sans-serif;color:#9CC4FF">See all ›</a>
+</div>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+<sc-for list="{{exports}}" as="e" hint-placeholder-count="3">
+<div style="box-sizing:border-box;padding:9px 4px 9px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:3px;border-radius:18px;border:1px solid rgba(140,185,255,.38);background:linear-gradient(135deg,#244BB8 0%,#163590 50%,#0A1E68 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -2px 0 rgba(2,8,40,.5),0 4px 0 #061246,0 12px 18px rgba(1,6,34,.55)">
+<span style="display:flex;align-items:center;justify-content:center;width:34px;height:34px;border-radius:50%;background:linear-gradient(135deg,#9CC4FF 0%,#4D86FF 50%,#1B3FC4 100%);box-shadow:inset 0 1.5px 0 rgba(255,255,255,.55),inset 0 -2px 0 rgba(0,10,70,.35),0 0 14px rgba(100,160,255,.5)">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{e.d}}"></path></svg>
+</span>
+<div style="font:700 12.5px/1.2 Sora,sans-serif;color:#fff;margin-top:2px">{{e.name}}</div>
+<div style="font:500 11px/1.2 Inter,sans-serif;color:#B5C8F5">{{e.meta}}</div>
+</div>
+</sc-for>
+</div>
+</section>
+
+<!-- SYSTEM STATUS -->
+<section style="display:flex;flex-direction:column;gap:8px">
+<div style="display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:10px">
+<div style="height:2px;border-radius:2px;background:linear-gradient(90deg,transparent,#FFD76A)"></div>
+<h2 style="margin:0;font:700 15px/1.2 Sora,sans-serif;color:#EAF2FF">System Status</h2>
+<a href="#diagnostics" style="justify-self:end;text-decoration:none;font:600 12px/1 Inter,sans-serif;color:#9CC4FF">Details ›</a>
+</div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
+
+<div style="box-sizing:border-box;min-height:128px;padding:10px 8px 10px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:5px;border-radius:20px;border:1.5px solid rgba(255,215,106,.5);background:linear-gradient(135deg,#3C6FF0 0%,#1F46B8 45%,#0A1C66 100%);box-shadow:inset 0 1.5px 0 rgba(255,255,255,.3),inset 0 -3px 0 rgba(2,8,40,.5),0 4px 0 #061246,0 14px 22px rgba(1,6,34,.6)">
+<div style="font:700 12.5px/1.2 Sora,sans-serif;color:#fff">LOKARA Health</div>
+<div style="position:relative;width:62px;height:62px">
+<svg width="62" height="62" viewBox="0 0 64 64" style="transform:rotate(-90deg)" aria-hidden="true">
+<defs><linearGradient id="gh" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#6EC1FF"></stop><stop offset=".5" stop-color="#4D86FF"></stop><stop offset="1" stop-color="#4ADE9B"></stop></linearGradient></defs>
+<circle cx="32" cy="32" r="26" fill="none" stroke="rgba(3,8,34,.6)" stroke-width="8"></circle>
+<circle cx="32" cy="32" r="26" fill="none" stroke="url(#gh)" stroke-width="8" stroke-linecap="round" stroke-dasharray="160 163.4"></circle>
+</svg>
+<span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:800 18px/1 Sora,sans-serif;color:#fff">98</span>
+</div>
+<div style="font:500 11px/1.25 Inter,sans-serif;color:#D6E4FF">13 checks passed · 1 warning</div>
+</div>
+
+<div style="box-sizing:border-box;min-height:128px;padding:10px 8px 10px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:5px;border-radius:20px;border:1px solid rgba(140,185,255,.38);background:linear-gradient(135deg,#244BB8 0%,#163590 50%,#0A1E68 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -2px 0 rgba(2,8,40,.5),0 4px 0 #061246,0 14px 22px rgba(1,6,34,.6)">
+<div style="font:700 12.5px/1.2 Sora,sans-serif;color:#fff">Storage Usage</div>
+<div style="position:relative;width:62px;height:62px">
+<svg width="62" height="62" viewBox="0 0 64 64" style="transform:rotate(-90deg)" aria-hidden="true">
+<defs><linearGradient id="gs" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFE9A8"></stop><stop offset=".5" stop-color="#FFB63A"></stop><stop offset="1" stop-color="#E0841A"></stop></linearGradient></defs>
+<circle cx="32" cy="32" r="26" fill="none" stroke="rgba(3,8,34,.6)" stroke-width="8"></circle>
+<circle cx="32" cy="32" r="26" fill="none" stroke="url(#gs)" stroke-width="8" stroke-linecap="round" stroke-dasharray="101 163.4"></circle>
+</svg>
+<span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:800 15px/1 Sora,sans-serif;color:#fff">62%</span>
+</div>
+<div style="font:500 11px/1.25 Inter,sans-serif;color:#D6E4FF">Projects, models and cache are healthy</div>
+</div>
+
+<div style="box-sizing:border-box;min-height:128px;padding:10px 8px 10px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:3px;border-radius:20px;border:1px solid rgba(140,185,255,.38);background:linear-gradient(135deg,#244BB8 0%,#163590 50%,#0A1E68 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -2px 0 rgba(2,8,40,.5),0 4px 0 #061246,0 14px 22px rgba(1,6,34,.6)">
+<div style="font:700 12.5px/1.2 Sora,sans-serif;color:#fff">AI Model Status</div>
+<img src="./assets/dfca6e049125b46c9d57050622956531.png" alt="" style="width:82px;height:72px;object-fit:contain">
+<div style="display:flex;flex-direction:column;align-items:center;gap:3px"><div style="display:flex;align-items:center;justify-content:center;gap:5px;font:700 11.5px/1 Inter,sans-serif;color:#EAF2FF"><span style="width:7px;height:7px;border-radius:50%;background:#FFC24D;box-shadow:0 0 6px #FFC24D"></span>Director idle</div><div style="font:500 11px/1.2 Inter,sans-serif;color:#D6E4FF">Engine works without AI</div></div>
+</div>
+
+<div style="box-sizing:border-box;min-height:128px;padding:10px 6px 10px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:8px;border-radius:20px;border:1px solid rgba(140,185,255,.38);background:linear-gradient(135deg,#244BB8 0%,#163590 50%,#0A1E68 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -2px 0 rgba(2,8,40,.5),0 4px 0 #061246,0 14px 22px rgba(1,6,34,.6)">
+<div style="font:700 12.5px/1.2 Sora,sans-serif;color:#fff">Device Performance</div>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:2px;width:100%;margin-top:4px">
+<sc-for list="{{rings}}" as="r" hint-placeholder-count="3">
+<div style="display:flex;flex-direction:column;align-items:center;gap:5px">
+<div style="position:relative;width:46px;height:46px">
+<svg width="46" height="46" viewBox="0 0 64 64" style="transform:rotate(-90deg)" aria-hidden="true">
+<defs><linearGradient id="{{r.gid}}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#9CC4FF"></stop><stop offset=".5" stop-color="#4D86FF"></stop><stop offset="1" stop-color="#6EE7D0"></stop></linearGradient></defs>
+<circle cx="32" cy="32" r="26" fill="none" stroke="rgba(3,8,34,.6)" stroke-width="9"></circle>
+<circle cx="32" cy="32" r="26" fill="none" stroke="url(#{{r.gid}})" stroke-width="9" stroke-linecap="round" stroke-dasharray="{{r.dash}}"></circle>
+</svg>
+<span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:800 10.5px/1 Sora,sans-serif;color:#fff">{{r.val}}</span>
+</div>
+<span style="font:600 11px/1 Inter,sans-serif;color:#D6E4FF">{{r.label}}</span>
+</div>
+</sc-for>
+</div>
+<div style="font:500 11px/1.2 Inter,sans-serif;color:#D6E4FF">All within safe limits</div>
+</div>
+
+</div>
+</section>
+
+<!-- NOTIFICATIONS -->
+<section style="display:flex;flex-direction:column;gap:8px">
+<div style="display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:10px">
+<div style="height:2px;border-radius:2px;background:linear-gradient(90deg,transparent,#FFD76A)"></div>
+<h2 style="margin:0;font:700 15px/1.2 Sora,sans-serif;color:#EAF2FF">Notifications and Alerts</h2>
+<a href="#notifications" style="justify-self:end;text-decoration:none;font:600 12px/1 Inter,sans-serif;color:#9CC4FF">See all ›</a>
+</div>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+<sc-for list="{{notes}}" as="n" hint-placeholder-count="3">
+<div style="box-sizing:border-box;padding:9px 4px 9px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px;border-radius:18px;border:1px solid {{n.color}};background:linear-gradient(135deg,#244BB8 0%,#163590 50%,#0A1E68 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -2px 0 rgba(2,8,40,.5),0 4px 0 #061246,0 12px 18px rgba(1,6,34,.55)">
+<span style="display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;background:rgba(3,8,40,.65);border:1.5px solid {{n.color}}">
+<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="{{n.color}}" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{n.d}}"></path></svg>
+</span>
+<div style="font:700 12px/1.2 Sora,sans-serif;color:#fff;margin-top:2px">{{n.title}}</div>
+<div style="font:500 11px/1.2 Inter,sans-serif;color:#C4D4F8">{{n.msg}}</div>
+</div>
+</sc-for>
+</div>
+</section>
+
+<!-- PROMISE BANNER -->
+<section style="position:relative;overflow:hidden;height:84px;border-radius:20px;border:1px solid rgba(255,215,106,.5);box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 4px 0 #061246,0 14px 22px rgba(1,6,34,.6)">
+<img src="./assets/0f30c3dab7a4c35152c2dc490c8e9dd6.jpg" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:left center">
+<div style="position:absolute;inset:0;background:linear-gradient(90deg,rgba(3,8,34,0) 0%,rgba(3,8,34,.55) 38%,rgba(4,10,44,.95) 62%,rgba(4,10,44,.98) 100%)"></div>
+<div style="position:absolute;right:0;top:0;bottom:0;width:62%;box-sizing:border-box;padding:8px 12px 8px 4px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:6px">
+<div style="font:700 13.5px/1.2 Sora,sans-serif;color:#fff">A story becomes a world.</div>
+<div style="font:500 11.5px/1.25 Inter,sans-serif;color:#D6E4FF">A world becomes a production. You remain in control.</div>
+</div>
+</section>
+
+<!-- BOTTOM NAVIGATION -->
+<nav aria-label="Primary" style="position:relative;margin-top:16px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:end;height:76px;box-sizing:border-box;padding:0 6px 9px;border-radius:28px;border:1px solid rgba(150,195,255,.4);background:linear-gradient(135deg,rgba(34,72,190,.96) 0%,rgba(18,44,142,.97) 50%,rgba(8,22,86,.98) 100%);box-shadow:inset 0 1.5px 0 rgba(255,255,255,.3),inset 0 -3px 0 rgba(2,8,40,.5),0 5px 0 #061246,0 18px 28px rgba(1,6,34,.65)">
+<a href="#home" style="position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;text-decoration:none;padding-bottom:5px">
+<svg width="26" height="26" viewBox="0 0 24 24" fill="#FFC24D" stroke="#FFC24D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="filter:drop-shadow(0 0 8px rgba(255,190,80,.9))"><path d="M4 11.5 12 4l8 7.5V20h-5v-5H9v5H4z"></path></svg>
+<span style="font:700 12px/1 Inter,sans-serif;color:#fff">Home</span>
+<span style="position:absolute;bottom:-4px;left:50%;transform:translateX(-50%);width:34px;height:3px;border-radius:2px;background:linear-gradient(90deg,transparent,#FFC24D,transparent);box-shadow:0 0 10px rgba(255,190,80,.9)"></span>
+</a>
+<a href="#projects" style="display:flex;flex-direction:column;align-items:center;gap:4px;text-decoration:none;padding-bottom:5px">
+<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#C4D7FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>
+<span style="font:600 12px/1 Inter,sans-serif;color:#C4D7FF">Projects</span>
+</a>
+<a href="#create" style="display:flex;flex-direction:column;align-items:center;gap:4px;text-decoration:none;padding-bottom:5px">
+<span style="display:flex;align-items:center;justify-content:center;width:64px;height:64px;margin-top:-34px;border-radius:50%;box-sizing:border-box;padding:3.5px;background:linear-gradient(135deg,#FFE9A8 0%,#FFB63A 50%,#B86E10 100%);box-shadow:0 0 26px rgba(255,200,90,.65),0 10px 18px rgba(0,5,40,.65)"><span style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;border-radius:50%;background:linear-gradient(135deg,#2A55C8 0%,#122C86 50%,#06154F 100%);box-shadow:inset 0 2px 0 rgba(255,255,255,.3),inset 0 -3px 0 rgba(0,0,40,.5)"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#FFC24D" stroke-width="2.6" stroke-linecap="round" aria-hidden="true" style="filter:drop-shadow(0 0 6px rgba(255,190,80,.8))"><path d="M12 5v14M5 12h14"></path></svg></span></span>
+<span style="font:700 12px/1 Inter,sans-serif;color:#FFE9A8">Create</span>
+</a>
+<a href="#studio" style="display:flex;flex-direction:column;align-items:center;gap:4px;text-decoration:none;padding-bottom:5px">
+<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#C4D7FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"></path></svg>
+<span style="font:600 12px/1 Inter,sans-serif;color:#C4D7FF">Studio</span>
+</a>
+<a href="#library" style="display:flex;flex-direction:column;align-items:center;gap:4px;text-decoration:none;padding-bottom:5px">
+<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#C4D7FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"></path></svg>
+<span style="font:600 12px/1 Inter,sans-serif;color:#C4D7FF">Library</span>
+</a>
+</nav>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height": 1661}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const quick = [
+      { label: 'New Project', img: './assets/7a0d89e08e1c46cf6188e30025554444.png' },
+      { label: 'New Story', img: './assets/6e2e190f14f69442d1e7002c3244fe61.png' },
+      { label: 'Generate World', img: './assets/a56388aa81213092cfaacc2f6a4c519c.png' },
+      { label: 'AI Director', img: './assets/345aa688de2d9f6e292e12d0bbb71aed.png' },
+      { label: 'Import Asset', img: './assets/1aefd8f1b6775315954f0d28bd75f33a.png' }
+    ];
+    const bar = 'linear-gradient(90deg,#6EC1FF 0%,#4ADE9B 60%,#FFD76A 100%)';
+    const projects = [
+      { name: 'Forest Journey', img: './assets/0194eda04586bc88b9f664cbd05a2e07.jpg', pct: '56%', bar },
+      { name: 'Tower of Babel', img: './assets/6b74e65c5e594c3e6a2b0b776ea45c9b.jpg', pct: '100%', bar },
+      { name: 'Future City', img: './assets/2d813eade1fe15e3326a2b64e7ef7352.jpg', pct: '34%', bar }
+    ];
+    const worlds = [
+      { name: 'Sky Citadel', img: './assets/8ab37729e756e49cf4bba67951f7450e.jpg', meta: 'Seed 4821 · 4 zones' },
+      { name: 'Oak Village', img: './assets/7a5a962f91736dc50ab2502989768d2e.jpg', meta: 'Seed 1307 · 2 zones' }
+    ];
+    const exports = [
+      { name: 'Video', meta: 'MP4 · 1080p', d: 'M3 6h12v12H3zM15 10l6-3v10l-6-3' },
+      { name: 'Image', meta: 'PNG · 4K', d: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M9 9.5h.01' },
+      { name: '3D Print', meta: 'STL · Valid', d: 'M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9' }
+    ];
+    const rings = [
+      { gid: 'gr1', label: 'RAM', val: '54%', dash: '88.2 163.4' },
+      { gid: 'gr2', label: 'GPU', val: '38%', dash: '62.1 163.4' },
+      { gid: 'gr3', label: 'Thermal', val: 'Cool', dash: '36 163.4' }
+    ];
+    const notes = [
+      { title: 'Render done', msg: 'Forest Journey', color: '#4ADE9B', d: 'M5 12.5l4.5 4.5L19 7.5' },
+      { title: 'Model paused', msg: 'Resume online', color: '#FFC24D', d: 'M12 4v11M7 11l5 5 5-5M4 20h16' },
+      { title: 'Backup saved', msg: 'Verified', color: '#6EC1FF', d: 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z' }
+    ];
+    return { quick, projects, worlds, exports, rings, notes };
+  }
+}
+</script>
+</body>
+</html>

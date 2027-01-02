@@ -1,0 +1,22 @@
+# Downloaded or generated
+/third_party/
+/engine/target/
+/out/
+
+# Flutter and Android
+.dart_tool/
+.flutter-plugins-dependencies
+/app/build/
+/app/android/.gradle/
+/app/android/.kotlin/
+/app/android/local.properties
+/app/android/app/src/main/jniLibs/
+*.iml
+.idea/
+*.apk
+*.aab
+
+# Never in the repository
+*.jks
+*.keystore
+key.properties

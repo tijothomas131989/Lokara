@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>LOKARA Create New</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&amp;family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button{font-family:inherit}
+</style>
+</helmet>
+<div style="width:390px;box-sizing:border-box;padding:6px 0 34px;font-family:Inter,system-ui,sans-serif;color:#EAF2FF">
+
+<!-- SHEET CARD -->
+<section aria-label="Create New" style="position:relative;box-sizing:border-box;padding:14px 12px 12px;border-radius:30px;border:1.5px solid rgba(150,195,255,.45);background:linear-gradient(135deg,#0F2C96 0%,#0A1F72 50%,#061246 100%);box-shadow:inset 0 1.5px 0 rgba(255,255,255,.3),inset 0 -3px 0 rgba(2,8,40,.55),0 6px 0 #040C36,0 22px 40px rgba(1,6,34,.7),0 0 34px rgba(70,130,255,.25)">
+
+<!-- header -->
+<div style="display:flex;flex-direction:column;align-items:center;gap:6px;padding:2px 0 12px">
+<div style="display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:10px;width:100%">
+<div style="height:2px;border-radius:2px;background:linear-gradient(90deg,transparent,#FFD76A)"></div>
+<div style="display:flex;align-items:center;gap:9px">
+<span style="display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:50%;box-sizing:border-box;padding:2.5px;background:linear-gradient(135deg,#FFE9A8 0%,#FFB63A 50%,#B86E10 100%);box-shadow:0 0 16px rgba(255,200,90,.6),0 4px 10px rgba(0,5,40,.6)"><span style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;border-radius:50%;background:linear-gradient(135deg,#2A55C8 0%,#122C86 50%,#06154F 100%);box-shadow:inset 0 2px 0 rgba(255,255,255,.3),inset 0 -2px 0 rgba(0,0,40,.5)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#FFC24D" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg></span></span>
+<h2 style="margin:0;font:800 25px/1 Sora,sans-serif;letter-spacing:.3px;background:linear-gradient(180deg,#FFF0C2 0%,#F2BE55 52%,#A8691A 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 2px 4px rgba(0,0,0,.6))">Create New</h2>
+</div>
+<div style="height:2px;border-radius:2px;background:linear-gradient(270deg,transparent,#FFD76A)"></div>
+</div>
+<div style="font:500 12.5px/1.2 Inter,sans-serif;color:#D6E4FF">Turn your imagination into reality</div>
+</div>
+
+<!-- options -->
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
+<sc-for list="{{items}}" as="o" hint-placeholder-count="6">
+<button aria-label="{{o.title}}: {{o.desc}}" style="appearance:none;cursor:pointer;color:#EAF2FF;padding:0;overflow:hidden;display:flex;flex-direction:column;text-align:center;border-radius:20px;border:1px solid rgba(140,185,255,.42);background:linear-gradient(135deg,#244BB8 0%,#163590 50%,#0A1E68 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.28),0 4px 0 #061246,0 12px 18px rgba(1,6,34,.55)">
+<span style="position:relative;display:block;height:74px;width:100%">
+<img src="{{o.img}}" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:{{o.pos}}">
+<span style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(5,14,58,0) 55%,rgba(10,30,104,.9) 100%)"></span>
+<span style="position:absolute;right:7px;top:7px;display:flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:50%;border:1.5px solid #FFC24D;background:rgba(5,14,58,.65);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);box-shadow:0 0 10px rgba(255,190,80,.45)"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#FFC24D" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></span>
+</span>
+<span style="display:flex;flex-direction:column;align-items:center;gap:3px;padding:7px 8px 12px;min-height:50px;box-sizing:border-box">
+<span style="font:700 13.5px/1.2 Sora,sans-serif;color:#fff">{{o.title}}</span>
+<span style="font:500 11px/1.25 Inter,sans-serif;color:#D6E4FF">{{o.desc}}</span>
+</span>
+</button>
+</sc-for>
+</div>
+
+<!-- import row -->
+<button aria-label="Import Project: Open an existing project" style="appearance:none;cursor:pointer;color:#EAF2FF;width:100%;margin-top:10px;min-height:62px;box-sizing:border-box;padding:6px 10px 6px 8px;display:grid;grid-template-columns:52px minmax(0,1fr) 34px;align-items:center;gap:8px;text-align:center;border-radius:20px;border:1px solid rgba(255,215,106,.5);background:linear-gradient(135deg,#244BB8 0%,#163590 50%,#0A1E68 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.28),0 4px 0 #061246,0 12px 18px rgba(1,6,34,.55)">
+<img src="./assets/da2835c22076ff0b0dc5c755dc6916bb.png" alt="" style="width:52px;height:48px;object-fit:contain">
+<span style="display:flex;flex-direction:column;gap:3px;align-items:center">
+<span style="font:700 14px/1.2 Sora,sans-serif;color:#fff">Import Project</span>
+<span style="font:500 11px/1.2 Inter,sans-serif;color:#D6E4FF">Open an existing project</span>
+</span>
+<span style="display:flex;align-items:center;justify-content:center;width:32px;height:32px;border-radius:50%;border:1.5px solid #FFC24D;box-shadow:0 0 10px rgba(255,190,80,.45)"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#FFC24D" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"></path></svg></span>
+</button>
+</section>
+
+<!-- CANCEL -->
+<div style="display:flex;justify-content:center;margin-top:16px">
+<button style="appearance:none;cursor:pointer;min-width:196px;height:52px;padding:0 26px;display:flex;align-items:center;justify-content:center;gap:10px;border-radius:26px;border:1.5px solid #FFC24D;font:700 16px/1 Sora,sans-serif;color:#fff;background:linear-gradient(135deg,#1F46B8 0%,#122C86 50%,#06154F 100%);box-shadow:inset 0 1.5px 0 rgba(255,255,255,.3),inset 0 -3px 0 rgba(0,0,40,.5),0 4px 0 #040C36,0 0 20px rgba(255,190,80,.4),0 12px 20px rgba(1,6,34,.6)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFC24D" stroke-width="2.8" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"></path></svg>Cancel</button>
+</div>
+
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":683}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const items = [
+      { title: 'New Project', desc: 'Start a creative project', img: './assets/074920d8556de80ef36c391e2918cfff.jpg', pos: '50% 50%' },
+      { title: 'New Story', desc: 'Write a story with AI', img: './assets/1c94950e36a3cddbf4ba814278a61688.jpg', pos: '50% 50%' },
+      { title: 'New Scene', desc: 'Create a cinematic scene', img: './assets/c4d9e7b4cfc1ffbffc4e250f936ca81b.jpg', pos: '50% 50%' },
+      { title: 'Generate World', desc: 'Build a 3D world with AI', img: './assets/10bc2860332353b0d366c5f650c29c61.jpg', pos: '50% 50%' },
+      { title: 'Create Character', desc: 'Design your own character', img: './assets/a3a9abdfea87451df198c5051eb86700.jpg', pos: '50% 40%' },
+      { title: 'Create Environment', desc: 'Build stunning environments', img: './assets/5b8cb825697b9443c962be4e3b5c2960.jpg', pos: '50% 50%' }
+    ];
+    return { items };
+  }
+}
+</script>
+</body>
+</html>

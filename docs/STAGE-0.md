@@ -1,0 +1,38 @@
+# Stage 0 progress
+
+A box is ticked only when it was **seen to work**, and the text says where.
+
+## Steps
+
+- [x] 1. Repository: rules, concept, logo, licences, `CLAUDE.md`, GitHub build written
+- [ ] 2. Flutter app that talks to Rust, on the owner's phone
+- [ ] 3. Lit, textured rocks drawn by Filament inside Flutter, on the owner's phone
+- [ ] 4. Forest and rock with scanned materials, sky light, shadows, haze
+- [ ] 5. Final frames, and a 10-second MP4
+- [ ] 6. Pieces, joining, kill and resume, 30-minute heat test
+- [ ] 7. Report: numbers, photo comparison, continue or stop
+
+## Gates
+
+| Gate | Pass mark | Measured |
+|---|---|---|
+| 3D view inside Flutter | 30 or more per second at Medium, buttons on top | Not measured |
+| Final frame | 16 or more passes, time known | Works on the build machine; not timed on a phone |
+| Look | The owner compares it with a photo | Not started; surfaces are stand-ins |
+| Joining | 10 pieces, no flicker | Not started |
+| Long run | 30 minutes, no crash | Not started |
+| Lock and resume | Continues after being killed | Not started |
+
+## What the photorealism rules ask, honestly
+
+| Technique | State |
+|---|---|
+| Physically based materials and camera exposure | Done |
+| Sun and sky from one atmosphere model | Approximated |
+| Sun disc, soft shadows, depth blur in final frames | Done by averaging passes |
+| Haze | Approximated |
+| Scanned materials | **Missing** (stand-ins made by code) |
+| Plants, water | **Missing** |
+| Light bounced between objects | **Missing** (only sky light and darkened corners) |
+
+Nothing here may be called photorealistic yet.

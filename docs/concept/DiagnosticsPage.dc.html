@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>LOKARA Diagnostics</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&amp;family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button{font-family:inherit}
+</style>
+</helmet>
+<div style="width:390px;position:relative;overflow:hidden;box-sizing:border-box;font-family:Inter,system-ui,sans-serif;color:#EAF2FF;background:linear-gradient(135deg,#040A2C 0%,#0A1F72 55%,#1442B0 100%)">
+
+<div style="position:absolute;left:-120px;top:520px;width:330px;height:330px;border-radius:50%;background:radial-gradient(closest-side,rgba(61,123,255,.45),rgba(61,123,255,0))"></div>
+<div style="position:absolute;right:-130px;top:900px;width:340px;height:340px;border-radius:50%;background:radial-gradient(closest-side,rgba(255,190,80,.2),rgba(255,190,80,0))"></div>
+
+<!-- APP BAR + HERO -->
+<header style="position:relative;height:158px;overflow:hidden">
+<div style="position:absolute;inset:0;-webkit-mask-image:linear-gradient(180deg,#000 0%,#000 62%,rgba(0,0,0,0) 100%);mask-image:linear-gradient(180deg,#000 0%,#000 62%,rgba(0,0,0,0) 100%)">
+<img src="./assets/b4c974556eed042b05f9576b6fee6a6e.jpg" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:100% 62%">
+<div style="position:absolute;inset:0;background:linear-gradient(90deg,rgba(3,8,34,.86) 0%,rgba(3,8,34,.5) 45%,rgba(3,8,34,0) 78%)"></div>
+<div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(3,8,34,.55) 0%,rgba(3,8,34,0) 36%)"></div>
+</div>
+<button aria-label="Back" style="appearance:none;position:relative;width:48px;height:48px;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;border:1px solid rgba(190,215,255,.4);background:rgba(8,16,60,.55);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 6px 14px rgba(0,5,40,.5);position:absolute;left:14px;top:10px">
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"></path></svg>
+</button>
+<img src="./assets/6f177c8992639ee9c9aad6c5062614f2.png" alt="LOKARA logo" style="position:absolute;left:70px;top:-2px;width:84px;height:84px;mix-blend-mode:screen;-webkit-mask-image:radial-gradient(closest-side,#000 56%,rgba(0,0,0,0) 100%);mask-image:radial-gradient(closest-side,#000 56%,rgba(0,0,0,0) 100%);filter:saturate(1.15) brightness(1.08)">
+<div style="position:absolute;right:14px;top:10px;display:flex;gap:6px"><button aria-label="Search" style="appearance:none;position:relative;width:48px;height:48px;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;border:1px solid rgba(190,215,255,.4);background:rgba(8,16,60,.55);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 6px 14px rgba(0,5,40,.5)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16zM21 21l-4.3-4.3"></path></svg></button><button aria-label="Share" style="appearance:none;position:relative;width:48px;height:48px;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;border:1px solid rgba(190,215,255,.4);background:rgba(8,16,60,.55);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 6px 14px rgba(0,5,40,.5)"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12v7h16v-7M12 3v13M7 8l5-5 5 5"></path></svg></button></div>
+<div style="position:absolute;left:14px;top:92px;display:flex;align-items:center;gap:9px">
+<svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true" style="flex:none;filter:drop-shadow(0 3px 6px rgba(0,0,0,.6)) drop-shadow(0 0 8px rgba(255,190,80,.5))"><defs><linearGradient id="fg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFF0C2"></stop><stop offset=".5" stop-color="#F2BE55"></stop><stop offset="1" stop-color="#B86E10"></stop></linearGradient></defs><path d="M3 12h4l3-8 4 16 3-8h4" fill="none" stroke="url(#fg)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"></path></svg>
+<h1 style="margin:0;font:800 30px/1 Sora,sans-serif;letter-spacing:.8px;background:linear-gradient(180deg,#FFF0C2 0%,#F2BE55 48%,#A8691A 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 3px 6px rgba(0,0,0,.65))">Diagnostics</h1>
+</div>
+<div style="position:absolute;left:15px;top:132px;font:500 12.5px/1.2 Inter,sans-serif;color:#D6E4FF;text-shadow:0 1px 4px rgba(0,0,0,.8)">Health, speed and device status</div>
+</header>
+
+<div style="position:relative;z-index:1;display:flex;flex-direction:column;gap:14px;padding:0 14px 14px;margin-top:6px">
+
+<section style="display:flex;flex-direction:column;gap:8px" aria-label="System Health">
+<div style="display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:10px">
+<div style="height:2px;border-radius:2px;background:linear-gradient(90deg,transparent,#FFD76A)"></div>
+<h2 style="margin:0;font:700 15px/1.2 Sora,sans-serif;color:#EAF2FF">System Health</h2>
+<div></div>
+</div>
+<div style="padding:14px 12px;display:grid;grid-template-columns:96px minmax(0,1fr);align-items:center;gap:16px;border-radius:22px;border:1.5px solid rgba(255,215,106,.55);background:linear-gradient(135deg,#3C6FF0 0%,#1F46B8 45%,#0A1C66 100%);box-shadow:inset 0 1.5px 0 rgba(255,255,255,.3),inset 0 -3px 0 rgba(2,8,40,.5),0 5px 0 #061246,0 16px 26px rgba(1,6,34,.6),0 0 26px rgba(70,130,255,.3)"><div style="position:relative;width:96px;height:96px;border-radius:50%;background:conic-gradient(#4ADE9B 0 92%,#0A1440 92% 100%);box-shadow:0 0 0 2px rgba(160,200,255,.35),0 0 18px rgba(74,222,155,.35)"><div style="position:absolute;inset:11px;border-radius:50%;background:radial-gradient(circle at 40% 30%,#1B3C9A,#0A1E68);box-shadow:inset 0 2px 6px rgba(0,0,0,.5);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px"><span style="font:800 22px/1 Sora,sans-serif;color:#fff">92</span><span style="font:600 10px/1 Inter,sans-serif;color:#B8F5D6">Healthy</span></div></div><div style="display:flex;flex-direction:column;gap:11px"><div style="display:flex;align-items:center;gap:8px;font:600 12px/1 Inter,sans-serif;color:#EAF2FF"><span style="width:9px;height:9px;border-radius:50%;background:#4ADE9B;box-shadow:0 0 8px #4ADE9B"></span><span style="flex:1">App</span><span style="color:#B8F5D6;font-size:11px">OK</span></div><div style="display:flex;align-items:center;gap:8px;font:600 12px/1 Inter,sans-serif;color:#EAF2FF"><span style="width:9px;height:9px;border-radius:50%;background:#4ADE9B;box-shadow:0 0 8px #4ADE9B"></span><span style="flex:1">Rust Core</span><span style="color:#B8F5D6;font-size:11px">OK</span></div><div style="display:flex;align-items:center;gap:8px;font:600 12px/1 Inter,sans-serif;color:#EAF2FF"><span style="width:9px;height:9px;border-radius:50%;background:#4ADE9B;box-shadow:0 0 8px #4ADE9B"></span><span style="flex:1">GPU and Vulkan</span><span style="color:#B8F5D6;font-size:11px">OK</span></div><div style="display:flex;align-items:center;gap:8px;font:600 12px/1 Inter,sans-serif;color:#EAF2FF"><span style="width:9px;height:9px;border-radius:50%;background:#FFC24D;box-shadow:0 0 8px #FFC24D"></span><span style="flex:1">AI Runtime</span><span style="color:#FFE9A8;font-size:11px">High use</span></div></div></div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:8px" aria-label="Performance Monitor">
+<div style="display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:10px">
+<div style="height:2px;border-radius:2px;background:linear-gradient(90deg,transparent,#FFD76A)"></div>
+<h2 style="margin:0;font:700 15px/1.2 Sora,sans-serif;color:#EAF2FF">Performance Monitor</h2>
+<div></div>
+</div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px"><div style="display:flex;flex-direction:column;gap:8px;padding:11px 12px;border-radius:18px;border:1px solid rgba(140,185,255,.38);background:linear-gradient(135deg,#244BB8 0%,#163590 50%,#0A1E68 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -2px 0 rgba(2,8,40,.5),0 4px 0 #061246,0 12px 18px rgba(1,6,34,.5)"><span style="font:600 11.5px/1 Inter,sans-serif;color:#B5C8F5">RAM</span><span style="font:800 18px/1 Sora,sans-serif;color:#fff">5.1 GB</span><div style="position:relative;width:100%;height:7px;border-radius:3px;background:rgba(3,8,34,.7);box-shadow:inset 0 1px 3px rgba(0,0,0,.6);border:1px solid rgba(160,200,255,.2);box-sizing:border-box"><div style="position:absolute;left:0;top:0;bottom:0;width:64%;border-radius:3px;background:linear-gradient(90deg,#6EC1FF,#4ADE9B,#FFD76A)"></div></div><span style="font:500 10px/1 Inter,sans-serif;color:#9FB4E4">of 8 GB</span></div><div style="display:flex;flex-direction:column;gap:8px;padding:11px 12px;border-radius:18px;border:1px solid rgba(140,185,255,.38);background:linear-gradient(135deg,#244BB8 0%,#163590 50%,#0A1E68 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -2px 0 rgba(2,8,40,.5),0 4px 0 #061246,0 12px 18px rgba(1,6,34,.5)"><span style="font:600 11.5px/1 Inter,sans-serif;color:#B5C8F5">CPU</span><span style="font:800 18px/1 Sora,sans-serif;color:#fff">38%</span><div style="position:relative;width:100%;height:7px;border-radius:3px;background:rgba(3,8,34,.7);box-shadow:inset 0 1px 3px rgba(0,0,0,.6);border:1px solid rgba(160,200,255,.2);box-sizing:border-box"><div style="position:absolute;left:0;top:0;bottom:0;width:38%;border-radius:3px;background:linear-gradient(90deg,#6EC1FF,#4ADE9B,#FFD76A)"></div></div><span style="font:500 10px/1 Inter,sans-serif;color:#9FB4E4">8 cores</span></div><div style="display:flex;flex-direction:column;gap:8px;padding:11px 12px;border-radius:18px;border:1px solid rgba(140,185,255,.38);background:linear-gradient(135deg,#244BB8 0%,#163590 50%,#0A1E68 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -2px 0 rgba(2,8,40,.5),0 4px 0 #061246,0 12px 18px rgba(1,6,34,.5)"><span style="font:600 11.5px/1 Inter,sans-serif;color:#B5C8F5">GPU</span><span style="font:800 18px/1 Sora,sans-serif;color:#fff">46%</span><div style="position:relative;width:100%;height:7px;border-radius:3px;background:rgba(3,8,34,.7);box-shadow:inset 0 1px 3px rgba(0,0,0,.6);border:1px solid rgba(160,200,255,.2);box-sizing:border-box"><div style="position:absolute;left:0;top:0;bottom:0;width:46%;border-radius:3px;background:linear-gradient(90deg,#6EC1FF,#4ADE9B,#FFD76A)"></div></div><span style="font:500 10px/1 Inter,sans-serif;color:#9FB4E4">Vulkan 1.3</span></div><div style="display:flex;flex-direction:column;gap:8px;padding:11px 12px;border-radius:18px;border:1px solid rgba(140,185,255,.38);background:linear-gradient(135deg,#244BB8 0%,#163590 50%,#0A1E68 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -2px 0 rgba(2,8,40,.5),0 4px 0 #061246,0 12px 18px rgba(1,6,34,.5)"><span style="font:600 11.5px/1 Inter,sans-serif;color:#B5C8F5">Temperature</span><span style="font:800 18px/1 Sora,sans-serif;color:#fff">41°C</span><div style="position:relative;width:100%;height:7px;border-radius:3px;background:rgba(3,8,34,.7);box-shadow:inset 0 1px 3px rgba(0,0,0,.6);border:1px solid rgba(160,200,255,.2);box-sizing:border-box"><div style="position:absolute;left:0;top:0;bottom:0;width:41%;border-radius:3px;background:linear-gradient(90deg,#6EC1FF,#4ADE9B)"></div></div><span style="font:500 10px/1 Inter,sans-serif;color:#9FB4E4">Normal</span></div></div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:8px" aria-label="Frame Rate">
+<div style="display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:10px">
+<div style="height:2px;border-radius:2px;background:linear-gradient(90deg,transparent,#FFD76A)"></div>
+<h2 style="margin:0;font:700 15px/1.2 Sora,sans-serif;color:#EAF2FF">Frame Rate</h2>
+<div></div>
+</div>
+<div style="padding:12px 10px;display:flex;flex-direction:column;gap:10px;border-radius:22px;border:1px solid rgba(140,185,255,.4);background:linear-gradient(135deg,#244BB8 0%,#163590 50%,#0A1E68 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -2px 0 rgba(2,8,40,.5),0 5px 0 #061246,0 14px 22px rgba(1,6,34,.55)"><svg viewBox="0 0 326 100" width="326" height="100" style="display:block;width:100%;height:auto" aria-hidden="true"><defs><linearGradient id="fa" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFD76A" stop-opacity=".5"></stop><stop offset="1" stop-color="#FFD76A" stop-opacity="0"></stop></linearGradient></defs><g stroke="#9CC4FF" stroke-opacity=".18"><path d="M10 14H316M10 50H316M10 86H316"></path></g><path d="M10.0 24.8 L22.8 19.4 L35.5 22.1 L48.2 19.4 L61.0 27.5 L73.8 19.4 L86.5 19.4 L99.2 35.5 L112.0 70.5 L124.8 40.9 L137.5 24.8 L150.2 19.4 L163.0 22.1 L175.8 19.4 L188.5 19.4 L201.2 24.8 L214.0 27.5 L226.8 19.4 L239.5 22.1 L252.2 19.4 L265.0 19.4 L277.8 30.2 L290.5 24.8 L303.2 19.4 L316.0 19.4 L316.0 90 L10 90 Z" fill="url(#fa)"></path><path d="M10.0 24.8 L22.8 19.4 L35.5 22.1 L48.2 19.4 L61.0 27.5 L73.8 19.4 L86.5 19.4 L99.2 35.5 L112.0 70.5 L124.8 40.9 L137.5 24.8 L150.2 19.4 L163.0 22.1 L175.8 19.4 L188.5 19.4 L201.2 24.8 L214.0 27.5 L226.8 19.4 L239.5 22.1 L252.2 19.4 L265.0 19.4 L277.8 30.2 L290.5 24.8 L303.2 19.4 L316.0 19.4" fill="none" stroke="#FFD76A" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round"></path><g font-family="Inter,sans-serif" font-size="8.5" fill="#9FB4E4"><text x="0" y="17">60</text><text x="0" y="53">48</text><text x="0" y="89">36</text></g></svg><div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:7px"><div style="display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 2px;border-radius:14px;background:rgba(3,8,34,.45);box-shadow:inset 0 1px 3px rgba(0,0,0,.45)"><span style="font:800 15px/1 Sora,sans-serif;color:#fff">58</span><span style="font:500 10.5px/1 Inter,sans-serif;color:#B5C8F5">Avg fps</span></div><div style="display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 2px;border-radius:14px;background:rgba(3,8,34,.45);box-shadow:inset 0 1px 3px rgba(0,0,0,.45)"><span style="font:800 15px/1 Sora,sans-serif;color:#fff">41</span><span style="font:500 10.5px/1 Inter,sans-serif;color:#B5C8F5">Lowest</span></div><div style="display:flex;flex-direction:column;align-items:center;gap:4px;padding:8px 2px;border-radius:14px;background:rgba(3,8,34,.45);box-shadow:inset 0 1px 3px rgba(0,0,0,.45)"><span style="font:800 15px/1 Sora,sans-serif;color:#fff">16 ms</span><span style="font:500 10.5px/1 Inter,sans-serif;color:#B5C8F5">Frame time</span></div></div></div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:8px" aria-label="Device and Build">
+<div style="display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:10px">
+<div style="height:2px;border-radius:2px;background:linear-gradient(90deg,transparent,#FFD76A)"></div>
+<h2 style="margin:0;font:700 15px/1.2 Sora,sans-serif;color:#EAF2FF">Device and Build</h2>
+<div></div>
+</div>
+<div style="padding:6px 10px;display:flex;flex-direction:column;gap:0px;border-radius:22px;border:1px solid rgba(140,185,255,.4);background:linear-gradient(135deg,#244BB8 0%,#163590 50%,#0A1E68 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -2px 0 rgba(2,8,40,.5),0 5px 0 #061246,0 14px 22px rgba(1,6,34,.55)"><div style="display:flex;justify-content:space-between;align-items:center;min-height:36px;padding:0 6px;border-bottom:1px solid rgba(160,200,255,.14);font:600 12px/1 Inter,sans-serif;color:#B5C8F5"><span>Device</span><span style="color:#fff">Android phone</span></div><div style="display:flex;justify-content:space-between;align-items:center;min-height:36px;padding:0 6px;border-bottom:1px solid rgba(160,200,255,.14);font:600 12px/1 Inter,sans-serif;color:#B5C8F5"><span>Android</span><span style="color:#fff">14</span></div><div style="display:flex;justify-content:space-between;align-items:center;min-height:36px;padding:0 6px;border-bottom:1px solid rgba(160,200,255,.14);font:600 12px/1 Inter,sans-serif;color:#B5C8F5"><span>GPU API</span><span style="color:#fff">Vulkan 1.3</span></div><div style="display:flex;justify-content:space-between;align-items:center;min-height:36px;padding:0 6px;border-bottom:1px solid rgba(160,200,255,.14);font:600 12px/1 Inter,sans-serif;color:#B5C8F5"><span>Rust core</span><span style="color:#fff">1.8.2</span></div><div style="display:flex;justify-content:space-between;align-items:center;min-height:36px;padding:0 6px;border-bottom:1px solid rgba(160,200,255,.14);font:600 12px/1 Inter,sans-serif;color:#B5C8F5"><span>LOKARA</span><span style="color:#fff">0.9.0</span></div></div>
+</section>
+
+<section style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr);gap:8px">
+<button style="appearance:none;border:1px solid rgba(160,200,255,.55);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:7px;font:700 12.5px/1 Sora,sans-serif;color:#fff;background:rgba(5,14,58,.55);box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 3px 0 #0A1D66;min-height:48px;border-radius:15px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9CC4FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21V9M6 13l6-6 6 6M4 3h16"></path></svg>Export Report</button>
+<button style="appearance:none;border:1px solid rgba(255,255,255,.7);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:7px;font:700 12.5px/1 Sora,sans-serif;color:#3A2204;background:linear-gradient(135deg,#FFE9A8 0%,#FFB63A 55%,#D98516 100%);box-shadow:inset 0 1.5px 0 rgba(255,255,255,.6),inset 0 -2px 0 rgba(120,60,0,.35),0 3px 0 #8A4B0C,0 0 14px rgba(255,190,80,.4);min-height:48px;border-radius:15px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#3A2204" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"></path></svg>Run Diagnostics</button>
+</section>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1095}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

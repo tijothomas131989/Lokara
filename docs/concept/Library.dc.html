@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>LOKARA Library</title>
+<script src="./_runtime/react.js"></script>
+<script src="./_runtime/react-dom.js"></script>
+<script src="./_runtime/support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@500;600;700;800&amp;family=Inter:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+button{font-family:inherit}
+</style>
+</helmet>
+<div style="width:390px;position:relative;overflow:hidden;box-sizing:border-box;font-family:Inter,system-ui,sans-serif;color:#EAF2FF;background:linear-gradient(135deg,#040A2C 0%,#0A1F72 55%,#1442B0 100%)">
+
+<div style="position:absolute;left:-120px;top:520px;width:330px;height:330px;border-radius:50%;background:radial-gradient(closest-side,rgba(61,123,255,.45),rgba(61,123,255,0))"></div>
+<div style="position:absolute;right:-130px;top:900px;width:340px;height:340px;border-radius:50%;background:radial-gradient(closest-side,rgba(255,190,80,.2),rgba(255,190,80,0))"></div>
+
+<!-- APP BAR + HERO -->
+<header style="position:relative;height:158px;overflow:hidden">
+<div style="position:absolute;inset:0;-webkit-mask-image:linear-gradient(180deg,#000 0%,#000 62%,rgba(0,0,0,0) 100%);mask-image:linear-gradient(180deg,#000 0%,#000 62%,rgba(0,0,0,0) 100%)">
+<img src="./assets/b4c974556eed042b05f9576b6fee6a6e.jpg" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:100% 46%">
+<div style="position:absolute;inset:0;background:linear-gradient(90deg,rgba(3,8,34,.86) 0%,rgba(3,8,34,.5) 45%,rgba(3,8,34,0) 78%)"></div>
+<div style="position:absolute;inset:0;background:linear-gradient(180deg,rgba(3,8,34,.55) 0%,rgba(3,8,34,0) 36%)"></div>
+</div>
+
+<img src="./assets/6f177c8992639ee9c9aad6c5062614f2.png" alt="LOKARA logo" style="position:absolute;left:2px;top:0px;width:92px;height:92px;mix-blend-mode:screen;-webkit-mask-image:radial-gradient(closest-side,#000 56%,rgba(0,0,0,0) 100%);mask-image:radial-gradient(closest-side,#000 56%,rgba(0,0,0,0) 100%);filter:saturate(1.15) brightness(1.08)">
+
+<div style="position:absolute;right:14px;top:10px;display:flex;gap:6px">
+<button aria-label="Search projects" style="appearance:none;position:relative;width:48px;height:48px;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;border:1px solid rgba(190,215,255,.4);background:rgba(8,16,60,.55);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 6px 14px rgba(0,5,40,.5)">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-4.3-4.3"></path></svg>
+</button>
+<button aria-label="Notifications, 3 new" style="appearance:none;position:relative;width:48px;height:48px;border-radius:50%;cursor:pointer;display:flex;align-items:center;justify-content:center;border:1px solid rgba(190,215,255,.4);background:rgba(8,16,60,.55);-webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px);box-shadow:inset 0 1px 0 rgba(255,255,255,.3),0 6px 14px rgba(0,5,40,.5)">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 20a2 2 0 0 0 4 0"></path></svg>
+<span style="position:absolute;top:-3px;right:-3px;min-width:19px;height:19px;border-radius:10px;display:flex;align-items:center;justify-content:center;font:700 11px/1 Inter,sans-serif;color:#2a0a10;background:linear-gradient(135deg,#FFC2C9 0%,#FF6B7A 50%,#D63A4E 100%);box-shadow:0 2px 6px rgba(0,0,0,.5)">3</span>
+</button>
+<button aria-label="Profile and settings" style="appearance:none;position:relative;width:48px;height:48px;border-radius:50%;padding:2.5px;border:0;cursor:pointer;background:linear-gradient(135deg,#FFE9A8 0%,#FFB63A 50%,#B86E10 100%);box-shadow:0 0 16px rgba(255,190,80,.45),0 6px 14px rgba(0,5,40,.55)">
+<span style="display:flex;width:100%;height:100%;border-radius:50%;align-items:center;justify-content:center;background:linear-gradient(135deg,#4A7BF0 0%,#1F46B8 50%,#0A1C66 100%);box-shadow:inset 0 2px 3px rgba(255,255,255,.35)">
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.5-6 8-6s8 2 8 6"></path></svg>
+</span>
+<span style="position:absolute;right:-3px;bottom:-3px;width:21px;height:21px;border-radius:50%;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#FFE9A8 0%,#FFB63A 60%,#C77A12 100%);border:1.5px solid #0A1C66;box-shadow:0 2px 5px rgba(0,0,0,.5)">
+<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#3A2204" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"></path></svg>
+</span>
+</button>
+</div>
+
+<div style="position:absolute;left:14px;top:92px;display:flex;align-items:center;gap:9px">
+<svg width="34" height="34" viewBox="0 0 24 24" aria-hidden="true" style="flex:none;filter:drop-shadow(0 3px 6px rgba(0,0,0,.6)) drop-shadow(0 0 8px rgba(255,190,80,.5))"><defs><linearGradient id="fg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFF0C2"></stop><stop offset=".5" stop-color="#F2BE55"></stop><stop offset="1" stop-color="#B86E10"></stop></linearGradient></defs><path d="M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8z" fill="url(#fg)" stroke="#7A4608" stroke-width="1" stroke-linejoin="round"></path></svg>
+<h1 style="margin:0;font:800 30px/1 Sora,sans-serif;letter-spacing:.8px;background:linear-gradient(180deg,#FFF0C2 0%,#F2BE55 48%,#A8691A 100%);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 3px 6px rgba(0,0,0,.65))">Library</h1>
+</div>
+<div style="position:absolute;left:15px;top:132px;font:500 12.5px/1.2 Inter,sans-serif;color:#D6E4FF;text-shadow:0 1px 4px rgba(0,0,0,.8)">Assets, models, materials and more</div>
+</header>
+
+<div style="position:relative;z-index:1;display:flex;flex-direction:column;gap:14px;padding:0 14px 14px;margin-top:6px">
+
+<section style="display:grid;grid-template-columns:minmax(0,1fr) 48px;gap:8px" aria-label="Search library">
+<label style="display:flex;align-items:center;gap:10px;height:48px;box-sizing:border-box;padding:0 14px;border-radius:24px;border:1px solid rgba(160,200,255,.5);background:linear-gradient(135deg,rgba(8,20,80,.85),rgba(5,14,58,.9));box-shadow:inset 0 2px 5px rgba(0,0,0,.5),0 1px 0 rgba(255,255,255,.18)">
+<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#9CC4FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM21 21l-4.3-4.3"></path></svg>
+<span style="flex:1;font:500 13px/1 Inter,sans-serif;color:#B5C8F5">Search assets, models, textures…</span>
+</label>
+<button aria-label="Filters" style="appearance:none;width:48px;height:48px;border-radius:50%;padding:2.5px;border:0;cursor:pointer;background:linear-gradient(135deg,#FFE9A8 0%,#FFB63A 50%,#B86E10 100%);box-shadow:0 0 14px rgba(255,190,80,.45),0 5px 10px rgba(0,5,40,.55)">
+<span style="display:flex;width:100%;height:100%;border-radius:50%;align-items:center;justify-content:center;background:linear-gradient(135deg,#2A55C8 0%,#122C86 50%,#06154F 100%);box-shadow:inset 0 2px 0 rgba(255,255,255,.3),inset 0 -2px 0 rgba(0,0,40,.5)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#FFC24D" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M14 4v6M8 14v6"></path></svg></span>
+</button>
+</section>
+
+<!-- FILTER TABS -->
+<section style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px" aria-label="Project filters">
+<sc-for list="{{chips}}" as="c" hint-placeholder-count="4">
+<button style="appearance:none;position:relative;cursor:pointer;min-height:56px;box-sizing:border-box;padding:6px 2px 7px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;text-align:center;border-radius:18px;border:{{c.bd}};background:{{c.bg}};box-shadow:{{c.sh}}">
+<svg width="19" height="19" viewBox="0 0 24 24" fill="{{c.fill}}" stroke="{{c.ink}}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{c.d}}"></path></svg>
+<span style="font:700 11.5px/1 Inter,sans-serif;color:{{c.txt}}">{{c.label}}</span>
+<span style="position:absolute;top:-6px;right:-3px;min-width:21px;height:21px;box-sizing:border-box;padding:0 5px;border-radius:11px;display:flex;align-items:center;justify-content:center;font:700 11px/1 Inter,sans-serif;color:{{c.ctxt}};background:{{c.cbg}};border:1px solid rgba(10,28,102,.9);box-shadow:0 2px 5px rgba(0,0,0,.45)">{{c.count}}</span>
+</button>
+</sc-for>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:8px">
+<div style="display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:10px">
+<div style="height:2px;border-radius:2px;background:linear-gradient(90deg,transparent,#FFD76A)"></div>
+<h2 style="margin:0;font:700 15px/1.2 Sora,sans-serif;color:#EAF2FF">Categories</h2>
+<div></div>
+</div>
+<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px">
+<sc-for list="{{cats}}" as="k" hint-placeholder-count="12">
+<button style="appearance:none;cursor:pointer;color:#EAF2FF;min-height:80px;box-sizing:border-box;padding:7px 2px 7px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;text-align:center;border-radius:18px;border:1px solid rgba(140,185,255,.38);background:linear-gradient(135deg,#244BB8 0%,#163590 50%,#0A1E68 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -2px 0 rgba(2,8,40,.5),0 4px 0 #061246,0 12px 18px rgba(1,6,34,.55)">
+<span style="display:flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:12px;background:{{k.g}};box-shadow:inset 0 1.5px 0 rgba(255,255,255,.5),inset 0 -2px 0 rgba(0,0,40,.35),0 3px 0 rgba(2,8,40,.55),0 6px 10px rgba(0,5,40,.45)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="filter:drop-shadow(0 1px 1px rgba(0,0,40,.5))"><path d="{{k.d}}"></path></svg></span>
+<span style="font:600 11px/1.1 Inter,sans-serif;color:#EAF2FF">{{k.label}}</span>
+<span style="font:500 10px/1 Inter,sans-serif;color:#B5C8F5">{{k.count}}</span>
+</button>
+</sc-for>
+</div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:8px">
+<div style="display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:10px">
+<div style="height:2px;border-radius:2px;background:linear-gradient(90deg,transparent,#FFD76A)"></div>
+<h2 style="margin:0;display:flex;align-items:center;gap:6px;font:700 15px/1.2 Sora,sans-serif;color:#EAF2FF"><svg width="16" height="16" viewBox="0 0 24 24" fill="#FFC24D" stroke="#FFC24D" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l2.2 6.3L21 10l-5.2 3.8L17.5 21 12 16.9 6.5 21l1.7-7.2L3 10l6.8-1.7z"></path></svg>Favourites</h2>
+<a href="#all" style="justify-self:end;text-decoration:none;font:600 12px/1 Inter,sans-serif;color:#9CC4FF">See all ›</a>
+</div>
+<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">
+<sc-for list="{{assets}}" as="a" hint-placeholder-count="3">
+<button aria-label="{{a.name}}, {{a.meta}}, {{a.scope}}" style="appearance:none;cursor:pointer;color:#EAF2FF;box-sizing:border-box;padding:6px 6px 9px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:5px;border-radius:18px;border:1px solid rgba(140,185,255,.38);background:linear-gradient(135deg,#244BB8 0%,#163590 50%,#0A1E68 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -2px 0 rgba(2,8,40,.5),0 4px 0 #061246,0 12px 18px rgba(1,6,34,.55)">
+<span style="position:relative;display:block;width:100%;height:68px">
+<img src="{{a.img}}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:12px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.25),0 5px 9px rgba(0,5,40,.5)">
+<span style="position:absolute;left:4px;top:4px;height:17px;padding:0 6px;display:flex;align-items:center;border-radius:9px;font:700 9.5px/1 Inter,sans-serif;color:{{a.sc}};background:rgba(5,14,58,.78);border:1px solid {{a.sb}}">{{a.scope}}</span>
+</span>
+<span style="font:700 12px/1.2 Sora,sans-serif;color:#fff;margin-top:2px">{{a.name}}</span>
+<span style="font:500 10.5px/1 Inter,sans-serif;color:#D6E4FF">{{a.meta}}</span>
+</button>
+</sc-for>
+</div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:8px">
+<div style="display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:10px">
+<div style="height:2px;border-radius:2px;background:linear-gradient(90deg,transparent,#FFD76A)"></div>
+<h2 style="margin:0;font:700 15px/1.2 Sora,sans-serif;color:#EAF2FF">Asset Preview</h2>
+<div></div>
+</div>
+<div style="padding:8px 8px 12px;display:flex;flex-direction:column;gap:10px;border-radius:22px;border:1.5px solid rgba(255,215,106,.55);background:linear-gradient(135deg,#3C6FF0 0%,#1F46B8 45%,#0A1C66 100%);box-shadow:inset 0 1.5px 0 rgba(255,255,255,.3),inset 0 -3px 0 rgba(2,8,40,.5),0 5px 0 #061246,0 16px 26px rgba(1,6,34,.6),0 0 26px rgba(70,130,255,.3)">
+<div style="position:relative;height:108px">
+<img src="./assets/8ab37729e756e49cf4bba67951f7450e.jpg" alt="Sky Citadel 3D preview" style="width:100%;height:100%;object-fit:cover;border-radius:16px;box-shadow:inset 0 0 0 1px rgba(255,255,255,.3),0 8px 14px rgba(0,5,40,.55)">
+<span style="position:absolute;left:8px;top:8px;display:flex;align-items:center;gap:5px;height:24px;padding:0 9px 0 7px;border-radius:12px;background:rgba(5,14,58,.75);border:1px solid rgba(255,215,106,.5);font:700 10.5px/1 Inter,sans-serif;color:#FFE9A8"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#FFC24D" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"></path></svg>3D Preview</span>
+<span style="position:absolute;right:8px;top:8px;display:flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:12px;background:rgba(5,14,58,.75);border:1px solid rgba(140,200,255,.6);font:700 10.5px/1 Inter,sans-serif;color:#BEE0FF">Reusable</span>
+<span style="position:absolute;right:8px;bottom:8px;display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;background:rgba(5,14,58,.75);border:1.5px solid #FFC24D"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#FFC24D" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-3-6.2M20 4v5h-5"></path></svg></span>
+</div>
+<div style="display:flex;flex-direction:column;align-items:center;gap:3px;text-align:center">
+<h3 style="margin:0;font:700 15px/1.2 Sora,sans-serif;color:#fff">Sky Citadel Island</h3>
+<div style="font:500 11.5px/1.2 Inter,sans-serif;color:#D6E4FF">Generated world asset · added 2 days ago</div>
+</div>
+<div style="display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px">
+<div style="display:flex;flex-direction:column;align-items:center;gap:4px;padding:7px 2px;border-radius:12px;background:rgba(3,8,34,.45);box-shadow:inset 0 1px 3px rgba(0,0,0,.45)"><span style="font:500 10px/1 Inter,sans-serif;color:#B5C8F5">Format</span><span style="font:700 12px/1 Inter,sans-serif;color:#fff">GLB</span></div><div style="display:flex;flex-direction:column;align-items:center;gap:4px;padding:7px 2px;border-radius:12px;background:rgba(3,8,34,.45);box-shadow:inset 0 1px 3px rgba(0,0,0,.45)"><span style="font:500 10px/1 Inter,sans-serif;color:#B5C8F5">Size</span><span style="font:700 12px/1 Inter,sans-serif;color:#fff">48.2 MB</span></div><div style="display:flex;flex-direction:column;align-items:center;gap:4px;padding:7px 2px;border-radius:12px;background:rgba(3,8,34,.45);box-shadow:inset 0 1px 3px rgba(0,0,0,.45)"><span style="font:500 10px/1 Inter,sans-serif;color:#B5C8F5">Licence</span><span style="font:700 12px/1 Inter,sans-serif;color:#fff">Original</span></div><div style="display:flex;flex-direction:column;align-items:center;gap:4px;padding:7px 2px;border-radius:12px;background:rgba(3,8,34,.45);box-shadow:inset 0 1px 3px rgba(0,0,0,.45)"><span style="font:500 10px/1 Inter,sans-serif;color:#B5C8F5">Used in</span><span style="font:700 12px/1 Inter,sans-serif;color:#fff">3 projects</span></div>
+</div>
+<div style="display:grid;grid-template-columns:minmax(0,1fr) 48px 48px;gap:8px">
+<button style="appearance:none;min-height:48px;border-radius:15px;border:1px solid rgba(255,255,255,.7);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:7px;font:700 13.5px/1 Sora,sans-serif;color:#fff;background:linear-gradient(135deg,#6FA2FF 0%,#2F66F0 48%,#1236A8 100%);box-shadow:inset 0 1.5px 0 rgba(255,255,255,.45),inset 0 -2px 0 rgba(2,8,40,.4),0 3px 0 #0A1D66,0 8px 14px rgba(0,5,40,.5)"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"></path></svg>Add to Project</button>
+<button aria-label="Favourite" style="appearance:none;width:48px;height:48px;border-radius:15px;cursor:pointer;display:flex;align-items:center;justify-content:center;border:1.5px solid #FFC24D;background:rgba(5,14,58,.55);box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 3px 0 #0A1D66"><svg width="20" height="20" viewBox="0 0 24 24" fill="#FFC24D" stroke="#FFC24D" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M12 2l2.2 6.3L21 10l-5.2 3.8L17.5 21 12 16.9 6.5 21l1.7-7.2L3 10l6.8-1.7z"></path></svg></button>
+<button aria-label="Move to trash" style="appearance:none;width:48px;height:48px;border-radius:15px;cursor:pointer;display:flex;align-items:center;justify-content:center;border:1px solid rgba(160,200,255,.55);background:rgba(5,14,58,.55);box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 3px 0 #0A1D66"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#D6E4FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"></path></svg></button>
+</div>
+</div>
+</section>
+
+<section style="display:flex;flex-direction:column;gap:8px">
+<div style="display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;gap:10px">
+<div style="height:2px;border-radius:2px;background:linear-gradient(90deg,transparent,#FFD76A)"></div>
+<h2 style="margin:0;font:700 15px/1.2 Sora,sans-serif;color:#EAF2FF">Storage and Trash</h2>
+<div></div>
+</div>
+<div style="padding:10px 12px 12px;display:flex;flex-direction:column;gap:10px;border-radius:22px;border:1px solid rgba(140,185,255,.4);background:linear-gradient(135deg,#244BB8 0%,#163590 50%,#0A1E68 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.28),inset 0 -2px 0 rgba(2,8,40,.5),0 5px 0 #061246,0 14px 22px rgba(1,6,34,.55)">
+<div style="display:flex;flex-direction:column;align-items:center;gap:7px">
+<div style="font:700 13px/1.2 Sora,sans-serif;color:#fff">Library 7.4 GB <span style="font:500 12px/1 Inter,sans-serif;color:#D6E4FF">of 64 GB</span></div>
+<div style="display:flex;width:100%;height:10px;border-radius:5px;overflow:hidden;background:rgba(3,8,34,.65);box-shadow:inset 0 1px 3px rgba(0,0,0,.6)"><div style="width:8%;background:linear-gradient(90deg,#8CC4FF,#3D7BFF)"></div><div style="width:3.6%;margin-left:2px;background:linear-gradient(90deg,#FFE9A8,#FFB63A)"></div></div>
+<div style="display:flex;gap:16px;font:500 11px/1 Inter,sans-serif;color:#D6E4FF"><span style="display:inline-flex;align-items:center;gap:5px"><i style="width:9px;height:9px;border-radius:50%;background:#5C9BFF;display:inline-block"></i>Reusable 5.1 GB</span><span style="display:inline-flex;align-items:center;gap:5px"><i style="width:9px;height:9px;border-radius:50%;background:#FFC24D;display:inline-block"></i>Project 2.3 GB</span></div>
+</div>
+<div style="height:1px;background:linear-gradient(90deg,transparent,rgba(180,210,255,.4),transparent)"></div>
+<div style="display:grid;grid-template-columns:44px minmax(0,1fr) 96px;align-items:center;gap:8px">
+<span style="display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:13px;background:linear-gradient(135deg,#FF9A8C,#D6475E);box-shadow:inset 0 1.5px 0 rgba(255,255,255,.5),0 3px 0 rgba(2,8,40,.55)"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6"></path></svg></span>
+<span style="display:flex;flex-direction:column;gap:3px;text-align:center"><span style="font:700 13px/1.2 Sora,sans-serif;color:#fff">Recently Deleted</span><span style="font:500 11px/1.2 Inter,sans-serif;color:#D6E4FF">5 items · kept for 30 days</span></span>
+<button style="appearance:none;min-height:48px;border-radius:15px;border:1px solid rgba(255,215,106,.6);cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;font:700 13px/1 Sora,sans-serif;color:#fff;background:linear-gradient(135deg,#2F66F0 0%,#1B3FA6 50%,#0A1C66 100%);box-shadow:inset 0 1.5px 0 rgba(255,255,255,.35),0 3px 0 #061246"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#FFC24D" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5"></path></svg>Restore</button>
+</div>
+</div>
+</section>
+
+<!-- BOTTOM NAVIGATION -->
+<nav aria-label="Primary" style="position:relative;margin-top:16px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));align-items:end;height:76px;box-sizing:border-box;padding:0 6px 9px;border-radius:28px;border:1px solid rgba(150,195,255,.4);background:linear-gradient(135deg,rgba(34,72,190,.96) 0%,rgba(18,44,142,.97) 50%,rgba(8,22,86,.98) 100%);box-shadow:inset 0 1.5px 0 rgba(255,255,255,.3),inset 0 -3px 0 rgba(2,8,40,.5),0 5px 0 #061246,0 18px 28px rgba(1,6,34,.65)">
+<a href="#home" style="display:flex;flex-direction:column;align-items:center;gap:4px;text-decoration:none;padding-bottom:5px">
+<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#C4D7FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 11.5 12 4l8 7.5V20h-5v-5H9v5H4z"></path></svg>
+<span style="font:600 12px/1 Inter,sans-serif;color:#C4D7FF">Home</span>
+</a>
+<a href="#projects" style="display:flex;flex-direction:column;align-items:center;gap:4px;text-decoration:none;padding-bottom:5px">
+<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#C4D7FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"></path></svg>
+<span style="font:600 12px/1 Inter,sans-serif;color:#C4D7FF">Projects</span>
+</a>
+<a href="#create" style="display:flex;flex-direction:column;align-items:center;gap:4px;text-decoration:none;padding-bottom:5px">
+<span style="display:flex;align-items:center;justify-content:center;width:64px;height:64px;margin-top:-34px;border-radius:50%;box-sizing:border-box;padding:3.5px;background:linear-gradient(135deg,#FFE9A8 0%,#FFB63A 50%,#B86E10 100%);box-shadow:0 0 26px rgba(255,200,90,.65),0 10px 18px rgba(0,5,40,.65)"><span style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;border-radius:50%;background:linear-gradient(135deg,#2A55C8 0%,#122C86 50%,#06154F 100%);box-shadow:inset 0 2px 0 rgba(255,255,255,.3),inset 0 -3px 0 rgba(0,0,40,.5)"><svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#FFC24D" stroke-width="2.6" stroke-linecap="round" aria-hidden="true" style="filter:drop-shadow(0 0 6px rgba(255,190,80,.8))"><path d="M12 5v14M5 12h14"></path></svg></span></span>
+<span style="font:700 12px/1 Inter,sans-serif;color:#FFE9A8">Create</span>
+</a>
+<a href="#studio" style="display:flex;flex-direction:column;align-items:center;gap:4px;text-decoration:none;padding-bottom:5px">
+<svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#C4D7FF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3 4 7.5v9L12 21l8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"></path></svg>
+<span style="font:600 12px/1 Inter,sans-serif;color:#C4D7FF">Studio</span>
+</a>
+<a href="#library" aria-current="page" style="position:relative;display:flex;flex-direction:column;align-items:center;gap:4px;text-decoration:none;padding-bottom:5px">
+<svg width="26" height="26" viewBox="0 0 24 24" fill="#FFC24D" stroke="#FFC24D" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="filter:drop-shadow(0 0 8px rgba(255,190,80,.9))"><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"></path></svg>
+<span style="font:700 12px/1 Inter,sans-serif;color:#fff">Library</span>
+<span style="position:absolute;bottom:-4px;left:50%;transform:translateX(-50%);width:34px;height:3px;border-radius:2px;background:linear-gradient(90deg,transparent,#FFC24D,transparent);box-shadow:0 0 10px rgba(255,190,80,.9)"></span>
+</a>
+</nav>
+
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":1371}}'>
+class Component extends DCLogic {
+  renderVals() {
+    const all = 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z';
+    const loop = 'M4 12a8 8 0 0 1 14-5l2 2M20 4v5h-5M20 12a8 8 0 0 1-14 5l-2-2M4 20v-5h5';
+    const folder = 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z';
+    const trash = 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6';
+    const on = { bd: '1.5px solid #FFD76A', bg: 'linear-gradient(135deg,#3C6FF0 0%,#1F46B8 45%,#0A1C66 100%)',
+      sh: 'inset 0 1.5px 0 rgba(255,255,255,.35),inset 0 -3px 0 rgba(2,8,40,.5),0 4px 0 #061246,0 0 18px rgba(255,190,80,.45),0 12px 18px rgba(1,6,34,.55)',
+      ink: '#FFC24D', fill: 'none', txt: '#fff', cbg: 'linear-gradient(135deg,#FFE9A8 0%,#FFB63A 60%,#C77A12 100%)', ctxt: '#3A2204' };
+    const off = { bd: '1px solid rgba(140,185,255,.38)', bg: 'linear-gradient(135deg,#244BB8 0%,#163590 50%,#0A1E68 100%)',
+      sh: 'inset 0 1px 0 rgba(255,255,255,.28),inset 0 -2px 0 rgba(2,8,40,.5),0 4px 0 #061246,0 12px 18px rgba(1,6,34,.55)',
+      ink: '#C4D7FF', fill: 'none', txt: '#D6E4FF', cbg: 'linear-gradient(135deg,#6FA2FF 0%,#2F66F0 100%)', ctxt: '#fff' };
+    const chips = [
+      { ...on, label: 'All', count: '248', d: all },
+      { ...off, label: 'Reusable', count: '182', d: loop },
+      { ...off, label: 'Project', count: '66', d: folder },
+      { ...off, label: 'Deleted', count: '5', d: trash }
+    ];
+    const gold = 'linear-gradient(135deg,#FFD76A,#E0911A)';
+    const blue = 'linear-gradient(135deg,#6FA2FF,#2748C8)';
+    const violet = 'linear-gradient(135deg,#B58CFF,#6A3DDB)';
+    const green = 'linear-gradient(135deg,#6EE0A6,#1E9A66)';
+    const teal = 'linear-gradient(135deg,#5ED8F0,#1C85B8)';
+    const coral = 'linear-gradient(135deg,#FF9A8C,#D6475E)';
+    const cats = [
+      { label: 'My Assets', count: '64', g: gold, d: 'M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z' },
+      { label: '3D Models', count: '58', g: blue, d: 'M12 3 4 7.5v9L12 21l8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9' },
+      { label: 'Materials', count: '36', g: violet, d: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM7.5 9.5a5 5 0 0 1 5-3' },
+      { label: 'Textures', count: '41', g: teal, d: 'M4 4h16v16H4zM4 12h16M12 4v16' },
+      { label: 'Characters', count: '12', g: coral, d: 'M12 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4 21c0-4 3.5-6 8-6s8 2 8 6' },
+      { label: 'Environments', count: '17', g: blue, d: 'M3 19l6-10 4 6 3-4 5 8zM15.5 7.5h.01' },
+      { label: 'Vegetation', count: '22', g: green, d: 'M12 21v-7M12 14C7 14 5 10 5 5c5 0 7 3 7 9zM12 11c0-4 2-6 7-6 0 5-2 8-7 8' },
+      { label: 'Audio', count: '19', g: violet, d: 'M9 18V5l11-2v13M9 18a3 3 0 1 1-3-3 3 3 0 0 1 3 3zM20 16a3 3 0 1 1-3-3 3 3 0 0 1 3 3z' },
+      { label: 'Images', count: '47', g: teal, d: 'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M9 9.5h.01' },
+      { label: 'Videos', count: '9', g: coral, d: 'M3 6h12v12H3zM15 10l6-3v10l-6-3' },
+      { label: 'Imported', count: '15', g: gold, d: 'M12 3v12M7 10l5 5 5-5M4 20h16' },
+      { label: 'Downloaded', count: '8', g: green, d: 'M7 18a4 4 0 0 1-.5-8A6 6 0 0 1 18 9a4.5 4.5 0 0 1 0 9M12 12v7M9 16l3 3 3-3' }
+    ];
+    const assets = [
+      { name: 'Sky Citadel', meta: 'GLB · 48 MB', img: './assets/8ab37729e756e49cf4bba67951f7450e.jpg', scope: 'Reusable', sc: '#BEE0FF', sb: 'rgba(140,200,255,.6)' },
+      { name: 'Oak Village', meta: 'GLB · 126 MB', img: './assets/7a5a962f91736dc50ab2502989768d2e.jpg', scope: 'Project', sc: '#FFE9A8', sb: 'rgba(255,215,106,.6)' },
+      { name: 'Hooded Hero', meta: 'FBX · 32 MB', img: './assets/a3a9abdfea87451df198c5051eb86700.jpg', scope: 'Reusable', sc: '#BEE0FF', sb: 'rgba(140,200,255,.6)' }
+    ];
+    return { chips, cats, assets };
+  }
+}
+</script>
+</body>
+</html>
