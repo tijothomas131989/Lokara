@@ -52,6 +52,13 @@ class HomePage extends StatelessWidget {
         ),
         const SizedBox(height: Gap.medium),
         const _Entry(
+          icon: Icons.movie_outlined,
+          title: 'Film',
+          text: 'Make a 10-second video, piece by piece, and watch it.',
+          route: Routes.film,
+        ),
+        const SizedBox(height: Gap.medium),
+        const _Entry(
           icon: Icons.fact_check_outlined,
           title: 'Report',
           text: 'The measured numbers, ready to copy and send.',

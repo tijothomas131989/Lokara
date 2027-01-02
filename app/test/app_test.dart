@@ -7,7 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'support/fakes.dart';
 
 void main() {
-  const entries = ['3D View', 'Final Picture', 'Report'];
+  const entries = ['3D View', 'Final Picture', 'Film', 'Report'];
 
   testWidgets('the start opens without touching the engine', (tester) async {
     final app = TestApp();

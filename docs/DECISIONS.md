@@ -16,3 +16,7 @@ Newest last. One decision, one reason. Conflicts between the three rule document
 | L10 | 2 Jan 2027 | Test builds are signed with a key kept in GitHub's cache. | New builds install over old ones. If the cache is lost, the app must be removed once. A real key comes with Play. |
 | L11 | 2 Jan 2027 | No permissions in the release app, not even internet. | Stage 0 needs none. The build fails if one appears. |
 | L12 | 2 Jan 2027 | The Android toolkit (NDK) is exactly the one Filament was built with, written in `scripts/ndk_version.txt`, and the linker rejects missing symbols. | With an older one everything built and passed, yet the engine could not load on Android. The emulator test found it. |
+| L13 | 2 Jan 2027 | Film pieces are stored in our own small file: encoded frames plus a checksum. MP4 is written once, when joining. | Joining needs no re-encoding and no second reader, damage is always found, and storage can be tested without a phone. |
+| L14 | 2 Jan 2027 | A piece is recognised by the cameras of its own frames, the visible scene, the format and the encoder. | A new ending redraws only the ending. A piece made by another encoder is never mixed in. |
+| L15 | 2 Jan 2027 | Films are H.264 first. | Every phone and player has it. HEVC can join behind the same port when Stage 0 has numbers. |
+| L16 | 2 Jan 2027 | While a film is made, the scene cannot change and the live view stands still. | A film must come from one scene. Making both smooth at once is work for later. |

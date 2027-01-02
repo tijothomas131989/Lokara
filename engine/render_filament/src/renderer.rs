@@ -22,7 +22,7 @@ pub enum Backend {
 pub const INVISIBLE: NonZeroUsize = NonZeroUsize::MAX;
 
 struct Work {
-    camera: Camera,
+    exposure: [Camera; 2],
     order: PictureOrder,
     done: u32,
 }
@@ -37,6 +37,19 @@ pub struct FilamentRenderer {
 
 fn error(what: impl Into<String>) -> RenderError {
     RenderError(what.into())
+}
+
+/// The camera part of the way through the exposure. Within one frame it moves
+/// so little that a straight line is exact enough.
+fn camera_within([open, close]: &[Camera; 2], t: f32) -> Camera {
+    let mix = |a: f32, b: f32| a + (b - a) * t;
+    Camera {
+        eye: open.eye.lerp(close.eye, t),
+        target: open.target.lerp(close.target, t),
+        focal_length_mm: mix(open.focal_length_mm, close.focal_length_mm),
+        focus_distance_m: mix(open.focus_distance_m, close.focus_distance_m),
+        ..*open
+    }
 }
 
 fn camera_for(camera: &Camera, s: Sample) -> LkCamera {
@@ -190,9 +203,9 @@ impl FilamentRenderer {
         if work.done < samples {
             let s = sample(work.done);
             let sun = sun_direction(self.sun, s.sun).to_array();
+            let camera = camera_within(&work.exposure, s.moment);
             // SAFETY: a picture is started and both pointers live through the call.
-            let ok =
-                unsafe { ffi::lk_picture_pass(engine, &camera_for(&work.camera, s), sun.as_ptr()) };
+            let ok = unsafe { ffi::lk_picture_pass(engine, &camera_for(&camera, s), sun.as_ptr()) };
             if ok == 0 {
                 return Err(error("A pass of the picture failed."));
             }
@@ -264,7 +277,11 @@ impl Renderer for FilamentRenderer {
         Ok(if drawn == 1 { Drawn::Yes } else { Drawn::Skipped })
     }
 
-    fn picture_start(&mut self, camera: &Camera, order: PictureOrder) -> Result<(), RenderError> {
+    fn picture_start(
+        &mut self,
+        exposure: &[Camera; 2],
+        order: PictureOrder,
+    ) -> Result<(), RenderError> {
         self.picture_cancel();
         // SAFETY: the engine is alive; the size was checked by the session.
         let ok =
@@ -272,7 +289,7 @@ impl Renderer for FilamentRenderer {
         if ok == 0 {
             return Err(error("There is not enough graphics memory for this picture."));
         }
-        self.work = Some(Work { camera: *camera, order, done: 0 });
+        self.work = Some(Work { exposure: *exposure, order, done: 0 });
         Ok(())
     }
 

@@ -9,10 +9,11 @@
 use glam::Vec3;
 use lokara_application::ports::{Picture, PictureOrder, RenderError, Renderer, Surface};
 use lokara_application::session::{Phase, Session};
+use lokara_domain::camera::Camera;
 use lokara_domain::quality::DeviceQuality;
 use lokara_domain::scene::Scene;
 use lokara_render_filament::{Backend, FilamentRenderer, INVISIBLE};
-use lokara_world::clearing::{ClearingSettings, clearing_with_test_pictures};
+use lokara_world::clearing::{ClearingSettings, WALK_SECONDS, clearing_with_test_pictures, walk};
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -101,7 +102,8 @@ fn the_sun_in_the_sky_is_where_the_light_comes_from() {
     // Straight to the renderer: the orbit control does not look this far up.
     let mut r = FilamentRenderer::new(backend()).unwrap();
     r.load(&scene).unwrap();
-    r.picture_start(&scene.camera, PictureOrder { width: 320, height: 180, samples: 1 }).unwrap();
+    r.picture_start(&[scene.camera; 2], PictureOrder { width: 320, height: 180, samples: 1 })
+        .unwrap();
     let p = r.picture_step().unwrap().unwrap();
     save("towards_sun", &p);
     let light = |x0: u32, x1: u32, y0: u32, y1: u32| {
@@ -131,6 +133,57 @@ fn more_passes_change_edges_not_the_light() {
     let change = (mean(&one, 0..180) - mean(&many, 0..180)).abs().max_element();
     assert!(change < 3.0, "the light changed by {change}");
     assert!(difference(&one, &many) > 0.5, "passes make no difference");
+}
+
+#[test]
+fn a_moving_camera_blurs_and_a_resting_one_does_not() {
+    let _one = alone();
+    let scene = place();
+    let mut r = FilamentRenderer::new(backend()).unwrap();
+    r.load(&scene).unwrap();
+    let mut draw = |exposure: [Camera; 2]| {
+        r.picture_start(&exposure, PictureOrder { width: 320, height: 180, samples: 16 }).unwrap();
+        loop {
+            if let Some(p) = r.picture_step().unwrap() {
+                break p;
+            }
+        }
+    };
+    let here = scene.camera;
+    let mut there = here;
+    there.target += Vec3::new(0.35, 0.0, -0.25);
+    let (still, moving) = (draw([here; 2]), draw([here, there]));
+    save("motion_blur", &moving);
+    // Blur takes away the difference between neighbours on a line.
+    let detail = |p: &Picture| {
+        p.pixels
+            .as_chunks::<4>()
+            .0
+            .windows(2)
+            .map(|w| u64::from(w[0][1].abs_diff(w[1][1])))
+            .sum::<u64>()
+    };
+    let (sharp, soft) = (detail(&still), detail(&moving));
+    assert!(soft * 10 < sharp * 8, "still {sharp}, moving {soft}");
+}
+
+#[test]
+fn the_whole_walk_shows_sky_land_and_rock() {
+    let _one = alone();
+    let settings = ClearingSettings::default();
+    let (scene, walk) = (place(), walk(settings).unwrap());
+    let mut r = FilamentRenderer::new(backend()).unwrap();
+    r.load(&scene).unwrap();
+    for i in 0..5u8 {
+        let camera = walk.at(f32::from(i) / 4.0 * WALK_SECONDS, scene.ground.as_ref());
+        r.picture_start(&[camera; 2], PictureOrder { width: 320, height: 180, samples: 1 })
+            .unwrap();
+        let p = r.picture_step().unwrap().unwrap();
+        save(&format!("walk_{i}"), &p);
+        let (sky, land) = (mean(&p, 0..8), mean(&p, 120..180));
+        assert!(sky.z > sky.x, "no blue sky in part {i}: {sky}");
+        assert!(land.x > land.z, "no land in part {i}: {land}");
+    }
 }
 
 #[test]

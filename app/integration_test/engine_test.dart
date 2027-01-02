@@ -5,6 +5,9 @@ import 'package:integration_test/integration_test.dart';
 import 'package:lokara/app.dart';
 import 'package:lokara/core/engine/engine_client.dart';
 import 'package:lokara/core/engine/engine_providers.dart';
+import 'package:lokara/core/film/film_client.dart';
+import 'package:lokara/core/film/film_providers.dart';
+import 'package:lokara/features/film/state/film_notifier.dart';
 import 'package:material_ui/material_ui.dart';
 
 /// The whole chain on real Android: Flutter, Kotlin, Rust and Filament.
@@ -70,6 +73,36 @@ void main() {
         bytes[i] >> 4 << 8 | bytes[i + 1] >> 4 << 4 | bytes[i + 2] >> 4,
     };
     expect(colours.length, greaterThan(20), reason: 'an empty picture');
+
+    // A real film of two pieces, then again from what was kept.
+    final film = all.read(filmClientProvider);
+    Future<FilmProgress> make() async {
+      await film.start(width: 160, height: 90, samples: 1, seconds: 2.5);
+      await until(
+        tester,
+        'the film',
+        () => !film.progress!.step.isWorking,
+        seconds: 180,
+      );
+      final p = film.progress!;
+      step('film ${p.step.name}, ${p.framesDrawn} drawn, ${p.problem}');
+      expect(p.step, FilmStep.done, reason: p.problem);
+      return p;
+    }
+
+    final first = await make();
+    expect((first.framesDrawn, first.pieces), (60, 2));
+    final facts = await film.look(first.file!);
+    debugPrint(
+      'The film holds ${facts.frames} frames, ${facts.seconds} s, '
+      '${facts.width}x${facts.height}, ${facts.bytes} bytes',
+    );
+    expect((facts.frames, facts.width, facts.height), (60, 160, 90));
+    expect(facts.seconds, closeTo(2.5, 0.05));
+    expect(facts.poster.length, greaterThan(2000), reason: 'an empty frame');
+    final again = await make();
+    expect((again.framesDrawn, again.piecesReused), (0, 2));
+    expect(await film.saveToGallery(again.file!), startsWith('content://'));
 
     const channel = MethodChannel('app.lokara.studio/device');
     expect(await channel.invokeMapMethod<String, Object?>('read'), isNotEmpty);

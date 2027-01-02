@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 import 'dart:ui' show Size;
 
@@ -8,6 +9,8 @@ import 'package:lokara/app.dart';
 import 'package:lokara/core/device/device_info.dart';
 import 'package:lokara/core/engine/engine_client.dart';
 import 'package:lokara/core/engine/engine_providers.dart';
+import 'package:lokara/core/film/film_client.dart';
+import 'package:lokara/core/film/film_providers.dart';
 
 const readyStatus = EngineStatus(
   phase: EnginePhase.ready,
@@ -95,6 +98,76 @@ class FakeScreen implements EngineScreen {
   Future<void> close() async => calls.add('close');
 }
 
+FilmProgress filmAt(
+  FilmStep step, {
+  int ready = 0,
+  int drawn = 0,
+  int reused = 0,
+}) => FilmProgress(
+  step: step,
+  problem: step == FilmStep.failed ? 'The storage is full.' : null,
+  frames: 240,
+  framesReady: ready,
+  framesDrawn: drawn,
+  pieces: 5,
+  piecesReused: reused,
+  drawingSeconds: drawn * 0.5,
+  secondsLeft: step == FilmStep.drawing ? 200 : null,
+  file: step == FilmStep.done ? '/films/a.mp4' : null,
+);
+
+class FakeFilm implements FilmClient {
+  final calls = <String>[];
+  Object? startFails;
+  Object? saveFails;
+
+  @override
+  FilmProgress? progress;
+
+  @override
+  Future<void> start({
+    required int width,
+    required int height,
+    required int samples,
+    required double seconds,
+  }) async {
+    calls.add('start ${width}x$height $samples $seconds');
+    if (startFails case final e?) throw e;
+    progress = filmAt(FilmStep.checking);
+  }
+
+  @override
+  void stop() => calls.add('stop');
+
+  @override
+  Future<FilmFacts> look(String file) async {
+    calls.add('look $file');
+    return FilmFacts(
+      frames: 240,
+      seconds: 10,
+      width: 1280,
+      height: 720,
+      bytes: 5 * 1024 * 1024,
+      poster: base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
+      ),
+    );
+  }
+
+  @override
+  Future<String> saveToGallery(String file) async {
+    calls.add('save');
+    if (saveFails case final e?) throw e;
+    return 'content://film/1';
+  }
+
+  @override
+  Future<void> play(String address) async => calls.add('play $address');
+
+  @override
+  Future<void> keepAwake({required bool on}) async => calls.add('awake $on');
+}
+
 class FakeDevice implements DeviceReader {
   @override
   Future<DeviceInfo> read() async => const DeviceInfo(
@@ -110,6 +183,7 @@ class FakeDevice implements DeviceReader {
 class TestApp {
   final engine = FakeEngine();
   final screen = FakeScreen();
+  final film = FakeFilm();
 
   Future<void> start(WidgetTester tester) async {
     await tester.pumpWidget(
@@ -118,6 +192,7 @@ class TestApp {
           engineClientProvider.overrideWithValue(engine),
           engineScreenProvider.overrideWithValue(screen),
           deviceReaderProvider.overrideWithValue(FakeDevice()),
+          filmClientProvider.overrideWithValue(film),
         ],
         child: const LokaraApp(),
       ),

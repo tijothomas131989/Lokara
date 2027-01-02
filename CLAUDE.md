@@ -18,6 +18,8 @@ engine/    Rust
   application/      use cases and the ports they need (Renderer)
   world/            generators: land, rocks, sky
   render_filament/  the only crate that knows Filament (shim/ is C++)
+  storage/          finished film pieces as crash-safe files
+  video/            Android's own video encoder and MP4 writer
   bridge/           what Flutter and Android may call; translates only
 scripts/   build, test and check; CI runs the same files
 ```
@@ -41,7 +43,7 @@ cd app && flutter build apk --release --target-platform android-arm64
 - No patchwork: fix causes, not symptoms. No dead buttons, no pages that only pretend.
 - Colours live in `app/lib/core/design_system/theme/` only. A page's title stands in the top bar only.
 - Touch targets 48 dp or more; pages must survive 200 % text.
-- `unsafe` only in `render_filament` and `bridge`, each use with a SAFETY comment.
+- `unsafe` only in `render_filament`, `video` and `bridge`, each use with a SAFETY comment.
 - No `unwrap`, `expect` or `panic` outside tests. Imported files are hostile until checked.
 - Nothing slow in `main()` or `onCreate`. The release app asks for no permissions.
 - Never call a picture photorealistic, or a stand-in finished, when it is not.

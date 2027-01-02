@@ -4,7 +4,9 @@
 # Writes the log and screenshots to out/emulator. Needs /dev/kvm.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-api="${1:-34}"
+# On the Android 14 image the system restarts the app's screen soon after the
+# first boot, and the test tool then loses its connection.
+api="${1:-35}"
 sdk="${ANDROID_HOME:?}"
 export LOKARA_ABIS=x86_64
 export PATH="$sdk/platform-tools:$sdk/emulator:$sdk/cmdline-tools/latest/bin:$PATH"
@@ -46,10 +48,11 @@ echo "Emulator is ready after ${SECONDS}s."
 # Written down as it happens, so that it survives a crash of the emulator.
 adb logcat -v time > "$out/logcat.txt" 2>&1 &
 logcat=$!
-# A picture of the screen every few seconds, to see what the test saw.
+# A picture of the screen every few seconds while LOKARA is in front.
 (
     i=0
-    while sleep 4; do
+    while sleep 3; do
+        timeout 10 adb shell dumpsys window 2>/dev/null | grep mCurrentFocus | grep -q app.lokara.studio || continue
         i=$((i + 1))
         timeout 10 adb exec-out screencap -p > "$out/$(printf %03d "$i").png" 2>/dev/null || true
     done

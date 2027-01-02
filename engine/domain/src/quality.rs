@@ -1,6 +1,8 @@
 //! Device quality (the live view) and render quality (the film) are two
 //! separate settings: see C2 in the master plan.
 
+pub const MAX_SAMPLES: u32 = 256;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum DeviceQuality {
     Low,

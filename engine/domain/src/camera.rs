@@ -33,6 +33,12 @@ impl Camera {
         }
     }
 
+    /// Lifts the eye when it would be in the ground.
+    pub fn keep_above(&mut self, ground: &HeightGrid) {
+        let lowest = ground.at(Vec2::new(self.eye.x, self.eye.z)) + EYE_CLEARANCE_M;
+        self.eye.y = self.eye.y.max(lowest);
+    }
+
     pub fn is_valid(&self) -> bool {
         self.eye.is_finite()
             && self.target.is_finite()
@@ -134,16 +140,13 @@ impl Orbit {
     pub fn apply_to(&self, lens: &Camera, ground: Option<&HeightGrid>) -> Camera {
         let (sin_p, cos_p) = (libm::sinf(self.pitch), libm::cosf(self.pitch));
         let offset = Vec3::new(libm::sinf(self.yaw) * cos_p, sin_p, libm::cosf(self.yaw) * cos_p);
-        let mut eye = self.target + offset * self.distance;
+        let eye = self.target + offset * self.distance;
+        let mut camera = Camera { eye, target: self.target, ..*lens };
         if let Some(g) = ground {
-            eye.y = eye.y.max(g.at(Vec2::new(eye.x, eye.z)) + EYE_CLEARANCE_M);
+            camera.keep_above(g);
         }
-        Camera {
-            eye,
-            target: self.target,
-            focus_distance_m: eye.distance(self.target).max(0.1),
-            ..*lens
-        }
+        camera.focus_distance_m = camera.eye.distance(camera.target).max(0.1);
+        camera
     }
 }
 

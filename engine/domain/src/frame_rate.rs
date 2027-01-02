@@ -21,6 +21,18 @@ impl FrameRate {
         (n >= d && n <= 240 * d).then_some(Self { numerator, denominator })
     }
 
+    pub fn numerator(self) -> u32 {
+        self.numerator
+    }
+
+    pub fn denominator(self) -> u32 {
+        self.denominator
+    }
+
+    pub fn frames_per_second(self) -> f64 {
+        f64::from(self.numerator) / f64::from(self.denominator)
+    }
+
     /// Start of a frame in nanoseconds, always calculated from frame zero.
     pub fn frame_start_ns(self, frame: u64) -> u64 {
         let ns = u128::from(frame) * 1_000_000_000 * u128::from(self.denominator)

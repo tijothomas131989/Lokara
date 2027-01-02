@@ -1,0 +1,23 @@
+[package]
+name = "lokara_video"
+description = "The phone's own video encoder. Implements the application's ports."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+lokara_application.workspace = true
+lokara_domain.workspace = true
+
+# Android's encoder is a C interface.
+[lints.rust]
+unsafe_code = "allow"
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+undocumented_unsafe_blocks = "deny"

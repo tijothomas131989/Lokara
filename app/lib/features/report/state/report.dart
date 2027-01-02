@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/device/device_info.dart';
 import '../../../core/engine/engine_client.dart';
 import '../../../core/engine/engine_providers.dart';
+import '../../film/state/film_notifier.dart';
 import '../../picture/state/picture_notifier.dart';
 
 /// What was measured so far. Nothing here is estimated: what has not been
@@ -14,6 +15,7 @@ class Report {
     required this.quality,
     this.device,
     this.picture,
+    this.film,
   });
 
   static const notMeasured = 'Not measured yet';
@@ -23,6 +25,7 @@ class Report {
   final EngineStatus status;
   final EngineQuality quality;
   final MadePicture? picture;
+  final FilmState? film;
 
   Map<String, Map<String, String>> get sections {
     final d = device;
@@ -64,6 +67,27 @@ class Report {
             ? notMeasured
             : '${p.seconds.toStringAsFixed(1)} s for ${p.effort.samples} passes',
       },
+      'Film': _filmLines(),
+    };
+  }
+
+  Map<String, String> _filmLines() {
+    final f = film?.progress;
+    if (f == null) return {'10 seconds': notMeasured};
+    final facts = film!.facts;
+    return {
+      'Setting': film!.effort.label,
+      'State': f.problem ?? f.step.name,
+      'Frames drawn now': '${f.framesDrawn} of ${f.frames}',
+      'Each frame': f.framesDrawn == 0
+          ? notMeasured
+          : '${(f.drawingSeconds / f.framesDrawn).toStringAsFixed(2)} s',
+      'Pieces used again': '${f.piecesReused} of ${f.pieces}',
+      if (facts != null)
+        'File':
+            '${facts.frames} frames, ${facts.seconds.toStringAsFixed(2)} s, '
+            '${facts.width} × ${facts.height}, '
+            '${(facts.bytes / (1024 * 1024)).toStringAsFixed(1)} MB',
     };
   }
 
@@ -85,5 +109,6 @@ final reportProvider = Provider.autoDispose<Report>((ref) {
     status: ref.watch(engineStatusProvider).value ?? client.status,
     quality: ref.watch(qualityProvider),
     picture: ref.watch(pictureProvider).value,
+    film: ref.watch(filmProvider),
   );
 });

@@ -17,12 +17,14 @@ pub struct Sample {
     pub lens: [f32; 2],
     /// On the sun's disc, inside a circle of radius 1.
     pub sun: [f32; 2],
+    /// Within the time the shutter is open, 0 to 1.
+    pub moment: f32,
 }
 
-/// Evenly spread points in six dimensions.
+/// Evenly spread points in seven dimensions.
 fn spread(index: u32, dimension: i32) -> f32 {
-    // Root of x^7 = x + 1, which generalises the golden ratio to 6 dimensions.
-    const ROOT: f64 = 1.112_775_684_278_705_6;
+    // Root of x^8 = x + 1, which generalises the golden ratio to 7 dimensions.
+    const ROOT: f64 = 1.096_981_557_798_559_8;
     let step = libm::pow(1.0 / ROOT, f64::from(dimension + 1));
     let v = 0.5 + step * f64::from(index);
     (v - libm::floor(v)) as f32
@@ -36,9 +38,14 @@ fn disc(a: f32, b: f32) -> [f32; 2] {
 pub fn sample(index: u32) -> Sample {
     let u = |d| spread(index, d);
     if index == 0 {
-        return Sample { pixel: [0.0; 2], lens: [0.0; 2], sun: [0.0; 2] };
+        return Sample { pixel: [0.0; 2], lens: [0.0; 2], sun: [0.0; 2], moment: 0.0 };
     }
-    Sample { pixel: [u(0) - 0.5, u(1) - 0.5], lens: disc(u(2), u(3)), sun: disc(u(4), u(5)) }
+    Sample {
+        pixel: [u(0) - 0.5, u(1) - 0.5],
+        lens: disc(u(2), u(3)),
+        sun: disc(u(4), u(5)),
+        moment: u(6),
+    }
 }
 
 pub fn sun_direction(centre: Vec3, offset: [f32; 2]) -> Vec3 {

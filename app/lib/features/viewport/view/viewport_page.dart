@@ -7,6 +7,7 @@ import '../../../core/design_system/widgets/notices.dart';
 import '../../../core/engine/engine_client.dart';
 import '../../../core/engine/engine_problem_text.dart';
 import '../../../core/engine/engine_providers.dart';
+import '../../film/state/film_notifier.dart';
 import 'engine_view.dart';
 
 class ViewportPage extends ConsumerStatefulWidget {
@@ -68,6 +69,7 @@ class _Controls extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final speed = ref.watch(engineStatusProvider.select((s) => s.value?.speed));
+    final filming = ref.watch(filmProvider.select((f) => f.isWorking));
     return ColoredBox(
       color: context.colors.overlay,
       child: SafeArea(
@@ -78,7 +80,9 @@ class _Controls extends ConsumerWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                speed == null
+                filming
+                    ? 'Standing still while the film is made'
+                    : speed == null
                     ? 'Measuring speed…'
                     : '${speed.averageFps.toStringAsFixed(0)} pictures per second',
                 textAlign: TextAlign.center,

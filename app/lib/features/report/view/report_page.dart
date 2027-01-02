@@ -20,8 +20,8 @@ class ReportPage extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Text(
-            'Move around in the 3D View for a minute and draw a Final Picture '
-            'first. Then copy this and send it.',
+            'Move around in the 3D View for a minute, draw a Final Picture and '
+            'make a Film first. Then copy this and send it.',
             textAlign: TextAlign.center,
             style: context.texts.bodyMedium,
           ),

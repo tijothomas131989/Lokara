@@ -39,7 +39,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.13.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -630997585;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -201032432;
 
 // Section: executor
 
@@ -100,6 +100,35 @@ fn wire__crate__api__engine__engine_version_impl(
             deserializer.end();
             transform_result_sse::<_, ()>((move || {
                 let output_ok = Ok::<_, ()>(crate::api::engine::engine_version())?;
+                std::result::Result::Ok(output_ok)
+            })())
+        },
+    )
+}
+fn wire__crate__api__film__film_progress_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "film_progress",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>(crate::api::film::film_progress())?;
                 std::result::Result::Ok(output_ok)
             })())
         },
@@ -269,6 +298,70 @@ fn wire__crate__api__engine__start_engine_impl(
                     std::result::Result::Ok(output_ok)
                 })())
             }
+        },
+    )
+}
+fn wire__crate__api__film__start_film_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "start_film",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_order = <crate::api::film::FilmOrder>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, crate::api::engine::EngineProblem>((move || {
+                    let output_ok = crate::api::film::start_film(api_order)?;
+                    std::result::Result::Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
+fn wire__crate__api__film__stop_film_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "stop_film",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            deserializer.end();
+            transform_result_sse::<_, ()>((move || {
+                let output_ok = Ok::<_, ()>({
+                    crate::api::film::stop_film();
+                })?;
+                std::result::Result::Ok(output_ok)
+            })())
         },
     )
 }
@@ -458,6 +551,68 @@ impl SseDecode for f64 {
     }
 }
 
+impl SseDecode for crate::api::film::FilmOrder {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_folder = <String>::sse_decode(deserializer);
+        let mut var_width = <u32>::sse_decode(deserializer);
+        let mut var_height = <u32>::sse_decode(deserializer);
+        let mut var_samples = <u32>::sse_decode(deserializer);
+        let mut var_seconds = <f64>::sse_decode(deserializer);
+        return crate::api::film::FilmOrder {
+            folder: var_folder,
+            width: var_width,
+            height: var_height,
+            samples: var_samples,
+            seconds: var_seconds,
+        };
+    }
+}
+
+impl SseDecode for crate::api::film::FilmProgress {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_step = <crate::api::film::FilmStep>::sse_decode(deserializer);
+        let mut var_problem = <Option<String>>::sse_decode(deserializer);
+        let mut var_frames = <u32>::sse_decode(deserializer);
+        let mut var_framesReady = <u32>::sse_decode(deserializer);
+        let mut var_framesDrawn = <u32>::sse_decode(deserializer);
+        let mut var_pieces = <u32>::sse_decode(deserializer);
+        let mut var_piecesReused = <u32>::sse_decode(deserializer);
+        let mut var_drawingSeconds = <f64>::sse_decode(deserializer);
+        let mut var_secondsLeft = <Option<f64>>::sse_decode(deserializer);
+        let mut var_file = <Option<String>>::sse_decode(deserializer);
+        return crate::api::film::FilmProgress {
+            step: var_step,
+            problem: var_problem,
+            frames: var_frames,
+            frames_ready: var_framesReady,
+            frames_drawn: var_framesDrawn,
+            pieces: var_pieces,
+            pieces_reused: var_piecesReused,
+            drawing_seconds: var_drawingSeconds,
+            seconds_left: var_secondsLeft,
+            file: var_file,
+        };
+    }
+}
+
+impl SseDecode for crate::api::film::FilmStep {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut inner = <i32>::sse_decode(deserializer);
+        return match inner {
+            0 => crate::api::film::FilmStep::Checking,
+            1 => crate::api::film::FilmStep::Drawing,
+            2 => crate::api::film::FilmStep::Joining,
+            3 => crate::api::film::FilmStep::Done,
+            4 => crate::api::film::FilmStep::Stopped,
+            5 => crate::api::film::FilmStep::Failed,
+            _ => unreachable!("Invalid variant for FilmStep: {}", inner),
+        };
+    }
+}
+
 impl SseDecode for crate::api::engine::FinishedPicture {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -515,6 +670,28 @@ impl SseDecode for Option<crate::api::engine::EngineSpeed> {
     }
 }
 
+impl SseDecode for Option<f64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<f64>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::film::FilmProgress> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::film::FilmProgress>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for u32 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -543,9 +720,10 @@ fn pde_ffi_dispatcher_primary_impl(
 ) {
     // Codec=Pde (Serialization + dispatch), see doc to use other codecs
     match func_id {
-        3 => wire__crate__api__engine__load_clearing_impl(port, ptr, rust_vec_len, data_len),
-        4 => wire__crate__api__engine__make_picture_impl(port, ptr, rust_vec_len, data_len),
-        7 => wire__crate__api__engine__start_engine_impl(port, ptr, rust_vec_len, data_len),
+        4 => wire__crate__api__engine__load_clearing_impl(port, ptr, rust_vec_len, data_len),
+        5 => wire__crate__api__engine__make_picture_impl(port, ptr, rust_vec_len, data_len),
+        8 => wire__crate__api__engine__start_engine_impl(port, ptr, rust_vec_len, data_len),
+        9 => wire__crate__api__film__start_film_impl(port, ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -560,10 +738,12 @@ fn pde_ffi_dispatcher_sync_impl(
     match func_id {
         1 => wire__crate__api__engine__engine_status_impl(ptr, rust_vec_len, data_len),
         2 => wire__crate__api__engine__engine_version_impl(ptr, rust_vec_len, data_len),
-        5 => wire__crate__api__engine__set_engine_quality_impl(ptr, rust_vec_len, data_len),
-        6 => wire__crate__api__engine__slide_view_impl(ptr, rust_vec_len, data_len),
-        8 => wire__crate__api__engine__turn_view_impl(ptr, rust_vec_len, data_len),
-        9 => wire__crate__api__engine__zoom_view_impl(ptr, rust_vec_len, data_len),
+        3 => wire__crate__api__film__film_progress_impl(ptr, rust_vec_len, data_len),
+        6 => wire__crate__api__engine__set_engine_quality_impl(ptr, rust_vec_len, data_len),
+        7 => wire__crate__api__engine__slide_view_impl(ptr, rust_vec_len, data_len),
+        10 => wire__crate__api__film__stop_film_impl(ptr, rust_vec_len, data_len),
+        11 => wire__crate__api__engine__turn_view_impl(ptr, rust_vec_len, data_len),
+        12 => wire__crate__api__engine__zoom_view_impl(ptr, rust_vec_len, data_len),
         _ => unreachable!(),
     }
 }
@@ -705,6 +885,76 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::engine::EngineStatus>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::film::FilmOrder {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.folder.into_into_dart().into_dart(),
+            self.width.into_into_dart().into_dart(),
+            self.height.into_into_dart().into_dart(),
+            self.samples.into_into_dart().into_dart(),
+            self.seconds.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::film::FilmOrder {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::film::FilmOrder>
+    for crate::api::film::FilmOrder
+{
+    fn into_into_dart(self) -> crate::api::film::FilmOrder {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::film::FilmProgress {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.step.into_into_dart().into_dart(),
+            self.problem.into_into_dart().into_dart(),
+            self.frames.into_into_dart().into_dart(),
+            self.frames_ready.into_into_dart().into_dart(),
+            self.frames_drawn.into_into_dart().into_dart(),
+            self.pieces.into_into_dart().into_dart(),
+            self.pieces_reused.into_into_dart().into_dart(),
+            self.drawing_seconds.into_into_dart().into_dart(),
+            self.seconds_left.into_into_dart().into_dart(),
+            self.file.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::film::FilmProgress
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::film::FilmProgress>
+    for crate::api::film::FilmProgress
+{
+    fn into_into_dart(self) -> crate::api::film::FilmProgress {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::film::FilmStep {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        match self {
+            Self::Checking => 0.into_dart(),
+            Self::Drawing => 1.into_dart(),
+            Self::Joining => 2.into_dart(),
+            Self::Done => 3.into_dart(),
+            Self::Stopped => 4.into_dart(),
+            Self::Failed => 5.into_dart(),
+            _ => unreachable!(),
+        }
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive for crate::api::film::FilmStep {}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::film::FilmStep> for crate::api::film::FilmStep {
+    fn into_into_dart(self) -> crate::api::film::FilmStep {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::engine::FinishedPicture {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
@@ -839,6 +1089,53 @@ impl SseEncode for f64 {
     }
 }
 
+impl SseEncode for crate::api::film::FilmOrder {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <String>::sse_encode(self.folder, serializer);
+        <u32>::sse_encode(self.width, serializer);
+        <u32>::sse_encode(self.height, serializer);
+        <u32>::sse_encode(self.samples, serializer);
+        <f64>::sse_encode(self.seconds, serializer);
+    }
+}
+
+impl SseEncode for crate::api::film::FilmProgress {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::film::FilmStep>::sse_encode(self.step, serializer);
+        <Option<String>>::sse_encode(self.problem, serializer);
+        <u32>::sse_encode(self.frames, serializer);
+        <u32>::sse_encode(self.frames_ready, serializer);
+        <u32>::sse_encode(self.frames_drawn, serializer);
+        <u32>::sse_encode(self.pieces, serializer);
+        <u32>::sse_encode(self.pieces_reused, serializer);
+        <f64>::sse_encode(self.drawing_seconds, serializer);
+        <Option<f64>>::sse_encode(self.seconds_left, serializer);
+        <Option<String>>::sse_encode(self.file, serializer);
+    }
+}
+
+impl SseEncode for crate::api::film::FilmStep {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(
+            match self {
+                crate::api::film::FilmStep::Checking => 0,
+                crate::api::film::FilmStep::Drawing => 1,
+                crate::api::film::FilmStep::Joining => 2,
+                crate::api::film::FilmStep::Done => 3,
+                crate::api::film::FilmStep::Stopped => 4,
+                crate::api::film::FilmStep::Failed => 5,
+                _ => {
+                    unimplemented!("");
+                }
+            },
+            serializer,
+        );
+    }
+}
+
 impl SseEncode for crate::api::engine::FinishedPicture {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -882,6 +1179,26 @@ impl SseEncode for Option<crate::api::engine::EngineSpeed> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::engine::EngineSpeed>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<f64> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <f64>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::film::FilmProgress> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::film::FilmProgress>::sse_encode(value, serializer);
         }
     }
 }

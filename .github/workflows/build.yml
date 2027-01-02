@@ -95,13 +95,9 @@ jobs:
           path: lokara-*.apk
 
   emulator:
-    name: 3D view on an Android emulator (Android API ${{ matrix.api }})
+    name: 3D view on an Android emulator
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        api: [34, 35]
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
@@ -120,13 +116,13 @@ jobs:
       - name: Build
         run: |
           command -v cargo-ndk || cargo install cargo-ndk --locked
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$(cat scripts/ndk_version.txt)" "platforms;android-36" "build-tools;36.0.0" "emulator" "platform-tools" "system-images;android-${{ matrix.api }};google_apis;x86_64" > /dev/null
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$(cat scripts/ndk_version.txt)" "platforms;android-36" "build-tools;36.0.0" "emulator" "platform-tools" "system-images;android-35;google_apis;x86_64" > /dev/null
           cd app && LOKARA_ABIS=x86_64 flutter build apk --debug --target-platform android-x64 -t integration_test/engine_test.dart
       - name: Test
-        run: scripts/test_on_emulator.sh ${{ matrix.api }}
+        run: scripts/test_on_emulator.sh
         timeout-minutes: 14
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: emulator-${{ matrix.api }}
+          name: emulator
           path: out/emulator

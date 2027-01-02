@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["domain", "application", "world", "render_filament", "bridge"]
+members = ["domain", "application", "world", "render_filament", "storage", "video", "bridge"]
 
 [workspace.package]
 version = "0.1.0"
@@ -13,7 +13,11 @@ lokara_domain = { path = "domain" }
 lokara_application = { path = "application" }
 lokara_world = { path = "world" }
 lokara_render_filament = { path = "render_filament" }
+lokara_storage = { path = "storage" }
+lokara_video = { path = "video" }
 # Shared versions. Each one is in docs/LICENCES.md.
+# Recognises unchanged film pieces. "pure": no C or assembly to build.
+blake3 = { version = "1", default-features = false, features = ["pure"] }
 glam = { version = "0.34", default-features = false, features = ["libm"] }
 libm = "0.2"
 

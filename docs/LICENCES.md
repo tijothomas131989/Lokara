@@ -13,6 +13,7 @@ Allowed: Apache-2.0, MIT, BSD, ISC, Zlib, CC0; OFL for fonts. Ask the owner firs
 | `go_router` | 18.2 | BSD-3-Clause | Routes |
 | `flutter_rust_bridge` | 2.13.0 | MIT | Flutter ↔ Rust |
 | Google Filament | 1.82.0 | Apache-2.0 | 3D drawing |
+| `blake3` | 1 | CC0-1.0 or Apache-2.0 | Recognises unchanged film pieces |
 | `glam` | 0.34 | MIT or Apache-2.0 | Mathematics |
 | `libm` | 0.2 | MIT | Mathematics, same result on every device |
 | Inter | 2020 | OFL-1.1 | Text |

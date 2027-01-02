@@ -1,11 +1,12 @@
 //! The live 3D view: one thread owns the renderer, everyone else sends it
 //! messages. No lock is ever held while drawing.
 
+use crate::fingerprint::{Fingerprint, of_scene};
 use crate::ports::{Drawn, Picture, PictureOrder, RenderError, Renderer, Surface};
 use lokara_domain::camera::{Camera, Orbit};
 use lokara_domain::frame_stats::{FrameStats, FrameSummary};
 use lokara_domain::ground::HeightGrid;
-use lokara_domain::quality::DeviceQuality;
+use lokara_domain::quality::{DeviceQuality, MAX_SAMPLES};
 use lokara_domain::scene::{Scene, SceneError, SceneSize};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -14,7 +15,6 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::JoinHandle;
 
 pub const MAX_PICTURE_SIDE: u32 = 4096;
-pub const MAX_SAMPLES: u32 = 256;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Phase {
@@ -51,6 +51,8 @@ pub enum SessionError {
     Scene(SceneError),
     Render(RenderError),
     BadRequest(&'static str),
+    /// A film is being made; changing the scene now would spoil it.
+    Filming,
     /// Something newer took its place.
     Cancelled,
     /// The render thread has ended.
@@ -63,6 +65,7 @@ impl core::fmt::Display for SessionError {
             Self::Scene(e) => write!(f, "The scene cannot be used. {e}"),
             Self::Render(e) => write!(f, "The 3D engine reported a problem. {e}"),
             Self::BadRequest(r) => f.write_str(r),
+            Self::Filming => f.write_str("A film is being made. Wait for it, or stop it first."),
             Self::Cancelled => f.write_str("The picture was cancelled."),
             Self::Closed => f.write_str("The 3D engine is not running."),
         }
@@ -81,7 +84,8 @@ enum Message {
     Tick,
     Gesture(Gesture),
     Quality(DeviceQuality),
-    Picture(PictureOrder, PictureReply),
+    /// Without cameras: what the live view shows at that moment.
+    Picture(Option<[Camera; 2]>, PictureOrder, PictureReply),
     Stop,
 }
 
@@ -91,8 +95,17 @@ struct Ticker {
     time_ns: AtomicU64,
 }
 
+/// What a film needs to know about the scene it is made from.
+pub struct SceneFacts {
+    pub fingerprint: Fingerprint,
+    pub ground: Option<HeightGrid>,
+    pub camera: Camera,
+}
+
 pub struct Session {
     sender: Sender<Message>,
+    facts: Mutex<Option<Arc<SceneFacts>>>,
+    filming: AtomicBool,
     ticker: Arc<Ticker>,
     status: Arc<Mutex<Status>>,
     thread: Option<JoinHandle<()>>,
@@ -133,7 +146,15 @@ impl Session {
             }
             // Dropping the receiver here makes every later call answer `Closed`.
         })?;
-        Ok(Self { sender, ticker, status, thread: Some(thread) })
+        let facts = Mutex::new(None);
+        Ok(Self {
+            sender,
+            facts,
+            filming: AtomicBool::new(false),
+            ticker,
+            status,
+            thread: Some(thread),
+        })
     }
 
     pub fn status(&self) -> Status {
@@ -143,7 +164,20 @@ impl Session {
     /// Checks the scene here, on the caller's thread, then hands it over.
     pub fn load(&self, scene: Scene) -> Result<(), SessionError> {
         let size = scene.check().map_err(SessionError::Scene)?;
-        self.ask(|reply| Message::Load(Box::new(scene), size, reply))?
+        let facts = SceneFacts {
+            fingerprint: of_scene(&scene),
+            ground: scene.ground.clone(),
+            camera: scene.camera,
+        };
+        // Held until the scene has changed, so no film can begin half way.
+        let mut slot = self.facts.lock().unwrap_or_else(PoisonError::into_inner);
+        if self.filming.load(Ordering::Acquire) {
+            return Err(SessionError::Filming);
+        }
+        *slot = None;
+        self.ask(|reply| Message::Load(Box::new(scene), size, reply))??;
+        *slot = Some(Arc::new(facts));
+        Ok(())
     }
 
     pub fn attach(&self, surface: Surface) -> Result<(), SessionError> {
@@ -180,6 +214,27 @@ impl Session {
     /// Waits for the finished picture; call it from a background thread.
     /// The live view stands still meanwhile, but can be closed at any time.
     pub fn picture(&self, order: PictureOrder) -> Result<Picture, SessionError> {
+        if self.filming.load(Ordering::Acquire) {
+            return Err(SessionError::Filming);
+        }
+        self.order(None, order)
+    }
+
+    /// Reserves the engine for one film. The live view may stay open.
+    pub fn film_seat(self: &Arc<Self>) -> Result<FilmSeat, SessionError> {
+        let slot = self.facts.lock().unwrap_or_else(PoisonError::into_inner);
+        let facts = slot.clone().ok_or(SessionError::BadRequest(NO_SCENE))?;
+        if self.filming.swap(true, Ordering::AcqRel) {
+            return Err(SessionError::Filming);
+        }
+        Ok(FilmSeat { session: self.clone(), facts })
+    }
+
+    fn order(
+        &self,
+        exposure: Option<[Camera; 2]>,
+        order: PictureOrder,
+    ) -> Result<Picture, SessionError> {
         let side = 16..=MAX_PICTURE_SIDE;
         if !side.contains(&order.width) || !side.contains(&order.height) {
             return Err(SessionError::BadRequest("A picture side must be 16 to 4096 pixels."));
@@ -187,13 +242,37 @@ impl Session {
         if !(1..=MAX_SAMPLES).contains(&order.samples) {
             return Err(SessionError::BadRequest("Use 1 to 256 samples."));
         }
-        self.ask(|reply| Message::Picture(order, reply))?
+        self.ask(|reply| Message::Picture(exposure, order, reply))?
     }
 
     fn ask<T>(&self, message: impl FnOnce(SyncSender<T>) -> Message) -> Result<T, SessionError> {
         let (reply, answer) = sync_channel(1);
         self.sender.send(message(reply)).map_err(|_| SessionError::Closed)?;
         answer.recv().map_err(|_| SessionError::Closed)
+    }
+}
+
+const NO_SCENE: &str = "No scene is loaded yet.";
+
+/// While this lives, the scene cannot change and nobody else gets pictures.
+pub struct FilmSeat {
+    session: Arc<Session>,
+    pub facts: Arc<SceneFacts>,
+}
+
+impl FilmSeat {
+    pub fn frame(
+        &self,
+        exposure: [Camera; 2],
+        order: PictureOrder,
+    ) -> Result<Picture, SessionError> {
+        self.session.order(Some(exposure), order)
+    }
+}
+
+impl Drop for FilmSeat {
+    fn drop(&mut self) {
+        self.session.filming.store(false, Ordering::Release);
     }
 }
 
@@ -299,7 +378,9 @@ impl RenderLoop {
                     s.quality = q;
                     s.speed = None;
                 }
-                Message::Picture(order, reply) => self.picture_start(order, reply),
+                Message::Picture(exposure, order, reply) => {
+                    self.picture_start(exposure, order, reply);
+                }
             }
         }
         self.picture_cancel();
@@ -385,14 +466,19 @@ impl RenderLoop {
         }
     }
 
-    fn picture_start(&mut self, order: PictureOrder, reply: PictureReply) {
+    fn picture_start(
+        &mut self,
+        exposure: Option<[Camera; 2]>,
+        order: PictureOrder,
+        reply: PictureReply,
+    ) {
         let Some(view) = &self.view else {
-            let _ = reply.send(Err(SessionError::BadRequest("No scene is loaded yet.")));
+            let _ = reply.send(Err(SessionError::BadRequest(NO_SCENE)));
             return;
         };
-        let camera = view.camera();
+        let exposure = exposure.unwrap_or([view.camera(); 2]);
         self.picture_cancel();
-        match self.renderer.picture_start(&camera, order) {
+        match self.renderer.picture_start(&exposure, order) {
             Ok(()) => self.picture = Some(reply),
             Err(e) => {
                 let _ = reply.send(Err(SessionError::Render(e)));

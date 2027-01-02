@@ -14,6 +14,8 @@ flutter_rust_bridge = "=2.13.0"
 lokara_application.workspace = true
 lokara_domain.workspace = true
 lokara_render_filament.workspace = true
+lokara_storage.workspace = true
+lokara_video.workspace = true
 lokara_world.workspace = true
 
 # Android's calls arrive as C pointers, and the generated file needs unsafe.

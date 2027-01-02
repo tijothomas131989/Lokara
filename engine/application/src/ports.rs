@@ -1,10 +1,13 @@
 //! What the application needs from the outside. Adapters implement these.
 
+use crate::fingerprint::Fingerprint;
 use core::fmt;
 use core::num::NonZeroUsize;
 use lokara_domain::camera::Camera;
+use lokara_domain::film::VideoFormat;
 use lokara_domain::quality::ViewSettings;
 use lokara_domain::scene::Scene;
+use std::path::Path;
 
 /// A place on the screen to draw into. The number is the platform's own window
 /// handle; only the renderer adapter gives it a meaning.
@@ -59,10 +62,75 @@ pub trait Renderer {
     fn set_view(&mut self, settings: &ViewSettings);
     fn draw(&mut self, camera: &Camera, time_ns: u64) -> Result<Drawn, RenderError>;
     /// Begins a picture drawn apart from the screen, averaged from many passes.
-    fn picture_start(&mut self, camera: &Camera, order: PictureOrder) -> Result<(), RenderError>;
+    /// The passes travel from the first camera to the second, which gives
+    /// motion blur; two equal cameras make a still.
+    fn picture_start(
+        &mut self,
+        exposure: &[Camera; 2],
+        order: PictureOrder,
+    ) -> Result<(), RenderError>;
     /// Draws one pass. Gives the picture after the last one. Passes are
     /// separate calls so the owner can answer the system in between.
     fn picture_step(&mut self) -> Result<Option<Picture>, RenderError>;
     /// Gives up an unfinished picture. Harmless when there is none.
     fn picture_cancel(&mut self);
+}
+
+/// One encoded frame.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Packet {
+    pub data: Vec<u8>,
+    /// A complete picture that needs no other frame.
+    pub whole: bool,
+}
+
+/// A finished piece of film, as the video encoder gave it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EncodedPiece {
+    /// What a decoder must know before the first frame. Pieces can be joined
+    /// only when this is equal.
+    pub setup: Vec<Vec<u8>>,
+    /// One for each frame, in the order they are shown.
+    pub packets: Vec<Packet>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CodecError(pub String);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct StoreError(pub String);
+
+/// The device's video encoder and film file writer.
+pub trait VideoCodec: Send + Sync {
+    /// Names encoder and settings: a different encoder makes different pieces.
+    fn identity(&self) -> String;
+    /// Every piece gets a fresh encoder, so no piece depends on another.
+    fn encoder(&self, format: &VideoFormat) -> Result<Box<dyn PieceEncoder>, CodecError>;
+    /// `setup` comes from the pieces. The file appears only when it is finished.
+    fn film(
+        &self,
+        file: &Path,
+        format: &VideoFormat,
+        setup: &[Vec<u8>],
+    ) -> Result<Box<dyn FilmFile>, CodecError>;
+}
+
+pub trait PieceEncoder {
+    fn push(&mut self, picture: &Picture) -> Result<(), CodecError>;
+    fn finish(self: Box<Self>) -> Result<EncodedPiece, CodecError>;
+}
+
+pub trait FilmFile {
+    fn add(&mut self, piece: &EncodedPiece) -> Result<(), CodecError>;
+    /// Dropping it without this leaves no file behind.
+    fn finish(self: Box<Self>) -> Result<(), CodecError>;
+}
+
+/// Finished pieces, kept until they are deleted. Losing one costs time, never
+/// work: it can be drawn again.
+pub trait PieceStore: Send + Sync {
+    /// The piece, or nothing when it is missing or damaged.
+    fn load(&self, id: &Fingerprint) -> Option<EncodedPiece>;
+    /// After this returns the piece survives a crash or an empty battery.
+    fn save(&self, id: &Fingerprint, piece: &EncodedPiece) -> Result<(), StoreError>;
 }

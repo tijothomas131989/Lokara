@@ -4,6 +4,7 @@
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
 import 'api/engine.dart';
+import 'api/film.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -69,7 +70,7 @@ class LokaraBridge
   String get codegenVersion => '2.13.0';
 
   @override
-  int get rustContentHash => -630997585;
+  int get rustContentHash => -201032432;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -84,6 +85,8 @@ abstract class LokaraBridgeApi extends BaseApi {
   EngineStatus crateApiEngineEngineStatus();
 
   String crateApiEngineEngineVersion();
+
+  FilmProgress? crateApiFilmFilmProgress();
 
   Future<void> crateApiEngineLoadClearing();
 
@@ -101,6 +104,10 @@ abstract class LokaraBridgeApi extends BaseApi {
     required EngineGraphics graphics,
     required EngineQuality quality,
   });
+
+  Future<void> crateApiFilmStartFilm({required FilmOrder order});
+
+  void crateApiFilmStopFilm();
 
   void crateApiEngineTurnView({required double dx, required double dy});
 
@@ -161,6 +168,28 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
       const TaskConstMeta(debugName: "engine_version", argNames: []);
 
   @override
+  FilmProgress? crateApiFilmFilmProgress() {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 3)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_opt_box_autoadd_film_progress,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiFilmFilmProgressConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiFilmFilmProgressConstMeta =>
+      const TaskConstMeta(debugName: "film_progress", argNames: []);
+
+  @override
   Future<void> crateApiEngineLoadClearing() {
     return handler.executeNormal(
       NormalTask(
@@ -169,7 +198,7 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 3,
+            funcId: 4,
             port: port_,
           );
         },
@@ -203,7 +232,7 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 4,
+            funcId: 5,
             port: port_,
           );
         },
@@ -230,7 +259,7 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_engine_quality(quality, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 5)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 6)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -257,7 +286,7 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_f_32(dx, serializer);
           sse_encode_f_32(dy, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 6)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 7)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -287,7 +316,7 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
-            funcId: 7,
+            funcId: 8,
             port: port_,
           );
         },
@@ -308,6 +337,56 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
   );
 
   @override
+  Future<void> crateApiFilmStartFilm({required FilmOrder order}) {
+    return handler.executeNormal(
+      NormalTask(
+        callFfi: (port_) {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_film_order(order, serializer);
+          pdeCallFfi(
+            generalizedFrbRustBinding,
+            serializer,
+            funcId: 9,
+            port: port_,
+          );
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: sse_decode_engine_problem,
+        ),
+        constMeta: kCrateApiFilmStartFilmConstMeta,
+        argValues: [order],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiFilmStartFilmConstMeta =>
+      const TaskConstMeta(debugName: "start_film", argNames: ["order"]);
+
+  @override
+  void crateApiFilmStopFilm() {
+    return handler.executeSync(
+      SyncTask(
+        callFfi: () {
+          final serializer = SseSerializer(generalizedFrbRustBinding);
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 10)!;
+        },
+        codec: SseCodec(
+          decodeSuccessData: sse_decode_unit,
+          decodeErrorData: null,
+        ),
+        constMeta: kCrateApiFilmStopFilmConstMeta,
+        argValues: [],
+        apiImpl: this,
+      ),
+    );
+  }
+
+  TaskConstMeta get kCrateApiFilmStopFilmConstMeta =>
+      const TaskConstMeta(debugName: "stop_film", argNames: []);
+
+  @override
   void crateApiEngineTurnView({required double dx, required double dy}) {
     return handler.executeSync(
       SyncTask(
@@ -315,7 +394,7 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_f_32(dx, serializer);
           sse_encode_f_32(dy, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 8)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 11)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -338,7 +417,7 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
         callFfi: () {
           final serializer = SseSerializer(generalizedFrbRustBinding);
           sse_encode_f_32(factor, serializer);
-          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 9)!;
+          return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 12)!;
         },
         codec: SseCodec(
           decodeSuccessData: sse_decode_unit,
@@ -370,6 +449,24 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
   EngineSpeed dco_decode_box_autoadd_engine_speed(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_engine_speed(raw);
+  }
+
+  @protected
+  double dco_decode_box_autoadd_f_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as double;
+  }
+
+  @protected
+  FilmOrder dco_decode_box_autoadd_film_order(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_film_order(raw);
+  }
+
+  @protected
+  FilmProgress dco_decode_box_autoadd_film_progress(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_film_progress(raw);
   }
 
   @protected
@@ -445,6 +542,47 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
   }
 
   @protected
+  FilmOrder dco_decode_film_order(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return FilmOrder(
+      folder: dco_decode_String(arr[0]),
+      width: dco_decode_u_32(arr[1]),
+      height: dco_decode_u_32(arr[2]),
+      samples: dco_decode_u_32(arr[3]),
+      seconds: dco_decode_f_64(arr[4]),
+    );
+  }
+
+  @protected
+  FilmProgress dco_decode_film_progress(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 10)
+      throw Exception('unexpected arr length: expect 10 but see ${arr.length}');
+    return FilmProgress(
+      step: dco_decode_film_step(arr[0]),
+      problem: dco_decode_opt_String(arr[1]),
+      frames: dco_decode_u_32(arr[2]),
+      framesReady: dco_decode_u_32(arr[3]),
+      framesDrawn: dco_decode_u_32(arr[4]),
+      pieces: dco_decode_u_32(arr[5]),
+      piecesReused: dco_decode_u_32(arr[6]),
+      drawingSeconds: dco_decode_f_64(arr[7]),
+      secondsLeft: dco_decode_opt_box_autoadd_f_64(arr[8]),
+      file: dco_decode_opt_String(arr[9]),
+    );
+  }
+
+  @protected
+  FilmStep dco_decode_film_step(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return FilmStep.values[raw as int];
+  }
+
+  @protected
   FinishedPicture dco_decode_finished_picture(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -480,6 +618,18 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
   EngineSpeed? dco_decode_opt_box_autoadd_engine_speed(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_engine_speed(raw);
+  }
+
+  @protected
+  double? dco_decode_opt_box_autoadd_f_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_f_64(raw);
+  }
+
+  @protected
+  FilmProgress? dco_decode_opt_box_autoadd_film_progress(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_film_progress(raw);
   }
 
   @protected
@@ -519,6 +669,26 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_engine_speed(deserializer));
+  }
+
+  @protected
+  double sse_decode_box_autoadd_f_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_f_64(deserializer));
+  }
+
+  @protected
+  FilmOrder sse_decode_box_autoadd_film_order(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_film_order(deserializer));
+  }
+
+  @protected
+  FilmProgress sse_decode_box_autoadd_film_progress(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_film_progress(deserializer));
   }
 
   @protected
@@ -602,6 +772,57 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
   }
 
   @protected
+  FilmOrder sse_decode_film_order(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_folder = sse_decode_String(deserializer);
+    var var_width = sse_decode_u_32(deserializer);
+    var var_height = sse_decode_u_32(deserializer);
+    var var_samples = sse_decode_u_32(deserializer);
+    var var_seconds = sse_decode_f_64(deserializer);
+    return FilmOrder(
+      folder: var_folder,
+      width: var_width,
+      height: var_height,
+      samples: var_samples,
+      seconds: var_seconds,
+    );
+  }
+
+  @protected
+  FilmProgress sse_decode_film_progress(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_step = sse_decode_film_step(deserializer);
+    var var_problem = sse_decode_opt_String(deserializer);
+    var var_frames = sse_decode_u_32(deserializer);
+    var var_framesReady = sse_decode_u_32(deserializer);
+    var var_framesDrawn = sse_decode_u_32(deserializer);
+    var var_pieces = sse_decode_u_32(deserializer);
+    var var_piecesReused = sse_decode_u_32(deserializer);
+    var var_drawingSeconds = sse_decode_f_64(deserializer);
+    var var_secondsLeft = sse_decode_opt_box_autoadd_f_64(deserializer);
+    var var_file = sse_decode_opt_String(deserializer);
+    return FilmProgress(
+      step: var_step,
+      problem: var_problem,
+      frames: var_frames,
+      framesReady: var_framesReady,
+      framesDrawn: var_framesDrawn,
+      pieces: var_pieces,
+      piecesReused: var_piecesReused,
+      drawingSeconds: var_drawingSeconds,
+      secondsLeft: var_secondsLeft,
+      file: var_file,
+    );
+  }
+
+  @protected
+  FilmStep sse_decode_film_step(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var inner = sse_decode_i_32(deserializer);
+    return FilmStep.values[inner];
+  }
+
+  @protected
   FinishedPicture sse_decode_finished_picture(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_width = sse_decode_u_32(deserializer);
@@ -654,6 +875,30 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
   }
 
   @protected
+  double? sse_decode_opt_box_autoadd_f_64(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_f_64(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  FilmProgress? sse_decode_opt_box_autoadd_film_progress(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_film_progress(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   int sse_decode_u_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getUint32();
@@ -689,6 +934,30 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_engine_speed(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_f_64(double self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_f_64(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_film_order(
+    FilmOrder self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_film_order(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_film_progress(
+    FilmProgress self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_film_progress(self, serializer);
   }
 
   @protected
@@ -754,6 +1023,37 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
   }
 
   @protected
+  void sse_encode_film_order(FilmOrder self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_String(self.folder, serializer);
+    sse_encode_u_32(self.width, serializer);
+    sse_encode_u_32(self.height, serializer);
+    sse_encode_u_32(self.samples, serializer);
+    sse_encode_f_64(self.seconds, serializer);
+  }
+
+  @protected
+  void sse_encode_film_progress(FilmProgress self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_film_step(self.step, serializer);
+    sse_encode_opt_String(self.problem, serializer);
+    sse_encode_u_32(self.frames, serializer);
+    sse_encode_u_32(self.framesReady, serializer);
+    sse_encode_u_32(self.framesDrawn, serializer);
+    sse_encode_u_32(self.pieces, serializer);
+    sse_encode_u_32(self.piecesReused, serializer);
+    sse_encode_f_64(self.drawingSeconds, serializer);
+    sse_encode_opt_box_autoadd_f_64(self.secondsLeft, serializer);
+    sse_encode_opt_String(self.file, serializer);
+  }
+
+  @protected
+  void sse_encode_film_step(FilmStep self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
   void sse_encode_finished_picture(
     FinishedPicture self,
     SseSerializer serializer,
@@ -801,6 +1101,29 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_engine_speed(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_f_64(double? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_f_64(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_film_progress(
+    FilmProgress? self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_film_progress(self, serializer);
     }
   }
 

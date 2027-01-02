@@ -6,6 +6,7 @@ use crate::sky::{SkySettings, clear_sky};
 use crate::terrain::{Terrain, TerrainSettings};
 use glam::{Mat4, Quat, Vec2, Vec3};
 use lokara_domain::camera::{Camera, OrbitLimits};
+use lokara_domain::camera_path::{CameraKey, CameraPath};
 use lokara_domain::ground::HeightGrid;
 use lokara_domain::scene::{Haze, Material, ObjectBatch, Scene, SurfaceLayer, Texture};
 
@@ -116,6 +117,38 @@ pub fn clearing(settings: ClearingSettings, pictures: Pictures) -> Scene {
     }
 }
 
+pub const WALK_SECONDS: f32 = 10.0;
+
+/// A slow walk around the large rock at eye height, for the Stage 0 film.
+/// Nothing when the land would leave no possible camera.
+pub fn walk(settings: ClearingSettings) -> Option<CameraPath> {
+    let land = terrain(settings.seed);
+    let on_land = |x: f32, z: f32, above: f32| {
+        let at = Vec2::new(x, z);
+        Vec3::new(x, land.height(at) + above, z)
+    };
+    let keys = WALK
+        .iter()
+        .map(|&(seconds, [x, z], above)| {
+            let (eye, target) = (on_land(x, z, above), on_land(0.0, 0.0, 0.9));
+            // Three stops wider than full sunlight needs, for a soft distance,
+            // and a shutter that is shorter to match.
+            let lens = Camera::daylight(eye, target);
+            let camera = Camera { aperture: 5.6, shutter_seconds: 1.0 / 1000.0, ..lens };
+            CameraKey { seconds, camera }
+        })
+        .collect();
+    CameraPath::new(keys)
+}
+
+/// Second, place, and height above the ground there.
+const WALK: [(f32, [f32; 2], f32); 4] = [
+    (0.0, [7.5, 10.5], 1.7),
+    (3.5, [4.6, 8.6], 1.8),
+    (7.0, [0.6, 7.2], 2.0),
+    (WALK_SECONDS, [-3.0, 6.4], 2.2),
+];
+
 /// One large rock in the middle, a few companions, many small ones further out.
 fn place_boulders(seed: u64, land: &Terrain) -> Vec<Vec<Mat4>> {
     let mut random = Random::new(seed ^ 0xB0_1D);
@@ -181,6 +214,28 @@ mod tests {
         assert_eq!(a.objects[1].transforms, b.objects[1].transforms);
         assert_eq!(a.sky.radiance, b.sky.radiance);
         assert_ne!(a.meshes[0].positions, c.meshes[0].positions);
+    }
+
+    #[test]
+    fn the_walk_goes_through_no_rock() {
+        let settings = ClearingSettings::default();
+        let land = terrain(settings.seed);
+        let walk = walk(settings).unwrap();
+        let rocks: Vec<Mat4> = place_boulders(settings.seed, &land).concat();
+        for i in 0..=100 {
+            let eye = walk.at(i as f32 / 100.0 * WALK_SECONDS, None).eye;
+            assert!(eye.y - land.height(Vec2::new(eye.x, eye.z)) > 1.2);
+            for m in &rocks {
+                let (scale, _, p) = m.to_scale_rotation_translation();
+                let gap = eye.distance(p) - scale.x * 1.3;
+                assert!(
+                    gap > 0.3,
+                    "second {}: {gap} m from a rock of {}",
+                    i as f32 / 10.0,
+                    scale.x
+                );
+            }
+        }
     }
 
     #[test]

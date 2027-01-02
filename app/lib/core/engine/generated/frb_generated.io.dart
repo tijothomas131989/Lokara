@@ -4,6 +4,7 @@
 // ignore_for_file: unused_import, unused_element, unnecessary_import, duplicate_ignore, invalid_use_of_internal_member, annotate_overrides, non_constant_identifier_names, curly_braces_in_flow_control_structures, prefer_const_literals_to_create_immutables, unused_field
 
 import 'api/engine.dart';
+import 'api/film.dart';
 
 import 'dart:async';
 import 'dart:convert';
@@ -32,6 +33,15 @@ abstract class LokaraBridgeApiImplPlatform
   EngineSpeed dco_decode_box_autoadd_engine_speed(dynamic raw);
 
   @protected
+  double dco_decode_box_autoadd_f_64(dynamic raw);
+
+  @protected
+  FilmOrder dco_decode_box_autoadd_film_order(dynamic raw);
+
+  @protected
+  FilmProgress dco_decode_box_autoadd_film_progress(dynamic raw);
+
+  @protected
   EngineGraphics dco_decode_engine_graphics(dynamic raw);
 
   @protected
@@ -56,6 +66,15 @@ abstract class LokaraBridgeApiImplPlatform
   double dco_decode_f_64(dynamic raw);
 
   @protected
+  FilmOrder dco_decode_film_order(dynamic raw);
+
+  @protected
+  FilmProgress dco_decode_film_progress(dynamic raw);
+
+  @protected
+  FilmStep dco_decode_film_step(dynamic raw);
+
+  @protected
   FinishedPicture dco_decode_finished_picture(dynamic raw);
 
   @protected
@@ -69,6 +88,12 @@ abstract class LokaraBridgeApiImplPlatform
 
   @protected
   EngineSpeed? dco_decode_opt_box_autoadd_engine_speed(dynamic raw);
+
+  @protected
+  double? dco_decode_opt_box_autoadd_f_64(dynamic raw);
+
+  @protected
+  FilmProgress? dco_decode_opt_box_autoadd_film_progress(dynamic raw);
 
   @protected
   int dco_decode_u_32(dynamic raw);
@@ -87,6 +112,17 @@ abstract class LokaraBridgeApiImplPlatform
 
   @protected
   EngineSpeed sse_decode_box_autoadd_engine_speed(SseDeserializer deserializer);
+
+  @protected
+  double sse_decode_box_autoadd_f_64(SseDeserializer deserializer);
+
+  @protected
+  FilmOrder sse_decode_box_autoadd_film_order(SseDeserializer deserializer);
+
+  @protected
+  FilmProgress sse_decode_box_autoadd_film_progress(
+    SseDeserializer deserializer,
+  );
 
   @protected
   EngineGraphics sse_decode_engine_graphics(SseDeserializer deserializer);
@@ -113,6 +149,15 @@ abstract class LokaraBridgeApiImplPlatform
   double sse_decode_f_64(SseDeserializer deserializer);
 
   @protected
+  FilmOrder sse_decode_film_order(SseDeserializer deserializer);
+
+  @protected
+  FilmProgress sse_decode_film_progress(SseDeserializer deserializer);
+
+  @protected
+  FilmStep sse_decode_film_step(SseDeserializer deserializer);
+
+  @protected
   FinishedPicture sse_decode_finished_picture(SseDeserializer deserializer);
 
   @protected
@@ -126,6 +171,14 @@ abstract class LokaraBridgeApiImplPlatform
 
   @protected
   EngineSpeed? sse_decode_opt_box_autoadd_engine_speed(
+    SseDeserializer deserializer,
+  );
+
+  @protected
+  double? sse_decode_opt_box_autoadd_f_64(SseDeserializer deserializer);
+
+  @protected
+  FilmProgress? sse_decode_opt_box_autoadd_film_progress(
     SseDeserializer deserializer,
   );
 
@@ -147,6 +200,21 @@ abstract class LokaraBridgeApiImplPlatform
   @protected
   void sse_encode_box_autoadd_engine_speed(
     EngineSpeed self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_f_64(double self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_film_order(
+    FilmOrder self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_film_progress(
+    FilmProgress self,
     SseSerializer serializer,
   );
 
@@ -178,6 +246,15 @@ abstract class LokaraBridgeApiImplPlatform
   void sse_encode_f_64(double self, SseSerializer serializer);
 
   @protected
+  void sse_encode_film_order(FilmOrder self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_film_progress(FilmProgress self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_film_step(FilmStep self, SseSerializer serializer);
+
+  @protected
   void sse_encode_finished_picture(
     FinishedPicture self,
     SseSerializer serializer,
@@ -198,6 +275,15 @@ abstract class LokaraBridgeApiImplPlatform
   @protected
   void sse_encode_opt_box_autoadd_engine_speed(
     EngineSpeed? self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_opt_box_autoadd_f_64(double? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_film_progress(
+    FilmProgress? self,
     SseSerializer serializer,
   );
 
