@@ -25,7 +25,7 @@ class Settings final : public matp::Config {
 public:
     explicit Settings(bool android) {
         mPlatform = android ? Platform::MOBILE : Platform::DESKTOP;
-        mTargetApi = android ? TargetApi::OPENGL | TargetApi::VULKAN : TargetApi::VULKAN;
+        mTargetApi = TargetApi::OPENGL | TargetApi::VULKAN;
         mIncludeEssl1 = false; // OpenGL ES 3 and later only
         mInsertLineDirectives = false;
         mInsertLineDirectiveChecks = false;

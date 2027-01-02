@@ -25,7 +25,7 @@ runs:
       shell: bash
       run: |
         sudo apt-get update -q
-        sudo apt-get install -yq --no-install-recommends clang libc++-dev libc++abi-dev libx11-dev mesa-vulkan-drivers
+        sudo apt-get install -yq --no-install-recommends clang libc++-dev libc++abi-dev libx11-dev mesa-vulkan-drivers xvfb xauth libgl1-mesa-dri libglx-mesa0 libgl1
     - uses: actions/cache@v4
       id: flutter
       with:

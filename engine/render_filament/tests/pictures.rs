@@ -19,12 +19,23 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 /// One engine at a time: the software driver already uses every core.
 static ONE: Mutex<()> = Mutex::new(());
 
+/// Phones use OpenGL, so scripts/test_engine.sh runs these tests with both.
+fn backend() -> Backend {
+    if opengl() { Backend::OpenGl } else { Backend::Vulkan }
+}
+
+fn opengl() -> bool {
+    std::env::var("LOKARA_TEST_GRAPHICS").is_ok_and(|v| v == "opengl")
+}
+
 fn alone() -> MutexGuard<'static, ()> {
     ONE.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 fn save(name: &str, p: &Picture) {
-    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/pictures");
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../target/pictures")
+        .join(if opengl() { "opengl" } else { "vulkan" });
     std::fs::create_dir_all(&dir).unwrap();
     let file = std::fs::File::create(dir.join(format!("{name}.png"))).unwrap();
     let mut e = png::Encoder::new(file, p.width, p.height);
@@ -34,7 +45,7 @@ fn save(name: &str, p: &Picture) {
 
 fn start(scene: Scene) -> Session {
     let create = || -> Result<Box<dyn Renderer>, RenderError> {
-        Ok(Box::new(FilamentRenderer::new(Backend::Vulkan)?))
+        Ok(Box::new(FilamentRenderer::new(backend())?))
     };
     let s = Session::start(create, DeviceQuality::Medium).unwrap();
     s.load(scene).unwrap();
@@ -88,7 +99,7 @@ fn the_sun_in_the_sky_is_where_the_light_comes_from() {
     let to_sun = -scene.sun.direction.normalize();
     scene.camera.target = scene.camera.eye + to_sun * 10.0;
     // Straight to the renderer: the orbit control does not look this far up.
-    let mut r = FilamentRenderer::new(Backend::Vulkan).unwrap();
+    let mut r = FilamentRenderer::new(backend()).unwrap();
     r.load(&scene).unwrap();
     r.picture_start(&scene.camera, PictureOrder { width: 320, height: 180, samples: 1 }).unwrap();
     let p = r.picture_step().unwrap().unwrap();
