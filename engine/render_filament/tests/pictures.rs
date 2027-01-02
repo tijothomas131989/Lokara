@@ -250,8 +250,9 @@ fn large_picture() {
     let walk = walk(ClearingSettings::default()).unwrap();
     let mut r = FilamentRenderer::new(backend()).unwrap();
     r.load(&scene).unwrap();
+    println!("{:?}", scene.check().unwrap());
     let camera = walk.at(3.0, scene.ground.as_ref());
-    r.picture_start(&[camera; 2], PictureOrder { width: 1600, height: 900, samples: 16 }).unwrap();
+    r.picture_start(&[camera; 2], PictureOrder { width: 1600, height: 900, samples: 8 }).unwrap();
     let p = loop {
         if let Some(p) = r.picture_step().unwrap() {
             break p;

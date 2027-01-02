@@ -69,9 +69,7 @@ MATERIALS = {
 TWIG_STEMS = ((987, 1500), (1615, 1640), (1654, 700), (624, 580))
 
 # Eight blades in the grass sheet, each traced from its tip to its root along
-# the middle, and whole tufts as shares of the sheet's size. Our picture holds
-# the blades side by side in its left half, without gaps, and the tufts below
-# each other in its right half.
+# the middle. Our picture holds them side by side without gaps.
 BLADES = (
     ((1493, 1160), (1493, 980), (1498, 800), (1505, 630), (1500, 490)),
     ((1537, 1080), (1547, 940), (1552, 780), (1557, 580), (1557, 440)),
@@ -83,7 +81,6 @@ BLADES = (
     ((1894, 1120), (1885, 980), (1872, 780), (1850, 610)),
 )
 BLADE_REACH = 4  # pixels to each side that are blade everywhere
-TUFTS = ((0.215, 0.755, 0.470, 0.880), (0.605, 0.755, 0.790, 0.855), (0.250, 0.885, 0.490, 0.980), (0.600, 0.880, 0.760, 0.985))
 
 # Plants whose scanned shape is light enough to use as it is: the two parts of
 # the model with their sha256, and the shapes we take.
@@ -164,32 +161,19 @@ def pack_twigs(pictures: list[np.ndarray], outline: np.ndarray) -> tuple[list[np
     return sheets, np.clip(cut, 0, 1)
 
 
-def resized(a: np.ndarray, box: tuple, width: int, height: int) -> np.ndarray:
-    channels = [Image.fromarray(a[..., c]).resize((width, height), Image.LANCZOS, box) for c in range(a.shape[2])]
-    return np.stack([np.array(c) for c in channels], -1)
-
-
-def pack_grass(pictures: list[np.ndarray], outline: np.ndarray) -> tuple[list[np.ndarray], np.ndarray]:
-    size = outline.shape[0]
-    half, strip = size // 4, size // 4 // len(BLADES)
-    sheets = [np.zeros((half * 2, half * 2, 3), np.float32) for _ in pictures]
-    cut = np.zeros((half * 2, half * 2), np.float32)
-    cut[:, :half] = 1
+def pack_grass(pictures: list[np.ndarray]) -> list[np.ndarray]:
+    size = 512
+    strip = size // len(BLADES)
+    sheets = [np.zeros((size, size, 3), np.float32) for _ in pictures]
     for i, line in enumerate(BLADES):
         xs, ys = np.array(line, float).T
-        down = np.linspace(ys[0], ys[-1], half * 2)
+        down = np.linspace(ys[0], ys[-1], size)
         middle = np.interp(-down, -ys, xs)
         for y, (row, x) in enumerate(zip(np.round(down).astype(int), middle)):
             at = np.round(np.linspace(x - BLADE_REACH, x + BLADE_REACH, strip)).astype(int)
             for sheet, whole in zip(sheets, pictures):
                 sheet[y, i * strip : (i + 1) * strip] = whole[row, at]
-    for i, tuft in enumerate(TUFTS):
-        box, height = tuple(v * size for v in tuft), half * 2 // len(TUFTS)
-        there = (slice(i * height, (i + 1) * height), slice(half, half * 2))
-        for sheet, whole in zip(sheets, pictures):
-            sheet[there] = resized(whole, box, half, height)
-        cut[there] = resized(outline[..., None].astype(np.float32), box, half, height)[..., 0]
-    return sheets, np.clip(cut, 0, 1)
+    return sheets
 
 
 def make_material(name: str) -> None:
@@ -204,7 +188,7 @@ def make_material(name: str) -> None:
         if name == "twig":
             pictures, outline = pack_twigs(pictures, outline)
         if name == "grass":
-            pictures, outline = pack_grass(pictures, outline)
+            pictures, outline = pack_grass(pictures), None
     for kind, values in zip(("color", "normal", "orm"), pictures):
         if kind == "color" and outline is not None:
             values = np.dstack([values, outline])

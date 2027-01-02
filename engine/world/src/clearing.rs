@@ -110,7 +110,7 @@ pub fn clearing(settings: ClearingSettings, kit: ClearingKit) -> Scene {
                     let parts = vec![Part { mesh: add(m), material: grass_look }];
                     DetailLevel { parts, until_m, casts_shadow: n == 0 }
                 });
-            objects.push(ObjectBatch { levels: levels.collect(), transforms, tile_m: 4.0 });
+            objects.push(ObjectBatch { levels: levels.collect(), transforms, tile_m: 3.0 });
         }
 
         for (i, transforms) in planting::firs::<FIRS>(seed, &drawn).into_iter().enumerate() {

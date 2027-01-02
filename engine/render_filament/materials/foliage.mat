@@ -44,7 +44,7 @@ fragment {
         vec2 dx = dFdx(uv) * size;
         vec2 dy = dFdy(uv) * size;
         float level = max(0.5 * log2(max(dot(dx, dx), dot(dy, dy)) + 1e-8), 0.0);
-        float alpha = clamp(c.a * (1.0 + level * 0.6), 0.0, 1.0);
+        float alpha = clamp(c.a * (1.0 + level * 0.12 + max(level - 2.0, 0.0) * 0.75), 0.0, 1.0);
 
         // No two plants are the same green.
         vec2 p = getUserWorldPosition().xz;

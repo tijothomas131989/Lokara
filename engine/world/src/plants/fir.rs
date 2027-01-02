@@ -10,7 +10,7 @@ use glam::{Quat, Vec3};
 use lokara_domain::scene::Mesh;
 
 /// Distance up to which each level is drawn.
-pub const UNTIL_M: [f32; 4] = [16.0, 42.0, 110.0, f32::INFINITY];
+pub const UNTIL_M: [f32; 4] = [14.0, 36.0, 110.0, f32::INFINITY];
 
 pub struct Level {
     /// Missing in the last level: nobody sees a trunk from there.

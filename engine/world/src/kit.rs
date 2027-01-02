@@ -52,7 +52,7 @@ pub struct ClearingKit {
     pub bark: Surface,
     /// Four twigs, each upright in its own quarter, stem in the middle below.
     pub twigs: Surface,
-    /// Left half: eight blades side by side, tip up. Right half: four tufts.
+    /// Eight blades side by side, tip up.
     pub grass: Surface,
     pub fern: Plant,
 }
