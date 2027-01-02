@@ -21,12 +21,28 @@ finish() {
 trap finish EXIT
 timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'
 adb shell settings put global window_animation_scale 0
+# A small screen: here the processor draws every pixel. Speed is not tested.
+adb shell wm size 480x800
+adb shell wm density 200
+echo "Emulator is ready after ${SECONDS}s."
 adb logcat -c || true
 
 # A picture of the screen every few seconds, to see what the test saw.
 ( i=0; while sleep 5; do i=$((i + 1)); adb exec-out screencap -p > "$out/$(printf %03d $i).png" 2>/dev/null || exit 0; done ) &
 pictures=$!
 status=0
-(cd app && timeout 1200 flutter test integration_test/engine_test.dart -d emulator-5554) 2>&1 | tee "$out/test.txt" || status=$?
+(cd app && timeout 600 flutter test integration_test/engine_test.dart -d emulator-5554) 2>&1 | tee "$out/test.txt" || status=$?
 kill "$pictures" 2>/dev/null || true
+echo "Test ended after ${SECONDS}s with status $status."
+
+echo "--- What the engine and Android said"
+adb logcat -d | grep -iE "filament|lokara|FATAL|DEBUG  |AndroidRuntime|EGL_|glGetError" | grep -v "ActivityManager" | tail -120 || true
+# The fullest picture is the 3D view. Printed as text, because the log can be
+# read in places where the stored files cannot.
+best="$(ls -S "$out"/*.png 2>/dev/null | head -1 || true)"
+if [[ -n "$best" ]]; then
+    echo "--- SCREENSHOT $(basename "$best")"
+    base64 -w 2000 "$best"
+    echo "--- END SCREENSHOT"
+fi
 exit "$status"
