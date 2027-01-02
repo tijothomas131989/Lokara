@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Starts an Android 14 emulator and runs app/integration_test on it.
-#   test_on_emulator.sh [graphics mode]
+# Starts an Android emulator and runs app/integration_test on it.
+#   test_on_emulator.sh [Android API level]
 # Writes the log and screenshots to out/emulator. Needs /dev/kvm.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-graphics="${1:-swangle_indirect}" # how the emulator draws, see "emulator -help-gpu"
+api="${1:-34}"
 sdk="${ANDROID_HOME:?}"
 export LOKARA_ABIS=x86_64
 export PATH="$sdk/platform-tools:$sdk/emulator:$sdk/cmdline-tools/latest/bin:$PATH"
@@ -13,15 +13,21 @@ out="$PWD/out/emulator"; mkdir -p "$out"
 ls -l /dev/kvm
 # Said outright, because the two tools below may assume different folders.
 export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
+# The emulator's own software drawing crashes or hangs on the 3D view. With a
+# virtual screen it uses the computer's OpenGL, which is Mesa's software driver.
+export DISPLAY=:97 LIBGL_ALWAYS_SOFTWARE=1
+Xvfb "$DISPLAY" -screen 0 1280x800x24 > /dev/null 2>&1 &
+screen_pid=$!
+
 echo no | avdmanager create avd --force --name lokara --device pixel_6 \
-    --package "system-images;android-34;google_apis;x86_64" > /dev/null
+    --package "system-images;android-$api;google_apis;x86_64" > /dev/null
 emulator -avd lokara -no-window -no-audio -no-boot-anim -no-snapshot \
-    -memory 4096 -cores 4 -gpu "$graphics" > "$out/emulator.txt" 2>&1 &
+    -memory 4096 -cores 4 -gpu host > "$out/emulator.txt" 2>&1 &
 emulator_pid=$!
 finish() {
     # adb waits for ever when there is no device.
     timeout 10 adb emu kill > /dev/null 2>&1 || true
-    kill "$emulator_pid" 2>/dev/null || true
+    kill "$emulator_pid" "$screen_pid" 2>/dev/null || true
 }
 trap finish EXIT
 until [[ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; do
