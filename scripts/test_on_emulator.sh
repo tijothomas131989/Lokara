@@ -9,6 +9,8 @@ export PATH="$sdk/platform-tools:$sdk/emulator:$sdk/cmdline-tools/latest/bin:$PA
 out="$PWD/out/emulator"; mkdir -p "$out"
 
 ls -l /dev/kvm
+# Said outright, because the two tools below may assume different folders.
+export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
 echo no | avdmanager create avd --force --name lokara --device pixel_6 \
     --package "system-images;android-34;google_apis;x86_64" > /dev/null
 emulator -avd lokara -no-window -no-audio -no-boot-anim -no-snapshot \
