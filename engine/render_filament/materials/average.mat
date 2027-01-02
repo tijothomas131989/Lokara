@@ -1,0 +1,24 @@
+// Adds one pass of a final frame to the sum. Blending does the adding.
+material {
+    name : average,
+    shadingModel : unlit,
+    blending : add,
+    vertexDomain : device,
+    depthWrite : false,
+    depthCulling : false,
+    culling : none,
+    variantFilter : [ skinning, shadowReceiver, vsm, fog ],
+    parameters : [
+        { type : sampler2d, name : picture, precision : high },
+        { type : float, name : share }
+    ]
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        // One broken or extremely bright sample must not leave a white dot.
+        vec3 c = min(texture(materialParams_picture, uvToRenderTargetUV(getNormalizedViewportCoord().xy)).rgb, vec3(64.0));
+        material.baseColor = vec4(c * materialParams.share, 0.0);
+    }
+}

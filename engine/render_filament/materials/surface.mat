@@ -1,0 +1,26 @@
+// A scanned or modelled object: pictures placed by the mesh's coordinates.
+material {
+    name : surface,
+    shadingModel : lit,
+    requires : [ uv0 ],
+    parameters : [
+        { type : sampler2d, name : color },
+        { type : sampler2d, name : normal },
+        { type : sampler2d, name : orm },
+        { type : float, name : repeats }
+    ],
+    specularAntiAliasing : true
+}
+
+fragment {
+    void material(inout MaterialInputs material) {
+        vec2 uv = getUV0() * materialParams.repeats;
+        material.normal = texture(materialParams_normal, uv).xyz * 2.0 - 1.0;
+        prepareMaterial(material);
+        vec3 orm = texture(materialParams_orm, uv).xyz;
+        material.baseColor = vec4(texture(materialParams_color, uv).rgb, 1.0);
+        material.ambientOcclusion = orm.r;
+        material.roughness = orm.g;
+        material.metallic = orm.b;
+    }
+}

@@ -1,0 +1,38 @@
+[workspace]
+resolver = "3"
+members = ["domain", "application", "world", "render_filament", "bridge"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.90"
+publish = false
+
+[workspace.dependencies]
+lokara_domain = { path = "domain" }
+lokara_application = { path = "application" }
+lokara_world = { path = "world" }
+lokara_render_filament = { path = "render_filament" }
+# Shared versions. Each one is in docs/LICENCES.md.
+glam = { version = "0.34", default-features = false, features = ["libm"] }
+libm = "0.2"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+panic = "unwind"
+strip = "debuginfo"
+
+# Generators and image tests are far too slow without optimisation.
+[profile.dev]
+opt-level = 2

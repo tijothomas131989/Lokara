@@ -1,0 +1,33 @@
+[package]
+name = "lokara_render_filament"
+description = "Draws scenes with Google Filament. The only crate that knows it."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+links = "lokara_filament"
+
+[dependencies]
+lokara_application.workspace = true
+lokara_domain.workspace = true
+glam.workspace = true
+libm.workspace = true
+
+[build-dependencies]
+cc = "1.2"
+
+[dev-dependencies]
+lokara_world.workspace = true
+png = "0.18"
+
+# Talking to C++ needs unsafe code; it stays in src/ffi.rs and src/renderer.rs.
+[lints.rust]
+unsafe_code = "allow"
+unsafe_op_in_unsafe_fn = "deny"
+unused_must_use = "deny"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+undocumented_unsafe_blocks = "deny"

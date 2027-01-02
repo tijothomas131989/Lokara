@@ -1,0 +1,127 @@
+// Ground and rock without mesh coordinates: pictures are placed by position
+// in the world, from above on level ground and from the sides on slopes.
+//
+// Normal pictures follow the OpenGL convention (green points up).
+material {
+    name : ground,
+    shadingModel : lit,
+    parameters : [
+        { type : sampler2d, name : flatColor },
+        { type : sampler2d, name : flatNormal },
+        { type : sampler2d, name : flatOrm },
+        { type : sampler2d, name : steepColor },
+        { type : sampler2d, name : steepNormal },
+        { type : sampler2d, name : steepOrm },
+        { type : float, name : flatRepeats },
+        { type : float, name : steepRepeats }
+    ],
+    specularAntiAliasing : true
+}
+
+fragment {
+    struct Look {
+        vec3 color;
+        vec3 normal;
+        vec3 orm;
+    };
+
+    // Large soft patches, so that repeats of a picture do not line up.
+    float patches(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = p - i;
+        f = f * f * (3.0 - 2.0 * f);
+        vec4 h = fract(sin(vec4(
+                dot(i, vec2(12.99, 78.23)), dot(i + vec2(1.0, 0.0), vec2(12.99, 78.23)),
+                dot(i + vec2(0.0, 1.0), vec2(12.99, 78.23)),
+                dot(i + vec2(1.0), vec2(12.99, 78.23)))) * 437.58);
+        return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
+    }
+
+    // The colour again at another size and angle; only its tone is used.
+    vec3 breakUp(vec3 color, sampler2D picture, vec2 uv, vec2 dx, vec2 dy, float where) {
+        mat2 turn = mat2(0.799, 0.601, -0.601, 0.799) * 0.237;
+        vec3 wide = textureGrad(picture, turn * uv, turn * dx, turn * dy).rgb;
+        return mix(color, sqrt(color * wide), 0.35 + 0.4 * where);
+    }
+
+    void material(inout MaterialInputs material) {
+        vec3 p = getUserWorldPosition();
+        vec3 n = normalize(getWorldGeometricNormalVector());
+        vec3 px = dFdx(p);
+        vec3 py = dFdy(p);
+        float where = patches(p.xz * 0.11) * 0.6 + patches(p.zx * 0.47) * 0.4;
+
+        // From above, in both picture sets.
+        float fr = materialParams.flatRepeats;
+        vec2 uv = p.xz * fr;
+        vec2 dx = px.xz * fr;
+        vec2 dy = py.xz * fr;
+        vec3 flatOrm = textureGrad(materialParams_flatOrm, uv, dx, dy).xyz;
+
+        // Steepness, pushed about by the picture so the edge looks natural.
+        float steep = 1.0 - n.y;
+        float rock = smoothstep(0.10, 0.34, steep + (where - 0.5) * 0.16 + (0.7 - flatOrm.r) * 0.25);
+
+        vec3 color = vec3(0.0);
+        vec3 normal = vec3(0.0);
+        vec3 orm = vec3(0.0);
+
+        if (rock < 0.995) {
+            vec3 c = textureGrad(materialParams_flatColor, uv, dx, dy).rgb;
+            c = breakUp(c, materialParams_flatColor, uv, dx, dy, where);
+            vec3 t = textureGrad(materialParams_flatNormal, uv, dx, dy).xyz * 2.0 - 1.0;
+            float w = 1.0 - rock;
+            color += c * w;
+            normal += normalize(vec3(t.x + n.x, t.z * abs(n.y), n.z - t.y)) * w;
+            orm += flatOrm * w;
+        }
+        if (rock > 0.005) {
+            float sr = materialParams.steepRepeats;
+            vec3 w = pow(abs(n), vec3(6.0));
+            w /= w.x + w.y + w.z;
+            vec3 s = vec3(n.x < 0.0 ? -1.0 : 1.0, 1.0, n.z < 0.0 ? -1.0 : 1.0);
+            vec3 c = vec3(0.0);
+            vec3 b = vec3(0.0);
+            vec3 o = vec3(0.0);
+            if (w.x > 0.02) {
+                vec2 u = vec2(-s.x * p.z, -p.y) * sr;
+                vec2 ux = vec2(-s.x * px.z, -px.y) * sr;
+                vec2 uy = vec2(-s.x * py.z, -py.y) * sr;
+                vec3 t = textureGrad(materialParams_steepNormal, u, ux, uy).xyz * 2.0 - 1.0;
+                c += textureGrad(materialParams_steepColor, u, ux, uy).rgb * w.x;
+                o += textureGrad(materialParams_steepOrm, u, ux, uy).xyz * w.x;
+                b += normalize(vec3(n.x * t.z, n.y + t.y, n.z - s.x * t.x)) * w.x;
+            }
+            if (w.y > 0.02) {
+                vec2 u = p.xz * sr;
+                vec2 ux = px.xz * sr;
+                vec2 uy = py.xz * sr;
+                vec3 t = textureGrad(materialParams_steepNormal, u, ux, uy).xyz * 2.0 - 1.0;
+                c += textureGrad(materialParams_steepColor, u, ux, uy).rgb * w.y;
+                o += textureGrad(materialParams_steepOrm, u, ux, uy).xyz * w.y;
+                b += normalize(vec3(n.x + t.x, n.y * t.z, n.z - t.y)) * w.y;
+            }
+            if (w.z > 0.02) {
+                vec2 u = vec2(s.z * p.x, -p.y) * sr;
+                vec2 ux = vec2(s.z * px.x, -px.y) * sr;
+                vec2 uy = vec2(s.z * py.x, -py.y) * sr;
+                vec3 t = textureGrad(materialParams_steepNormal, u, ux, uy).xyz * 2.0 - 1.0;
+                c += textureGrad(materialParams_steepColor, u, ux, uy).rgb * w.z;
+                o += textureGrad(materialParams_steepOrm, u, ux, uy).xyz * w.z;
+                b += normalize(vec3(n.x + s.z * t.x, n.y + t.y, n.z * t.z)) * w.z;
+            }
+            c *= 0.82 + 0.36 * where;
+            color += c * rock;
+            normal += b * rock;
+            orm += o * rock;
+        }
+
+        // Filament expects the normal relative to the surface.
+        material.normal = normalize(normalize(normal) * getWorldTangentFrame());
+        prepareMaterial(material);
+        material.baseColor = vec4(color, 1.0);
+        material.ambientOcclusion = orm.r;
+        material.roughness = orm.g;
+        material.metallic = orm.b;
+    }
+}

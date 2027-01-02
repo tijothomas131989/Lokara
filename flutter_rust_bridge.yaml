@@ -1,0 +1,7 @@
+# Regenerate after changing engine/bridge/src/api: scripts/generate_bridge.sh
+rust_root: engine/bridge/
+rust_input: crate::api
+dart_output: app/lib/core/engine/generated/
+dart_entrypoint_class_name: LokaraBridge
+web: false
+add_mod_to_lib: false

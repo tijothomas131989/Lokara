@@ -1,0 +1,15 @@
+[package]
+name = "lokara_world"
+description = "Generators: the same seed always gives the same world."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+lokara_domain.workspace = true
+glam.workspace = true
+libm.workspace = true
+
+[lints]
+workspace = true

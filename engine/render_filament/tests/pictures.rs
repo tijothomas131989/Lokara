@@ -1,0 +1,148 @@
+//! Real pictures, drawn on the processor by a software graphics driver.
+//!
+//! They prove that nothing broke, not how fast or how good it looks on a phone.
+//! Each run writes its pictures to `target/pictures/` to be looked at.
+
+// A test that cannot go on should stop loudly.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use glam::Vec3;
+use lokara_application::ports::{Picture, PictureOrder, RenderError, Renderer, Surface};
+use lokara_application::session::{Phase, Session};
+use lokara_domain::quality::DeviceQuality;
+use lokara_domain::scene::Scene;
+use lokara_render_filament::{Backend, FilamentRenderer, INVISIBLE};
+use lokara_world::clearing::{ClearingSettings, clearing_with_test_pictures};
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+/// One engine at a time: the software driver already uses every core.
+static ONE: Mutex<()> = Mutex::new(());
+
+fn alone() -> MutexGuard<'static, ()> {
+    ONE.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn save(name: &str, p: &Picture) {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../target/pictures");
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = std::fs::File::create(dir.join(format!("{name}.png"))).unwrap();
+    let mut e = png::Encoder::new(file, p.width, p.height);
+    e.set_color(png::ColorType::Rgba);
+    e.write_header().unwrap().write_image_data(&p.pixels).unwrap();
+}
+
+fn start(scene: Scene) -> Session {
+    let create = || -> Result<Box<dyn Renderer>, RenderError> {
+        Ok(Box::new(FilamentRenderer::new(Backend::Vulkan)?))
+    };
+    let s = Session::start(create, DeviceQuality::Medium).unwrap();
+    s.load(scene).unwrap();
+    s
+}
+
+fn place() -> Scene {
+    clearing_with_test_pictures(ClearingSettings::default())
+}
+
+fn mean(p: &Picture, rows: std::ops::Range<u32>) -> Vec3 {
+    let w = p.width as usize * 4;
+    let part = &p.pixels[rows.start as usize * w..rows.end as usize * w];
+    let sum = part
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .fold(Vec3::ZERO, |s, c| s + Vec3::new(c[0].into(), c[1].into(), c[2].into()));
+    sum / (part.len() / 4) as f32
+}
+
+fn difference(a: &Picture, b: &Picture) -> f32 {
+    let sum: u64 = a.pixels.iter().zip(&b.pixels).map(|(x, y)| u64::from(x.abs_diff(*y))).sum();
+    sum as f32 / a.pixels.len() as f32
+}
+
+#[test]
+fn the_clearing_has_sky_above_land_and_repeats_exactly() {
+    let _one = alone();
+    let s = start(place());
+    let order = PictureOrder { width: 640, height: 360, samples: 4 };
+    let first = s.picture(order).unwrap();
+    save("clearing", &first);
+    let (sky, land) = (mean(&first, 0..40), mean(&first, 260..360));
+    assert!(sky.z > sky.x * 1.1, "the sky is not blue: {sky}");
+    assert!(land.x > land.z, "the land is not earth-coloured: {land}");
+    assert!((25.0..200.0).contains(&land.y), "badly exposed: {land}");
+    assert!(first.pixels.as_chunks::<4>().0.iter().all(|c| c[3] == 255));
+    // No strip may be lost at any edge.
+    for rows in [0..4, 356..360] {
+        assert!(mean(&first, rows).max_element() > 10.0, "a black edge");
+    }
+    let second = s.picture(order).unwrap();
+    assert!(difference(&first, &second) < 0.02, "{}", difference(&first, &second));
+}
+
+#[test]
+fn the_sun_in_the_sky_is_where_the_light_comes_from() {
+    let _one = alone();
+    let mut scene = place();
+    let to_sun = -scene.sun.direction.normalize();
+    scene.camera.target = scene.camera.eye + to_sun * 10.0;
+    // Straight to the renderer: the orbit control does not look this far up.
+    let mut r = FilamentRenderer::new(Backend::Vulkan).unwrap();
+    r.load(&scene).unwrap();
+    r.picture_start(&scene.camera, PictureOrder { width: 320, height: 180, samples: 1 }).unwrap();
+    let p = r.picture_step().unwrap().unwrap();
+    save("towards_sun", &p);
+    let light = |x0: u32, x1: u32, y0: u32, y1: u32| {
+        let mut sum = 0u64;
+        for y in y0..y1 {
+            for x in x0..x1 {
+                let i = ((y * p.width + x) * 4) as usize;
+                sum += p.pixels[i..i + 3].iter().map(|v| u64::from(*v)).sum::<u64>();
+            }
+        }
+        sum as f32 / ((x1 - x0) * (y1 - y0)) as f32
+    };
+    let middle = light(150, 170, 80, 100);
+    assert!(middle > light(0, 20, 80, 100) + 40.0);
+    assert!(middle > light(300, 320, 80, 100) + 40.0);
+}
+
+#[test]
+fn more_passes_change_edges_not_the_light() {
+    let _one = alone();
+    let s = start(place());
+    let order = PictureOrder { width: 320, height: 180, samples: 1 };
+    let one = s.picture(order).unwrap();
+    let many = s.picture(PictureOrder { samples: 16, ..order }).unwrap();
+    save("one_pass", &one);
+    save("sixteen_passes", &many);
+    let change = (mean(&one, 0..180) - mean(&many, 0..180)).abs().max_element();
+    assert!(change < 3.0, "the light changed by {change}");
+    assert!(difference(&one, &many) > 0.5, "passes make no difference");
+}
+
+#[test]
+fn live_view_survives_being_closed_reopened_and_refilled() {
+    let _one = alone();
+    let s = start(place());
+    let mut time = 0;
+    for round in 1..=3u64 {
+        s.attach(Surface { handle: INVISIBLE, width: 160, height: 90 * round as u32 }).unwrap();
+        let goal = s.status().frames + 2;
+        let begun = std::time::Instant::now();
+        while s.status().frames < goal {
+            assert!(begun.elapsed().as_secs() < 30, "{:?}", s.status());
+            time += 16_000_000;
+            s.tick(time);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        s.detach();
+        assert!(!s.status().visible);
+        if round == 2 {
+            s.load(place()).unwrap();
+            s.set_quality(DeviceQuality::High);
+        }
+    }
+    assert_eq!(s.status().phase, Phase::Ready);
+}
