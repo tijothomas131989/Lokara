@@ -8,7 +8,7 @@ import '../frb_generated.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `engine`, `gesture`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`
 
 /// The engine's version, to show that both halves of the app belong together.
 String engineVersion() =>
@@ -23,10 +23,15 @@ Future<void> startEngine({
   quality: quality,
 );
 
-/// Builds the Stage 0 place and shows it. Its surfaces are stand-ins until the
-/// scanned materials are in the app. Takes a few seconds, in the background.
-Future<void> loadClearing() =>
-    LokaraBridge.instance.api.crateApiEngineLoadClearing();
+/// Builds the Stage 0 place from scanned surfaces and shows it. Takes a few
+/// seconds, in the background.
+Future<void> loadClearing({
+  required SurfaceScan soil,
+  required SurfaceScan stone,
+}) => LokaraBridge.instance.api.crateApiEngineLoadClearing(
+  soil: soil,
+  stone: stone,
+);
 
 EngineStatus engineStatus() =>
     LokaraBridge.instance.api.crateApiEngineEngineStatus();
@@ -195,4 +200,30 @@ class FinishedPicture {
           height == other.height &&
           pixels == other.pixels &&
           seconds == other.seconds;
+}
+
+/// The three KTX2 files of one scanned surface.
+class SurfaceScan {
+  final Uint8List color;
+  final Uint8List normal;
+  final Uint8List occlusionRoughnessMetal;
+
+  const SurfaceScan({
+    required this.color,
+    required this.normal,
+    required this.occlusionRoughnessMetal,
+  });
+
+  @override
+  int get hashCode =>
+      color.hashCode ^ normal.hashCode ^ occlusionRoughnessMetal.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is SurfaceScan &&
+          runtimeType == other.runtimeType &&
+          color == other.color &&
+          normal == other.normal &&
+          occlusionRoughnessMetal == other.occlusionRoughnessMetal;
 }

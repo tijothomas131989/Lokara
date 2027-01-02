@@ -42,6 +42,9 @@ abstract class LokaraBridgeApiImplPlatform
   FilmProgress dco_decode_box_autoadd_film_progress(dynamic raw);
 
   @protected
+  SurfaceScan dco_decode_box_autoadd_surface_scan(dynamic raw);
+
+  @protected
   EngineGraphics dco_decode_engine_graphics(dynamic raw);
 
   @protected
@@ -96,6 +99,9 @@ abstract class LokaraBridgeApiImplPlatform
   FilmProgress? dco_decode_opt_box_autoadd_film_progress(dynamic raw);
 
   @protected
+  SurfaceScan dco_decode_surface_scan(dynamic raw);
+
+  @protected
   int dco_decode_u_32(dynamic raw);
 
   @protected
@@ -123,6 +129,9 @@ abstract class LokaraBridgeApiImplPlatform
   FilmProgress sse_decode_box_autoadd_film_progress(
     SseDeserializer deserializer,
   );
+
+  @protected
+  SurfaceScan sse_decode_box_autoadd_surface_scan(SseDeserializer deserializer);
 
   @protected
   EngineGraphics sse_decode_engine_graphics(SseDeserializer deserializer);
@@ -183,6 +192,9 @@ abstract class LokaraBridgeApiImplPlatform
   );
 
   @protected
+  SurfaceScan sse_decode_surface_scan(SseDeserializer deserializer);
+
+  @protected
   int sse_decode_u_32(SseDeserializer deserializer);
 
   @protected
@@ -215,6 +227,12 @@ abstract class LokaraBridgeApiImplPlatform
   @protected
   void sse_encode_box_autoadd_film_progress(
     FilmProgress self,
+    SseSerializer serializer,
+  );
+
+  @protected
+  void sse_encode_box_autoadd_surface_scan(
+    SurfaceScan self,
     SseSerializer serializer,
   );
 
@@ -286,6 +304,9 @@ abstract class LokaraBridgeApiImplPlatform
     FilmProgress? self,
     SseSerializer serializer,
   );
+
+  @protected
+  void sse_encode_surface_scan(SurfaceScan self, SseSerializer serializer);
 
   @protected
   void sse_encode_u_32(int self, SseSerializer serializer);

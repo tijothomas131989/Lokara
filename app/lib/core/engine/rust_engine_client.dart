@@ -1,5 +1,6 @@
 import 'dart:async';
-import 'dart:ui';
+
+import 'package:flutter/services.dart';
 
 import 'engine_client.dart';
 import 'generated/api/engine.dart' as rust;
@@ -78,7 +79,23 @@ class RustEngineClient implements EngineClient {
       graphics: rust.EngineGraphics.automatic,
       quality: quality,
     );
-    if (status.scene == null) await rust.loadClearing();
+    if (status.scene != null) return;
+    final (soil, stone) = await (_scan('soil'), _scan('stone')).wait;
+    await rust.loadClearing(soil: soil, stone: stone);
+  }
+
+  /// The scans come from scripts/make_materials.py.
+  Future<rust.SurfaceScan> _scan(String name) async {
+    Future<Uint8List> file(String kind) async {
+      final key = 'assets/materials/${name}_$kind.ktx2';
+      return Uint8List.sublistView(await rootBundle.load(key));
+    }
+
+    return rust.SurfaceScan(
+      color: await file('color'),
+      normal: await file('normal'),
+      occlusionRoughnessMetal: await file('orm'),
+    );
   }
 
   @override

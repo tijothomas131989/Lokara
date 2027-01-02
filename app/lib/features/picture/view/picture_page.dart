@@ -78,7 +78,7 @@ class _PicturePageState extends ConsumerState<PicturePage> {
               style: context.texts.titleMedium,
             ),
             Text(
-              'The surfaces are stand-ins, not the scanned materials yet.',
+              'Scanned stone and soil. Plants are still missing.',
               textAlign: TextAlign.center,
               style: context.texts.bodySmall,
             ),

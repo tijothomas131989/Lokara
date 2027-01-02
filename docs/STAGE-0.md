@@ -29,7 +29,7 @@ An emulator draws with the processor: it shows that things work, never how fast.
 |---|---|---|
 | 3D view inside Flutter | 30 or more per second at Medium, buttons on top | Not measured |
 | Final frame | 16 or more passes, time known | Works on the build machine; not timed on a phone |
-| Look | The owner compares it with a photo | Not started; surfaces are stand-ins |
+| Look | The owner compares it with a photo | Not started; the place is still bare |
 | Joining | 10 pieces, no flicker | Not started |
 | Long run | 30 minutes, no crash | Not started |
 | Lock and resume | Continues after being killed | Not started |
@@ -43,7 +43,7 @@ An emulator draws with the processor: it shows that things work, never how fast.
 | Sun disc, soft shadows, depth blur in final frames | Done by averaging passes |
 | Haze | Approximated |
 | Motion blur | Done for the camera; nothing else moves yet |
-| Scanned materials | **Missing** (stand-ins made by code) |
+| Scanned materials | Stone and soil done (Poly Haven, CC0) |
 | Plants, water | **Missing** |
 | Light bounced between objects | **Missing** (only sky light and darkened corners) |
 

@@ -13,7 +13,9 @@ use lokara_domain::camera::Camera;
 use lokara_domain::quality::DeviceQuality;
 use lokara_domain::scene::Scene;
 use lokara_render_filament::{Backend, FilamentRenderer, INVISIBLE};
-use lokara_world::clearing::{ClearingSettings, WALK_SECONDS, clearing_with_test_pictures, walk};
+use lokara_world::clearing::{
+    ClearingSettings, Scan, WALK_SECONDS, clearing_with_scans, clearing_with_test_pictures, walk,
+};
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -183,6 +185,46 @@ fn the_whole_walk_shows_sky_land_and_rock() {
         let (sky, land) = (mean(&p, 0..8), mean(&p, 120..180));
         assert!(sky.z > sky.x, "no blue sky in part {i}: {sky}");
         assert!(land.x > land.z, "no land in part {i}: {land}");
+    }
+}
+
+/// The same files the app ships.
+fn scanned_place() -> Scene {
+    let scan = |name: &str| {
+        let file = |kind: &str| {
+            let folder =
+                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../app/assets/materials");
+            std::fs::read(folder.join(format!("{name}_{kind}.ktx2"))).unwrap()
+        };
+        Scan {
+            color: file("color"),
+            normal: file("normal"),
+            occlusion_roughness_metal: file("orm"),
+        }
+    };
+    clearing_with_scans(ClearingSettings::default(), scan("soil"), scan("stone"))
+}
+
+#[test]
+fn scanned_surfaces_are_drawn() {
+    let _one = alone();
+    let scene = scanned_place();
+    scene.check().unwrap();
+    let walk = walk(ClearingSettings::default()).unwrap();
+    let mut r = FilamentRenderer::new(backend()).unwrap();
+    r.load(&scene).unwrap();
+    for (name, seconds) in [("scans_start", 0.0), ("scans_middle", 7.0)] {
+        let camera = walk.at(seconds, scene.ground.as_ref());
+        r.picture_start(&[camera; 2], PictureOrder { width: 960, height: 540, samples: 8 })
+            .unwrap();
+        let p = loop {
+            if let Some(p) = r.picture_step().unwrap() {
+                break p;
+            }
+        };
+        save(name, &p);
+        let land = mean(&p, 380..540);
+        assert!(land.min_element() > 8.0 && land.max_element() < 200.0, "{name}: {land}");
     }
 }
 

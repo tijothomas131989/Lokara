@@ -90,7 +90,7 @@ class _Controls extends ConsumerWidget {
               ),
               const SizedBox(height: 4),
               Text(
-                'The surfaces are stand-ins, not the scanned materials yet.',
+                'Scanned stone and soil. Plants are still missing.',
                 textAlign: TextAlign.center,
                 style: context.texts.bodySmall,
               ),

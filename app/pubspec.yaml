@@ -27,6 +27,7 @@ flutter:
   assets:
     - assets/brand/
     - assets/licences/
+    - assets/materials/
   fonts:
     - family: Inter
       fonts:

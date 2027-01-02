@@ -20,3 +20,4 @@ Newest last. One decision, one reason. Conflicts between the three rule document
 | L14 | 2 Jan 2027 | A piece is recognised by the cameras of its own frames, the visible scene, the format and the encoder. | A new ending redraws only the ending. A piece made by another encoder is never mixed in. |
 | L15 | 2 Jan 2027 | Films are H.264 first. | Every phone and player has it. HEVC can join behind the same port when Stage 0 has numbers. |
 | L16 | 2 Jan 2027 | While a film is made, the scene cannot change and the live view stands still. | A film must come from one scene. Making both smooth at once is work for later. |
+| L17 | 2 Jan 2027 | Scanned surfaces are 2K KTX2 files (UASTC with Zstandard) inside the app: 29 MB for two surfaces. | One file fits every phone's graphics chip and keeps fine detail. Nothing is downloaded, so the app stays offline. |

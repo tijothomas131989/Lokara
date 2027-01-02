@@ -35,4 +35,9 @@ Filament and the Rust libraries bring further parts. `scripts/collect_licences.p
 
 ## Pictures and models
 
-None yet. The surfaces in the test scene are made by our own code (`engine/world/src/test_pictures.rs`) and are stand-ins.
+| Files | What | Made by | Licence |
+|---|---|---|---|
+| `app/assets/materials/soil_*` | [forest_ground_04](https://polyhaven.com/a/forest_ground_04) | Poly Haven | CC0-1.0 |
+| `app/assets/materials/stone_*` | [rock_boulder_dry](https://polyhaven.com/a/rock_boulder_dry) | Poly Haven | CC0-1.0 |
+
+`scripts/make_materials.py` holds the exact sources and checksums. It uses Basis Universal 1.50 (Apache-2.0) as a build tool only. Tests also use pictures made by our own code (`engine/world/src/test_pictures.rs`).

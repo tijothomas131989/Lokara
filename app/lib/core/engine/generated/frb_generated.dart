@@ -88,7 +88,10 @@ abstract class LokaraBridgeApi extends BaseApi {
 
   FilmProgress? crateApiFilmFilmProgress();
 
-  Future<void> crateApiEngineLoadClearing();
+  Future<void> crateApiEngineLoadClearing({
+    required SurfaceScan soil,
+    required SurfaceScan stone,
+  });
 
   Future<FinishedPicture> crateApiEngineMakePicture({
     required int width,
@@ -190,11 +193,16 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
       const TaskConstMeta(debugName: "film_progress", argNames: []);
 
   @override
-  Future<void> crateApiEngineLoadClearing() {
+  Future<void> crateApiEngineLoadClearing({
+    required SurfaceScan soil,
+    required SurfaceScan stone,
+  }) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
+          sse_encode_box_autoadd_surface_scan(soil, serializer);
+          sse_encode_box_autoadd_surface_scan(stone, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -207,14 +215,16 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
           decodeErrorData: sse_decode_engine_problem,
         ),
         constMeta: kCrateApiEngineLoadClearingConstMeta,
-        argValues: [],
+        argValues: [soil, stone],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiEngineLoadClearingConstMeta =>
-      const TaskConstMeta(debugName: "load_clearing", argNames: []);
+  TaskConstMeta get kCrateApiEngineLoadClearingConstMeta => const TaskConstMeta(
+    debugName: "load_clearing",
+    argNames: ["soil", "stone"],
+  );
 
   @override
   Future<FinishedPicture> crateApiEngineMakePicture({
@@ -470,6 +480,12 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
   }
 
   @protected
+  SurfaceScan dco_decode_box_autoadd_surface_scan(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_surface_scan(raw);
+  }
+
+  @protected
   EngineGraphics dco_decode_engine_graphics(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return EngineGraphics.values[raw as int];
@@ -633,6 +649,19 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
   }
 
   @protected
+  SurfaceScan dco_decode_surface_scan(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return SurfaceScan(
+      color: dco_decode_list_prim_u_8_strict(arr[0]),
+      normal: dco_decode_list_prim_u_8_strict(arr[1]),
+      occlusionRoughnessMetal: dco_decode_list_prim_u_8_strict(arr[2]),
+    );
+  }
+
+  @protected
   int dco_decode_u_32(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as int;
@@ -689,6 +718,14 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_film_progress(deserializer));
+  }
+
+  @protected
+  SurfaceScan sse_decode_box_autoadd_surface_scan(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_surface_scan(deserializer));
   }
 
   @protected
@@ -899,6 +936,21 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
   }
 
   @protected
+  SurfaceScan sse_decode_surface_scan(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_color = sse_decode_list_prim_u_8_strict(deserializer);
+    var var_normal = sse_decode_list_prim_u_8_strict(deserializer);
+    var var_occlusionRoughnessMetal = sse_decode_list_prim_u_8_strict(
+      deserializer,
+    );
+    return SurfaceScan(
+      color: var_color,
+      normal: var_normal,
+      occlusionRoughnessMetal: var_occlusionRoughnessMetal,
+    );
+  }
+
+  @protected
   int sse_decode_u_32(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return deserializer.buffer.getUint32();
@@ -958,6 +1010,15 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
   ) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_film_progress(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_surface_scan(
+    SurfaceScan self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_surface_scan(self, serializer);
   }
 
   @protected
@@ -1125,6 +1186,14 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
     if (self != null) {
       sse_encode_box_autoadd_film_progress(self, serializer);
     }
+  }
+
+  @protected
+  void sse_encode_surface_scan(SurfaceScan self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_list_prim_u_8_strict(self.color, serializer);
+    sse_encode_list_prim_u_8_strict(self.normal, serializer);
+    sse_encode_list_prim_u_8_strict(self.occlusionRoughnessMetal, serializer);
   }
 
   @protected

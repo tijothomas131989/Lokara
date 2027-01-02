@@ -8,7 +8,9 @@ use glam::{Mat4, Quat, Vec2, Vec3};
 use lokara_domain::camera::{Camera, OrbitLimits};
 use lokara_domain::camera_path::{CameraKey, CameraPath};
 use lokara_domain::ground::HeightGrid;
-use lokara_domain::scene::{Haze, Material, ObjectBatch, Scene, SurfaceLayer, Texture};
+use lokara_domain::scene::{
+    ColorSpace, Haze, Material, ObjectBatch, Scene, SurfaceLayer, Texture, TextureData,
+};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ClearingSettings {
@@ -29,6 +31,40 @@ pub struct Pictures {
     pub ground_metres: f32,
     pub stone: [Texture; 3],
     pub stone_metres: f32,
+}
+
+/// One scanned surface: three KTX2 files.
+pub struct Scan {
+    pub color: Vec<u8>,
+    pub normal: Vec<u8>,
+    pub occlusion_roughness_metal: Vec<u8>,
+}
+
+impl Scan {
+    fn textures(self, name: &str) -> [Texture; 3] {
+        let texture = |kind: &str, color_space, file| Texture {
+            name: format!("{name} {kind}"),
+            color_space,
+            data: TextureData::Ktx2(file),
+        };
+        [
+            texture("colour", ColorSpace::Srgb, self.color),
+            texture("normal", ColorSpace::Linear, self.normal),
+            texture("roughness", ColorSpace::Linear, self.occlusion_roughness_metal),
+        ]
+    }
+}
+
+/// The place with its scanned surfaces, each at the size it was scanned:
+/// stony forest soil (3.15 m) and weathered boulder (1.8 m).
+pub fn clearing_with_scans(settings: ClearingSettings, soil: Scan, stone: Scan) -> Scene {
+    let pictures = Pictures {
+        ground: soil.textures("soil"),
+        ground_metres: 3.15,
+        stone: stone.textures("stone"),
+        stone_metres: 1.8,
+    };
+    clearing(settings, pictures)
 }
 
 const SHAPES: usize = 5;

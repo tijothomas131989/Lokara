@@ -156,10 +156,12 @@ fn wire__crate__api__engine__load_clearing_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_soil = <crate::api::engine::SurfaceScan>::sse_decode(&mut deserializer);
+            let api_stone = <crate::api::engine::SurfaceScan>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, crate::api::engine::EngineProblem>((move || {
-                    let output_ok = crate::api::engine::load_clearing()?;
+                    let output_ok = crate::api::engine::load_clearing(api_soil, api_stone)?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -692,6 +694,20 @@ impl SseDecode for Option<crate::api::film::FilmProgress> {
     }
 }
 
+impl SseDecode for crate::api::engine::SurfaceScan {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_color = <Vec<u8>>::sse_decode(deserializer);
+        let mut var_normal = <Vec<u8>>::sse_decode(deserializer);
+        let mut var_occlusionRoughnessMetal = <Vec<u8>>::sse_decode(deserializer);
+        return crate::api::engine::SurfaceScan {
+            color: var_color,
+            normal: var_normal,
+            occlusion_roughness_metal: var_occlusionRoughnessMetal,
+        };
+    }
+}
+
 impl SseDecode for u32 {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -977,6 +993,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::engine::FinishedPicture>
         self
     }
 }
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::engine::SurfaceScan {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.color.into_into_dart().into_dart(),
+            self.normal.into_into_dart().into_dart(),
+            self.occlusion_roughness_metal.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::engine::SurfaceScan
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::engine::SurfaceScan>
+    for crate::api::engine::SurfaceScan
+{
+    fn into_into_dart(self) -> crate::api::engine::SurfaceScan {
+        self
+    }
+}
 
 impl SseEncode for String {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -1200,6 +1238,15 @@ impl SseEncode for Option<crate::api::film::FilmProgress> {
         if let Some(value) = self {
             <crate::api::film::FilmProgress>::sse_encode(value, serializer);
         }
+    }
+}
+
+impl SseEncode for crate::api::engine::SurfaceScan {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <Vec<u8>>::sse_encode(self.color, serializer);
+        <Vec<u8>>::sse_encode(self.normal, serializer);
+        <Vec<u8>>::sse_encode(self.occlusion_roughness_metal, serializer);
     }
 }
 

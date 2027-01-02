@@ -6,7 +6,7 @@ use lokara_application::ports::PictureOrder;
 use lokara_application::session::{Gesture, Phase, Session, SessionError};
 use lokara_domain::quality::DeviceQuality;
 use lokara_render_filament::Backend;
-use lokara_world::clearing::{ClearingSettings, clearing_with_test_pictures};
+use lokara_world::clearing::{ClearingSettings, Scan, clearing_with_scans};
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,10 +104,27 @@ pub fn start_engine(graphics: EngineGraphics, quality: EngineQuality) -> Result<
     })
 }
 
-/// Builds the Stage 0 place and shows it. Its surfaces are stand-ins until the
-/// scanned materials are in the app. Takes a few seconds, in the background.
-pub fn load_clearing() -> Result<(), EngineProblem> {
-    let scene = clearing_with_test_pictures(ClearingSettings::default());
+/// The three KTX2 files of one scanned surface.
+pub struct SurfaceScan {
+    pub color: Vec<u8>,
+    pub normal: Vec<u8>,
+    pub occlusion_roughness_metal: Vec<u8>,
+}
+
+impl From<SurfaceScan> for Scan {
+    fn from(s: SurfaceScan) -> Self {
+        Self {
+            color: s.color,
+            normal: s.normal,
+            occlusion_roughness_metal: s.occlusion_roughness_metal,
+        }
+    }
+}
+
+/// Builds the Stage 0 place from scanned surfaces and shows it. Takes a few
+/// seconds, in the background.
+pub fn load_clearing(soil: SurfaceScan, stone: SurfaceScan) -> Result<(), EngineProblem> {
+    let scene = clearing_with_scans(ClearingSettings::default(), soil.into(), stone.into());
     Ok(engine()?.load(scene)?)
 }
 
