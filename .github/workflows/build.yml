@@ -95,9 +95,13 @@ jobs:
           path: lokara-*.apk
 
   emulator:
-    name: 3D view on an Android emulator
+    name: 3D view on an Android emulator (${{ matrix.graphics }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        graphics: [swangle_indirect, lavapipe, host]
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup
@@ -119,10 +123,10 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$(cat scripts/ndk_version.txt)" "platforms;android-36" "build-tools;36.0.0" "emulator" "platform-tools" "system-images;android-34;google_apis;x86_64" > /dev/null
           cd app && LOKARA_ABIS=x86_64 flutter build apk --debug --target-platform android-x64 -t integration_test/engine_test.dart
       - name: Test
-        run: scripts/test_on_emulator.sh
+        run: scripts/test_on_emulator.sh ${{ matrix.graphics }}
         timeout-minutes: 14
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: emulator
+          name: emulator-${{ matrix.graphics }}
           path: out/emulator

@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Starts an Android 14 emulator and runs app/integration_test on it.
+#   test_on_emulator.sh [graphics mode]
 # Writes the log and screenshots to out/emulator. Needs /dev/kvm.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+graphics="${1:-swangle_indirect}" # how the emulator draws, see "emulator -help-gpu"
 sdk="${ANDROID_HOME:?}"
 export LOKARA_ABIS=x86_64
 export PATH="$sdk/platform-tools:$sdk/emulator:$sdk/cmdline-tools/latest/bin:$PATH"
@@ -14,7 +16,7 @@ export ANDROID_AVD_HOME="$HOME/.android/avd"; mkdir -p "$ANDROID_AVD_HOME"
 echo no | avdmanager create avd --force --name lokara --device pixel_6 \
     --package "system-images;android-34;google_apis;x86_64" > /dev/null
 emulator -avd lokara -no-window -no-audio -no-boot-anim -no-snapshot \
-    -memory 4096 -cores 4 -gpu swiftshader_indirect > "$out/emulator.txt" 2>&1 &
+    -memory 4096 -cores 4 -gpu "$graphics" > "$out/emulator.txt" 2>&1 &
 emulator_pid=$!
 finish() {
     # adb waits for ever when there is no device.
@@ -59,7 +61,7 @@ if ! kill -0 "$emulator_pid" 2>/dev/null; then
     echo "--- THE EMULATOR CRASHED"
 fi
 echo "--- The emulator said"
-tail -25 "$out/emulator.txt"
+grep -iE "gpu|vulkan|angle|render|error|fatal|graphics" "$out/emulator.txt" | tail -25 || true
 
 echo "--- What the engine and Android said"
 grep -E "Filament|Lokara|lokara-|flutter |p\.lokara\.studio|FATAL|F/DEBUG|AndroidRuntime|F/libc" "$out/logcat.txt" \
