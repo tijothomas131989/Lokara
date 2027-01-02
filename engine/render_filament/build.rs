@@ -94,6 +94,7 @@ fn build() -> Done<()> {
         for lib in ["c++abi", "log", "android", "EGL", "GLESv3"] {
             println!("cargo:rustc-link-lib={lib}");
         }
+        link_compiler_support(&shim)?;
     } else {
         libraries.extend(["bluegl", "webgpu_dawn"]);
         println!("cargo:rustc-link-lib=X11");
@@ -103,6 +104,22 @@ fn build() -> Done<()> {
         println!("cargo:rustc-link-lib=static={lib}");
     }
     Ok(())
+}
+
+/// Filament asks "is this Android new enough?" through a function of clang's
+/// support library, which Rust does not link by itself.
+fn link_compiler_support(shim: &cc::Build) -> Done<()> {
+    let answer = shim.try_get_compiler()?.to_command().arg("--print-libgcc-file-name").output()?;
+    let library = PathBuf::from(String::from_utf8(answer.stdout)?.trim());
+    let name = library.file_stem().and_then(|n| n.to_str()).and_then(|n| n.strip_prefix("lib"));
+    match (library.parent(), name) {
+        (Some(folder), Some(name)) if library.exists() => {
+            println!("cargo:rustc-link-search=native={}", folder.display());
+            println!("cargo:rustc-link-lib=static={name}");
+            Ok(())
+        }
+        _ => Err(format!("clang's support library is missing: {}", library.display()).into()),
+    }
 }
 
 fn run(command: &mut Command) -> Done<()> {

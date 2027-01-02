@@ -62,8 +62,8 @@ echo "--- The emulator said"
 tail -25 "$out/emulator.txt"
 
 echo "--- What the engine and Android said"
-grep -iE "filament|lokara|flutter|FATAL|F/DEBUG|AndroidRuntime|EGL_|glGetError" "$out/logcat.txt" \
-    | grep -vE "ActivityManager|PackageManager|artd|dex2oat" | tail -120 || true
+grep -E "Filament|Lokara|lokara-|flutter |p\.lokara\.studio|FATAL|F/DEBUG|AndroidRuntime|F/libc" "$out/logcat.txt" \
+    | grep -vE "hidden (method|field)|ActivityTaskManager|WindowManager" | tail -120 || true
 # The fullest picture is the 3D view. Printed as text, because the log can be
 # read in places where the stored files cannot.
 best="$(find "$out" -name '*.png' -size +1k -printf '%s %p\n' | sort -rn | head -1 | cut -d' ' -f2-)"

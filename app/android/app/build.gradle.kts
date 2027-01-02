@@ -10,7 +10,7 @@ val abis = providers.environmentVariable("LOKARA_ABIS").orElse("arm64-v8a").map 
 android {
     namespace = "app.lokara.studio"
     compileSdk = 36
-    ndkVersion = "28.2.13676358"
+    ndkVersion = rootProject.file("../../scripts/ndk_version.txt").readText().trim()
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -63,7 +63,7 @@ abstract class BuildEngine @Inject constructor(private val processes: ExecOperat
     @get:Internal abstract val repository: DirectoryProperty
     @get:Input abstract val abis: ListProperty<String>
     @get:Input abstract val mode: Property<String>
-    @get:Input abstract val ndk: Property<String>
+    @get:Input abstract val sdk: Property<String>
     @get:OutputDirectory abstract val libraries: DirectoryProperty
 
     init {
@@ -74,7 +74,7 @@ abstract class BuildEngine @Inject constructor(private val processes: ExecOperat
     fun build() {
         processes.exec {
             workingDir(repository)
-            environment("ANDROID_NDK_HOME", ndk.get())
+            environment("ANDROID_HOME", sdk.get())
             commandLine(
                 listOf("scripts/build_engine_android.sh", libraries.get().asFile.path, mode.get()) + abis.get(),
             )
@@ -90,7 +90,7 @@ androidComponents {
             repository.set(project.rootProject.projectDir.parentFile.parentFile)
             abis.set(engineAbis)
             mode.set(if (variant.buildType == "debug") "debug" else "release")
-            ndk.set(sdkComponents.ndkDirectory.map { it.asFile.path })
+            sdk.set(sdkComponents.sdkDirectory.map { it.asFile.path })
         }
         variant.sources.jniLibs?.addGeneratedSourceDirectory(task, BuildEngine::libraries)
     }

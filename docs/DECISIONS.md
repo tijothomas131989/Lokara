@@ -15,3 +15,4 @@ Newest last. One decision, one reason. Conflicts between the three rule document
 | L9 | 2 Jan 2027 | We compile Filament's materials with our own small tool. | Filament's ready-made compiler does not run on GitHub's machines. The library underneath is the same. |
 | L10 | 2 Jan 2027 | Test builds are signed with a key kept in GitHub's cache. | New builds install over old ones. If the cache is lost, the app must be removed once. A real key comes with Play. |
 | L11 | 2 Jan 2027 | No permissions in the release app, not even internet. | Stage 0 needs none. The build fails if one appears. |
+| L12 | 2 Jan 2027 | The Android toolkit (NDK) is exactly the one Filament was built with, written in `scripts/ndk_version.txt`, and the linker rejects missing symbols. | With an older one everything built and passed, yet the engine could not load on Android. The emulator test found it. |

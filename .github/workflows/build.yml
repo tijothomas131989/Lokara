@@ -83,8 +83,8 @@ jobs:
       - name: Build
         run: |
           command -v cargo-ndk || cargo install cargo-ndk --locked
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.2.13676358" "platforms;android-36" "build-tools;36.0.0" > /dev/null
-          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$(cat scripts/ndk_version.txt)" "platforms;android-36" "build-tools;36.0.0" > /dev/null
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$(cat scripts/ndk_version.txt)"
           (cd engine && cargo ndk -P 29 -t arm64-v8a clippy -p lokara_bridge --locked -- -D warnings)
           cd app && flutter build apk --release --target-platform android-arm64 --build-number ${{ github.run_number }}
       - run: scripts/check_apk.sh app/build/app/outputs/flutter-apk/app-release.apk arm64-v8a
@@ -116,7 +116,7 @@ jobs:
       - name: Build
         run: |
           command -v cargo-ndk || cargo install cargo-ndk --locked
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;28.2.13676358" "platforms;android-36" "build-tools;36.0.0" "emulator" "platform-tools" "system-images;android-34;google_apis;x86_64" > /dev/null
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$(cat scripts/ndk_version.txt)" "platforms;android-36" "build-tools;36.0.0" "emulator" "platform-tools" "system-images;android-34;google_apis;x86_64" > /dev/null
           cd app && LOKARA_ABIS=x86_64 flutter build apk --debug --target-platform android-x64 -t integration_test/engine_test.dart
       - name: Test
         run: scripts/test_on_emulator.sh
