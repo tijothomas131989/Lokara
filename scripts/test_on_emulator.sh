@@ -8,18 +8,27 @@ export LOKARA_ABIS=x86_64
 export PATH="$sdk/platform-tools:$sdk/emulator:$sdk/cmdline-tools/latest/bin:$PATH"
 out="$PWD/out/emulator"; mkdir -p "$out"
 
+ls -l /dev/kvm
 echo no | avdmanager create avd --force --name lokara --device pixel_6 \
     --package "system-images;android-34;google_apis;x86_64" > /dev/null
 emulator -avd lokara -no-window -no-audio -no-boot-anim -no-snapshot \
     -memory 4096 -cores 4 -gpu swiftshader_indirect > "$out/emulator.txt" 2>&1 &
 emulator_pid=$!
 finish() {
-    adb logcat -d > "$out/logcat.txt" 2>/dev/null || true
-    adb emu kill > /dev/null 2>&1 || true
-    wait "$emulator_pid" 2>/dev/null || true
+    # Every adb call waits for ever when there is no device.
+    timeout 20 adb logcat -d > "$out/logcat.txt" 2>/dev/null || true
+    timeout 10 adb emu kill > /dev/null 2>&1 || true
+    kill "$emulator_pid" 2>/dev/null || true
 }
 trap finish EXIT
-timeout 300 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'
+until [[ "$(timeout 5 adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" == 1 ]]; do
+    if ! kill -0 "$emulator_pid" 2>/dev/null || (( SECONDS > 240 )); then
+        echo "The emulator did not start (${SECONDS}s). It said:" >&2
+        tail -60 "$out/emulator.txt" >&2
+        exit 1
+    fi
+    sleep 2
+done
 adb shell settings put global window_animation_scale 0
 # A small screen: here the processor draws every pixel. Speed is not tested.
 adb shell wm size 480x800
