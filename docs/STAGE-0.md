@@ -8,9 +8,20 @@ A box is ticked only when it was **seen to work**, and the text says where.
 - [ ] 2. Flutter app that talks to Rust, on the owner's phone
 - [ ] 3. Lit, textured rocks drawn by Filament inside Flutter, on the owner's phone
 - [ ] 4. Forest and rock with scanned materials, sky light, shadows, haze
-- [ ] 5. Final frames, and a 10-second MP4
-- [ ] 6. Pieces, joining, kill and resume, 30-minute heat test
+- [ ] 5. Final frames, and a 10-second MP4, on the owner's phone
+- [ ] 6. Pieces, joining, kill and resume, 30-minute heat test, on the owner's phone
 - [ ] 7. Report: numbers, photo comparison, continue or stop
+
+Steps 2, 3, 5 and 6 are built. Where they were seen to work so far:
+
+| What | Seen on |
+|---|---|
+| Pictures, sun, motion blur, in Vulkan and OpenGL | Build machine, software graphics |
+| The app opens the 3D view three times and draws a final picture | Android 15 emulator |
+| A changed ending redraws only the ending; stop and continue; damage is found | Build machine, made-up encoder |
+| A real phone | **Nothing yet** |
+
+An emulator draws with the processor: it shows that things work, never how fast.
 
 ## Gates
 
@@ -31,6 +42,7 @@ A box is ticked only when it was **seen to work**, and the text says where.
 | Sun and sky from one atmosphere model | Approximated |
 | Sun disc, soft shadows, depth blur in final frames | Done by averaging passes |
 | Haze | Approximated |
+| Motion blur | Done for the camera; nothing else moves yet |
 | Scanned materials | **Missing** (stand-ins made by code) |
 | Plants, water | **Missing** |
 | Light bounced between objects | **Missing** (only sky light and darkened corners) |
