@@ -53,6 +53,20 @@ typedef struct {
     float haze_height_falloff;
 } LkLight;
 
+// Two pictures of the sky in RGB and RGBA floats; Sky and Clouds in the domain
+// say how they are laid out. Without clouds: a width of 0.
+typedef struct {
+    uint32_t width, height;
+    uint32_t clouds_width, clouds_height;
+} LkSky;
+
+// The moving values of sway.glsl.
+typedef struct {
+    float wind[4];
+    float beat[4];
+    float sway[2];
+} LkWind;
+
 enum { LK_SURFACE = 0, LK_GROUND = 1, LK_FOLIAGE = 2 };
 
 typedef struct {
@@ -86,8 +100,19 @@ uint32_t lk_max_instances(LkEngine* e);
 int lk_object(LkEngine* e, int mesh, int material, const float* transforms, uint32_t count,
         const float bounds[6], int casts_shadow);
 void lk_show(LkEngine* e, int object, int visible);
-// radiance: RGB floats, twice as wide as high, top row straight up.
+// radiance: what lights the world, as RGB floats, twice as wide as high, top
+// row straight up.
 int lk_light(LkEngine* e, const LkLight* light, const float* radiance, uint32_t width, uint32_t height);
+
+// What is seen behind the world. Call it after lk_light.
+int lk_sky(LkEngine* e, const LkLight* light, const LkSky* sky, const float* clear, const float* clouds);
+
+// --- The world at one moment. Holds until it is called again.
+// Only for materials of kind LK_SURFACE and LK_FOLIAGE.
+void lk_wind(LkEngine* e, int material, const LkWind* w);
+// drift: how far the clouds have moved, in heights of their underside.
+// sunshine: the share of sunlight that the clouds let through.
+void lk_sky_moment(LkEngine* e, const float drift[2], float sunshine);
 
 // --- Live view.
 void lk_view(LkEngine* e, const LkView* view);

@@ -8,9 +8,15 @@ use crate::noise::Random;
 use core::f32::consts::TAU;
 use glam::{Quat, Vec3};
 use lokara_domain::scene::Mesh;
+use lokara_domain::weather::Sway;
 
 /// Distance up to which each level is drawn.
 pub const UNTIL_M: [f32; 4] = [14.0, 36.0, 110.0, f32::INFINITY];
+
+/// The trunk bends slowly; the twigs follow it and tremble besides.
+pub const TRUNK: Sway =
+    Sway { lean: 0.0042, swings_per_second: 0.28, flutter_m: 0.0, loose: false };
+pub const TWIGS: Sway = Sway { flutter_m: 0.035, ..TRUNK };
 
 pub struct Level {
     /// Missing in the last level: nobody sees a trunk from there.
@@ -102,9 +108,9 @@ impl Fir {
         let bark = |sides, rings| Some(self.trunk(sides, rings));
         [
             Level { bark: bark(9, 7), twigs: self.fine() },
-            Level { bark: bark(5, 2), twigs: self.coarse(1, 1.0, true) },
-            Level { bark: bark(3, 1), twigs: self.coarse(4, 1.8, false) },
-            Level { bark: None, twigs: self.coarse(7, 2.9, false) },
+            Level { bark: bark(5, 2), twigs: self.coarse(1, 1.75, true) },
+            Level { bark: bark(3, 1), twigs: self.coarse(4, 2.5, false) },
+            Level { bark: None, twigs: self.coarse(7, 3.0, false) },
         ]
     }
 
@@ -219,7 +225,8 @@ mod tests {
             let size =
                 l.twigs.positions.iter().fold(Vec3::ZERO, |s, p| s.max(Vec3::from(*p).abs()));
             assert!((11.0..12.6).contains(&size.y), "{size}");
-            assert!((1.9..3.6).contains(&size.x), "{size}");
+            // Pictures of far branches are wider: their edges are empty.
+            assert!((1.9..3.9).contains(&size.x), "{size}");
         }
     }
 

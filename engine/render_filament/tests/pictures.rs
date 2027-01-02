@@ -12,10 +12,12 @@ use lokara_application::session::{Phase, Session};
 use lokara_domain::camera::Camera;
 use lokara_domain::quality::DeviceQuality;
 use lokara_domain::scene::Scene;
+use lokara_domain::weather::{Moment, Wind};
 use lokara_render_filament::{Backend, FilamentRenderer, INVISIBLE};
 use lokara_world::clearing::{
     ClearingSettings, WALK_SECONDS, clearing, clearing_with_test_pictures, walk,
 };
+use lokara_world::clouds::CloudSettings;
 use lokara_world::kit::{ClearingKit, Plant, Scan};
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -56,10 +58,23 @@ fn start(scene: Scene) -> Session {
     s
 }
 
-/// Without plants: these tests are about light and passes, and a tree may
-/// stand before the sun.
+/// Without plants and clouds: these tests are about light and passes, and a
+/// tree may stand before the sun.
 fn place() -> Scene {
-    clearing_with_test_pictures(ClearingSettings { planted: false, ..Default::default() })
+    let bare = ClearingSettings { planted: false, clouds: None, ..Default::default() };
+    clearing_with_test_pictures(bare)
+}
+
+fn at(camera: Camera, seconds: f64) -> Moment {
+    Moment { camera, seconds }
+}
+
+fn finish(r: &mut FilamentRenderer) -> Picture {
+    loop {
+        if let Some(p) = r.picture_step().unwrap() {
+            break p;
+        }
+    }
 }
 
 fn mean(p: &Picture, rows: std::ops::Range<u32>) -> Vec3 {
@@ -107,8 +122,11 @@ fn the_sun_in_the_sky_is_where_the_light_comes_from() {
     // Straight to the renderer: the orbit control does not look this far up.
     let mut r = FilamentRenderer::new(backend()).unwrap();
     r.load(&scene).unwrap();
-    r.picture_start(&[scene.camera; 2], PictureOrder { width: 320, height: 180, samples: 1 })
-        .unwrap();
+    r.picture_start(
+        &[at(scene.camera, 0.0); 2],
+        PictureOrder { width: 320, height: 180, samples: 1 },
+    )
+    .unwrap();
     let p = r.picture_step().unwrap().unwrap();
     save("towards_sun", &p);
     let light = |x0: u32, x1: u32, y0: u32, y1: u32| {
@@ -146,17 +164,13 @@ fn a_moving_camera_blurs_and_a_resting_one_does_not() {
     let scene = place();
     let mut r = FilamentRenderer::new(backend()).unwrap();
     r.load(&scene).unwrap();
-    let mut draw = |exposure: [Camera; 2]| {
+    let mut draw = |exposure: [Moment; 2]| {
         r.picture_start(&exposure, PictureOrder { width: 320, height: 180, samples: 16 }).unwrap();
-        loop {
-            if let Some(p) = r.picture_step().unwrap() {
-                break p;
-            }
-        }
+        finish(&mut r)
     };
-    let here = scene.camera;
+    let here = at(scene.camera, 0.0);
     let mut there = here;
-    there.target += Vec3::new(0.35, 0.0, -0.25);
+    there.camera.target += Vec3::new(0.35, 0.0, -0.25);
     let (still, moving) = (draw([here; 2]), draw([here, there]));
     save("motion_blur", &moving);
     // Blur takes away the difference between neighbours on a line.
@@ -181,14 +195,46 @@ fn the_whole_walk_shows_sky_land_and_rock() {
     r.load(&scene).unwrap();
     for i in 0..5u8 {
         let camera = walk.at(f32::from(i) / 4.0 * WALK_SECONDS, scene.ground.as_ref());
-        r.picture_start(&[camera; 2], PictureOrder { width: 320, height: 180, samples: 1 })
-            .unwrap();
+        r.picture_start(
+            &[at(camera, 3.0); 2],
+            PictureOrder { width: 320, height: 180, samples: 1 },
+        )
+        .unwrap();
         let p = r.picture_step().unwrap().unwrap();
         save(&format!("walk_{i}"), &p);
         let (sky, land) = (mean(&p, 0..8), mean(&p, 120..180));
         assert!(sky.z > sky.x, "no blue sky in part {i}: {sky}");
         assert!(land.x > land.z, "no land in part {i}: {land}");
     }
+}
+
+#[test]
+fn wind_and_clouds_belong_to_the_moment() {
+    let _one = alone();
+    let small = CloudSettings { width: 512, ..CloudSettings::fair(6) };
+    let wind = Wind { speed: 8.0, ..ClearingSettings::default().wind };
+    let settings = ClearingSettings { clouds: Some(small), wind, ..Default::default() };
+    let scene = clearing_with_test_pictures(settings);
+    let mut r = FilamentRenderer::new(backend()).unwrap();
+    r.load(&scene).unwrap();
+    let mut camera = scene.camera;
+    camera.target.y += 2.5;
+    let mut draw = |name: &str, from: f64, to: f64| {
+        let order = PictureOrder { width: 320, height: 180, samples: 4 };
+        r.picture_start(&[at(camera, from), at(camera, to)], order).unwrap();
+        let p = finish(&mut r);
+        save(name, &p);
+        p
+    };
+    let first = draw("wind_first", 3.0, 3.0);
+    let later = draw("wind_later", 9.0, 9.0);
+    let again = draw("wind_again", 3.0, 3.0);
+    assert!(difference(&first, &again) < 0.02, "the same moment looks different");
+    assert!(difference(&first, &later) > 1.0, "nothing moves: {}", difference(&first, &later));
+    // Clouds are white: somewhere above, red is nearly as strong as blue.
+    let top = &first.pixels[..320 * 60 * 4];
+    let white = top.as_chunks::<4>().0.iter().filter(|c| c[0] > 150 && c[2] - c[0].min(c[2]) < 40);
+    assert!(white.count() > 200, "no clouds in the sky");
 }
 
 /// The same files the app ships.
@@ -227,13 +273,12 @@ fn scanned_surfaces_are_drawn() {
     let far = Camera { eye, target: eye + Vec3::new(-0.3, 0.02, -1.0), ..start };
     let far = Camera { focal_length_mm: 70.0, focus_distance_m: 300.0, ..far };
     for (name, camera) in [("scans_start", start), ("scans_far", far)] {
-        r.picture_start(&[camera; 2], PictureOrder { width: 640, height: 360, samples: 4 })
-            .unwrap();
-        let p = loop {
-            if let Some(p) = r.picture_step().unwrap() {
-                break p;
-            }
-        };
+        r.picture_start(
+            &[at(camera, 3.0); 2],
+            PictureOrder { width: 640, height: 360, samples: 4 },
+        )
+        .unwrap();
+        let p = finish(&mut r);
         save(name, &p);
         let land = mean(&p, 250..360);
         assert!(land.min_element() > 8.0 && land.max_element() < 200.0, "{name}: {land}");
@@ -252,13 +297,29 @@ fn large_picture() {
     r.load(&scene).unwrap();
     println!("{:?}", scene.check().unwrap());
     let camera = walk.at(3.0, scene.ground.as_ref());
-    r.picture_start(&[camera; 2], PictureOrder { width: 1600, height: 900, samples: 8 }).unwrap();
-    let p = loop {
-        if let Some(p) = r.picture_step().unwrap() {
-            break p;
-        }
-    };
+    r.picture_start(&[at(camera, 3.0); 2], PictureOrder { width: 1600, height: 900, samples: 8 })
+        .unwrap();
+    let p = finish(&mut r);
     save("large", &p);
+}
+
+/// Five seconds of wind and clouds, 12 pictures each, also only for looking.
+#[test]
+#[ignore = "slow, and only for looking"]
+fn short_clip() {
+    let _one = alone();
+    let scene = scanned_place();
+    let mut r = FilamentRenderer::new(backend()).unwrap();
+    r.load(&scene).unwrap();
+    let mut camera = walk(ClearingSettings::default()).unwrap().at(1.5, scene.ground.as_ref());
+    camera.target.y += 1.9;
+    for i in 0..60u32 {
+        let open = f64::from(i) / 12.0;
+        let shutter = [at(camera, open), at(camera, open + 0.02)];
+        let order = PictureOrder { width: 640, height: 360, samples: 2 };
+        r.picture_start(&shutter, order).unwrap();
+        save(&format!("clip_{i:03}"), &finish(&mut r));
+    }
 }
 
 #[test]

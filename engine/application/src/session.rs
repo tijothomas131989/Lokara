@@ -8,6 +8,7 @@ use lokara_domain::frame_stats::{FrameStats, FrameSummary};
 use lokara_domain::ground::HeightGrid;
 use lokara_domain::quality::{DeviceQuality, MAX_SAMPLES};
 use lokara_domain::scene::{Scene, SceneError, SceneSize};
+use lokara_domain::weather::Moment;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, SyncSender, TryRecvError, channel, sync_channel};
@@ -84,8 +85,8 @@ enum Message {
     Tick,
     Gesture(Gesture),
     Quality(DeviceQuality),
-    /// Without cameras: what the live view shows at that moment.
-    Picture(Option<[Camera; 2]>, PictureOrder, PictureReply),
+    /// Without moments: what the live view shows at that moment.
+    Picture(Option<[Moment; 2]>, PictureOrder, PictureReply),
     Stop,
 }
 
@@ -232,7 +233,7 @@ impl Session {
 
     fn order(
         &self,
-        exposure: Option<[Camera; 2]>,
+        exposure: Option<[Moment; 2]>,
         order: PictureOrder,
     ) -> Result<Picture, SessionError> {
         let side = 16..=MAX_PICTURE_SIDE;
@@ -263,7 +264,7 @@ pub struct FilmSeat {
 impl FilmSeat {
     pub fn frame(
         &self,
-        exposure: [Camera; 2],
+        exposure: [Moment; 2],
         order: PictureOrder,
     ) -> Result<Picture, SessionError> {
         self.session.order(Some(exposure), order)
@@ -295,11 +296,26 @@ struct View {
     lens: Camera,
     orbit: Orbit,
     ground: Option<HeightGrid>,
+    /// The world's clock. It runs only while the world is seen.
+    seconds: f64,
+    last_tick_ns: Option<u64>,
 }
 
+/// After a longer gap the world goes on where it stood, without a jump.
+const LONGEST_FRAME_NS: u64 = 250_000_000;
+
 impl View {
-    fn camera(&self) -> Camera {
-        self.orbit.apply_to(&self.lens, self.ground.as_ref())
+    fn moment(&self) -> Moment {
+        let camera = self.orbit.apply_to(&self.lens, self.ground.as_ref());
+        Moment { camera, seconds: self.seconds }
+    }
+
+    fn pass_time(&mut self, now_ns: u64) {
+        let gone = self.last_tick_ns.map_or(0, |last| now_ns.saturating_sub(last));
+        if gone <= LONGEST_FRAME_NS {
+            self.seconds += gone as f64 * 1e-9;
+        }
+        self.last_tick_ns = Some(now_ns);
     }
 }
 
@@ -399,6 +415,8 @@ impl RenderLoop {
             lens: scene.camera,
             orbit: Orbit::looking_at(&scene.camera, scene.orbit_limits, scene.ground.as_ref()),
             ground: scene.ground.clone(),
+            seconds: 0.0,
+            last_tick_ns: None,
         });
         self.stats.reset();
         let mut s = read(&self.status);
@@ -431,12 +449,13 @@ impl RenderLoop {
 
     /// False when drawing has failed for good.
     fn draw(&mut self) -> bool {
-        let Some(view) = self.view.as_ref().filter(|_| self.attached && self.picture.is_none())
+        let Some(view) = self.view.as_mut().filter(|_| self.attached && self.picture.is_none())
         else {
             return true;
         };
         let time_ns = self.ticker.time_ns.load(Ordering::Acquire);
-        match self.renderer.draw(&view.camera(), time_ns) {
+        view.pass_time(time_ns);
+        match self.renderer.draw(&view.moment(), time_ns) {
             Ok(Drawn::Yes) => {
                 self.stats.record(time_ns);
                 let frames = self.stats.frames_drawn();
@@ -468,7 +487,7 @@ impl RenderLoop {
 
     fn picture_start(
         &mut self,
-        exposure: Option<[Camera; 2]>,
+        exposure: Option<[Moment; 2]>,
         order: PictureOrder,
         reply: PictureReply,
     ) {
@@ -476,7 +495,7 @@ impl RenderLoop {
             let _ = reply.send(Err(SessionError::BadRequest(NO_SCENE)));
             return;
         };
-        let exposure = exposure.unwrap_or([view.camera(); 2]);
+        let exposure = exposure.unwrap_or([view.moment(); 2]);
         self.picture_cancel();
         match self.renderer.picture_start(&exposure, order) {
             Ok(()) => self.picture = Some(reply),

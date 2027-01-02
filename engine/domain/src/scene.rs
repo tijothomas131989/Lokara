@@ -5,8 +5,11 @@
 
 use crate::camera::{Camera, OrbitLimits};
 use crate::ground::HeightGrid;
+use crate::weather::{Clouds, Sway, Wind};
 use core::fmt;
 use glam::{Mat4, Vec3};
+
+const PI: f32 = core::f32::consts::PI;
 
 pub const MAX_TEXTURE_SIZE: u32 = 4096;
 pub const MAX_VERTICES: usize = 4_000_000;
@@ -60,13 +63,13 @@ pub struct SurfaceLayer {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Material {
     /// Pictures placed by the mesh's own coordinates.
-    Surface(SurfaceLayer),
+    Surface { layer: SurfaceLayer, sway: Sway },
     /// Two pictures sets placed by position in the world: `flat` on level
     /// ground, `steep` on slopes, mixed without a visible line.
     Ground { flat: SurfaceLayer, steep: SurfaceLayer },
     /// Leaves and grass, placed by the mesh's coordinates: cut out by the alpha
     /// of the colour picture, seen from both sides, lit through by the sun.
-    Foliage(SurfaceLayer),
+    Foliage { layer: SurfaceLayer, sway: Sway },
 }
 
 /// A mesh with its material. A tree, for example, has bark and leaves.
@@ -125,10 +128,54 @@ pub struct Sun {
 pub struct Sky {
     pub width: u32,
     pub height: u32,
-    /// Linear RGB, scaled so level ground receives exactly 1.
+    /// The sky behind the clouds in linear RGB, scaled so that level ground
+    /// receives exactly 1 from sky and clouds together.
     pub radiance: Vec<[f32; 3]>,
-    /// Illuminance of level ground from the sky alone.
+    pub clouds: Option<Clouds>,
+    /// Illuminance of level ground from sky and clouds, without the sun.
     pub lux: f32,
+}
+
+impl Sky {
+    /// Direction of a place in a sky picture, both from 0 to 1: the top is
+    /// straight up, the middle looks along +Z, and right of it lies -X.
+    pub fn direction(x: f32, y: f32) -> Vec3 {
+        let (heading, down) = ((x - 0.5) * 2.0 * PI, y * PI);
+        let level = libm::sinf(down);
+        Vec3::new(-libm::sinf(heading) * level, libm::cosf(down), libm::cosf(heading) * level)
+    }
+
+    /// The place in a sky picture where a direction is seen.
+    pub fn place(direction: Vec3) -> (f32, f32) {
+        let heading = libm::atan2f(-direction.x, direction.z);
+        let down = libm::acosf(direction.y.clamp(-1.0, 1.0));
+        (heading / (2.0 * PI) + 0.5, down / PI)
+    }
+
+    /// The sky with its clouds in front, which is what lights the world.
+    pub fn with_clouds(&self) -> Vec<[f32; 3]> {
+        let Some(clouds) = &self.clouds else { return self.radiance.clone() };
+        // One pixel of sky covers many of the clouds: look at it in 16 places.
+        const SIDE: u32 = 4;
+        let place = |i: u32, of: u32| (i as f32 + 0.5) / (of * SIDE) as f32;
+        let mut seen = Vec::with_capacity(self.radiance.len());
+        for (i, clear) in self.radiance.iter().enumerate() {
+            let (x, y) = (i as u32 % self.width, i as u32 / self.width);
+            let mut sum = [0.0; 3];
+            for (dx, dy) in (0..SIDE * SIDE).map(|n| (n % SIDE, n / SIDE)) {
+                let d = Self::direction(
+                    place(x * SIDE + dx, self.width),
+                    place(y * SIDE + dy, self.height),
+                );
+                let c = clouds.at(d);
+                for (sum, (cloud, clear)) in sum.iter_mut().zip(c.iter().zip(clear)) {
+                    *sum += (cloud + clear * (1.0 - c[3])) / (SIDE * SIDE) as f32;
+                }
+            }
+            seen.push(sum);
+        }
+        seen
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -150,6 +197,7 @@ pub struct Scene {
     pub objects: Vec<ObjectBatch>,
     pub sun: Sun,
     pub sky: Sky,
+    pub wind: Wind,
     pub haze: Option<Haze>,
     pub camera: Camera,
     pub orbit_limits: OrbitLimits,
@@ -290,7 +338,10 @@ impl Scene {
         for (i, m) in self.materials.iter().enumerate() {
             let part = format!("material {i}");
             match m {
-                Material::Surface(layer) | Material::Foliage(layer) => layer.check(self, &part)?,
+                Material::Surface { layer, sway } | Material::Foliage { layer, sway } => {
+                    layer.check(self, &part)?;
+                    ensure(sway.is_valid(), part, "moves as no plant does")?;
+                }
                 Material::Ground { flat, steep } => {
                     flat.check(self, &part)?;
                     steep.check(self, &part)?;
@@ -340,7 +391,7 @@ impl Scene {
                 return ensure(false, part, "uses a material that does not exist");
             };
             ensure(
-                !matches!(material, Material::Foliage(_)) || !mesh.openness.is_empty(),
+                !matches!(material, Material::Foliage { .. }) || !mesh.openness.is_empty(),
                 part,
                 "has leaves without openness",
             )?;
@@ -374,6 +425,8 @@ impl Scene {
             "sky",
             "contains impossible light",
         )?;
+        ensure(k.clouds.as_ref().is_none_or(Clouds::is_valid), "clouds", "cannot be real")?;
+        ensure(self.wind.is_valid(), "wind", "has an impossible direction or speed")?;
         if let Some(h) = self.haze {
             ensure(
                 h.start_m >= 0.0
@@ -407,15 +460,25 @@ mod tests {
                 ..Mesh::default()
             }],
             textures: vec![picture("c", ColorSpace::Srgb), picture("n", ColorSpace::Linear)],
-            materials: vec![Material::Surface(SurfaceLayer {
-                base_color: 0,
-                normal: 1,
-                occlusion_roughness_metal: 1,
-                metres_per_repeat: 1.0,
-            })],
+            materials: vec![Material::Surface {
+                layer: SurfaceLayer {
+                    base_color: 0,
+                    normal: 1,
+                    occlusion_roughness_metal: 1,
+                    metres_per_repeat: 1.0,
+                },
+                sway: Sway::STILL,
+            }],
             objects: vec![ObjectBatch::fixed(0, 0, vec![Mat4::IDENTITY; 2])],
             sun: Sun { direction: Vec3::NEG_Y, color: Vec3::ONE, lux: 100_000.0 },
-            sky: Sky { width: 8, height: 4, radiance: vec![[0.3; 3]; 32], lux: 20_000.0 },
+            sky: Sky {
+                width: 8,
+                height: 4,
+                radiance: vec![[0.3; 3]; 32],
+                clouds: None,
+                lux: 20_000.0,
+            },
+            wind: Wind::CALM,
             haze: None,
             camera: Camera::daylight(Vec3::ONE, Vec3::ZERO),
             orbit_limits: OrbitLimits {
@@ -455,11 +518,15 @@ mod tests {
         assert!(reason(|s| s.objects[0].levels[0].until_m = f32::NAN).contains("ordered"));
         assert!(reason(|s| s.meshes[0].openness = vec![1.0]).contains("openness"));
         let leaves = |s: &mut Scene| {
-            if let Material::Surface(l) = s.materials[0] {
-                s.materials[0] = Material::Foliage(l);
+            if let Material::Surface { layer, sway } = s.materials[0] {
+                s.materials[0] = Material::Foliage { layer, sway };
             }
         };
         assert!(reason(leaves).contains("leaves without openness"));
+        assert!(reason(|s| s.wind.speed = 400.0).contains("speed"));
+        let pixels = vec![[0.0, 0.0, 0.0, 2.0]; 64];
+        let clouds = Clouds { width: 8, height: 8, pixels, base_m: 900.0 };
+        assert!(reason(|s| s.sky.clouds = Some(clouds)).contains("real"));
     }
 
     #[test]

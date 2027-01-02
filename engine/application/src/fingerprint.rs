@@ -6,9 +6,10 @@ use lokara_domain::camera::Camera;
 use lokara_domain::film::{Piece, Shot};
 use lokara_domain::ground::HeightGrid;
 use lokara_domain::scene::{ColorSpace, Material, Scene, SurfaceLayer, TextureData};
+use lokara_domain::weather::Sway;
 
 /// Raise this when the renderer draws the same scene differently than before.
-const LOOK_VERSION: u32 = 2;
+const LOOK_VERSION: u32 = 3;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Fingerprint([u8; 32]);
@@ -101,6 +102,11 @@ impl Ink {
         self.floats([l.metres_per_repeat].into_iter());
     }
 
+    fn sway(&mut self, s: &Sway) {
+        self.floats([s.lean, s.swings_per_second, s.flutter_m].into_iter());
+        self.number(u64::from(s.loose));
+    }
+
     fn dry(self) -> Fingerprint {
         Fingerprint(*self.0.finalize().as_bytes())
     }
@@ -137,18 +143,20 @@ pub fn of_scene(scene: &Scene) -> Fingerprint {
     ink.number(scene.materials.len() as u64);
     for m in &scene.materials {
         match m {
-            Material::Surface(l) => {
+            Material::Surface { layer, sway } => {
                 ink.number(1);
-                ink.layer(l);
+                ink.layer(layer);
+                ink.sway(sway);
             }
             Material::Ground { flat, steep } => {
                 ink.number(2);
                 ink.layer(flat);
                 ink.layer(steep);
             }
-            Material::Foliage(l) => {
+            Material::Foliage { layer, sway } => {
                 ink.number(3);
-                ink.layer(l);
+                ink.layer(layer);
+                ink.sway(sway);
             }
         }
     }
@@ -172,6 +180,14 @@ pub fn of_scene(scene: &Scene) -> Fingerprint {
     ink.floats([d.x, d.y, d.z, c.x, c.y, c.z, scene.sun.lux, scene.sky.lux].into_iter());
     ink.number(u64::from(scene.sky.width) << 32 | u64::from(scene.sky.height));
     ink.rows(&scene.sky.radiance);
+    ink.number(u64::from(scene.sky.clouds.is_some()));
+    if let Some(c) = &scene.sky.clouds {
+        ink.number(u64::from(c.width) << 32 | u64::from(c.height));
+        ink.floats([c.base_m].into_iter());
+        ink.rows(&c.pixels);
+    }
+    let w = scene.wind;
+    ink.floats([w.towards.x, w.towards.y, w.speed].into_iter());
     ink.number(u64::from(scene.haze.is_some()));
     if let Some(h) = &scene.haze {
         ink.floats([h.start_m, h.density, h.height_falloff].into_iter());
@@ -179,9 +195,8 @@ pub fn of_scene(scene: &Scene) -> Fingerprint {
     ink.dry()
 }
 
-/// A piece is described by the cameras of its own frames, not by the whole
-/// path: a change near the end of a shot leaves the earlier pieces valid, and
-/// equal pictures at another time in the film are the same piece.
+/// A piece is described by the moments of its own frames, not by the whole
+/// path: a change near the end of a shot leaves the earlier pieces valid.
 pub fn of_piece(
     scene: &Fingerprint,
     codec: &str,
@@ -205,8 +220,9 @@ pub fn of_piece(
         ink.number(n.into());
     }
     for frame in piece.first_frame..piece.first_frame + piece.frames {
-        for camera in shot.exposure(frame, ground) {
-            ink.camera(&camera);
+        for moment in shot.exposure(frame, ground) {
+            ink.camera(&moment.camera);
+            ink.number(moment.seconds.to_bits());
         }
     }
     ink.dry()

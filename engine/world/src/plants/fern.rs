@@ -6,6 +6,9 @@ use crate::noise::Random;
 use core::f32::consts::TAU;
 use glam::{Quat, Vec3};
 use lokara_domain::scene::Mesh;
+use lokara_domain::weather::Sway;
+
+pub const SWAY: Sway = Sway { lean: 0.35, swings_per_second: 0.8, flutter_m: 0.012, loose: false };
 
 /// Distance up to which each of the two meshes is drawn.
 pub const UNTIL_M: [f32; 2] = [7.0, 34.0];

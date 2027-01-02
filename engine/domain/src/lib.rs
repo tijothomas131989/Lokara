@@ -11,3 +11,4 @@ pub mod frame_stats;
 pub mod ground;
 pub mod quality;
 pub mod scene;
+pub mod weather;

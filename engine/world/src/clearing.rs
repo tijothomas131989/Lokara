@@ -1,17 +1,19 @@
 //! The Stage 0 place: a clearing with boulders, below mountains.
 
+use crate::clouds::CloudSettings;
 use crate::kit::{ClearingKit, Pictures};
 use crate::noise::Random;
 use crate::plants::fir::{self, Fir};
 use crate::plants::{fern, grass, planting};
 use crate::rock::boulder;
-use crate::sky::{SkySettings, clear_sky};
+use crate::sky::{SkySettings, sky};
 use crate::terrain::{Terrain, TerrainSettings};
 use glam::{Mat4, Quat, Vec2, Vec3};
 use lokara_domain::camera::{Camera, OrbitLimits};
 use lokara_domain::camera_path::{CameraKey, CameraPath};
 use lokara_domain::ground::HeightGrid;
 use lokara_domain::scene::{DetailLevel, Haze, Material, Mesh, ObjectBatch, Part, Scene};
+use lokara_domain::weather::Wind;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ClearingSettings {
@@ -20,11 +22,21 @@ pub struct ClearingSettings {
     pub sun_heading: f32,
     /// Grass, ferns and trees; without them only ground and stones.
     pub planted: bool,
+    pub clouds: Option<CloudSettings>,
+    pub wind: Wind,
 }
 
 impl Default for ClearingSettings {
     fn default() -> Self {
-        Self { seed: 48_213, sun_height: 0.62, sun_heading: 1.25, planted: true }
+        let seed = 48_213;
+        Self {
+            seed,
+            sun_height: 0.62,
+            sun_heading: 1.25,
+            planted: true,
+            clouds: Some(CloudSettings::fair(6)),
+            wind: Wind { towards: Vec2::new(0.8, -0.6), speed: 4.0 },
+        }
     }
 }
 
@@ -63,12 +75,13 @@ pub fn clearing(settings: ClearingSettings, kit: ClearingKit) -> Scene {
     let seed = settings.seed;
     let land = terrain(seed);
     let drawn = land.drawn();
-    let light = clear_sky(
+    let light = sky(
         SkySettings {
             sun_height: settings.sun_height,
             sun_heading: settings.sun_heading,
             dust: 1.6,
         },
+        settings.clouds,
         256,
     );
 
@@ -77,10 +90,10 @@ pub fn clearing(settings: ClearingSettings, kit: ClearingKit) -> Scene {
     let materials = vec![
         Material::Ground { flat: meadow, steep: stone },
         Material::Ground { flat: stone, steep: stone },
-        Material::Surface(pictures.layer(kit.bark)),
-        Material::Foliage(pictures.layer(kit.twigs)),
-        Material::Foliage(pictures.layer(kit.grass)),
-        Material::Foliage(pictures.layer(kit.fern.surface)),
+        Material::Surface { layer: pictures.layer(kit.bark), sway: fir::TRUNK },
+        Material::Foliage { layer: pictures.layer(kit.twigs), sway: fir::TWIGS },
+        Material::Foliage { layer: pictures.layer(kit.grass), sway: grass::SWAY },
+        Material::Foliage { layer: pictures.layer(kit.fern.surface), sway: fern::SWAY },
     ];
     let [land_look, rock_look, bark, twigs, grass_look, fern_look] = [0, 1, 2, 3, 4, 5];
 
@@ -151,6 +164,7 @@ pub fn clearing(settings: ClearingSettings, kit: ClearingKit) -> Scene {
         objects,
         sun: light.sun,
         sky: light.sky,
+        wind: settings.wind,
         haze: Some(Haze { start_m: 20.0, density: 0.0016, height_falloff: 0.006 }),
         camera: Camera::daylight(eye, target),
         // Inside the ring of trees.
@@ -234,17 +248,22 @@ pub fn clearing_with_test_pictures(settings: ClearingSettings) -> Scene {
 mod tests {
     use super::*;
 
+    /// A small cloud picture: these tests do not look at the sky.
+    fn settings() -> ClearingSettings {
+        let small = CloudSettings { width: 48, ..CloudSettings::fair(6) };
+        ClearingSettings { clouds: Some(small), ..Default::default() }
+    }
+
     #[test]
     fn is_a_valid_scene_within_the_medium_budget() {
-        let size = clearing_with_test_pictures(ClearingSettings::default()).check().unwrap();
+        let size = clearing_with_test_pictures(settings()).check().unwrap();
         assert!(size.objects > 150, "{size:?}");
         assert!(size.triangles_drawn < 1_000_000, "{size:?}");
     }
 
     #[test]
     fn same_seed_same_place_other_seed_other_place() {
-        let make =
-            |seed| clearing_with_test_pictures(ClearingSettings { seed, ..Default::default() });
+        let make = |seed| clearing_with_test_pictures(ClearingSettings { seed, ..settings() });
         let (a, b, c) = (make(1), make(1), make(2));
         assert_eq!(a.meshes[0].positions, b.meshes[0].positions);
         assert_eq!(a.objects[1].transforms, b.objects[1].transforms);
@@ -254,7 +273,7 @@ mod tests {
 
     #[test]
     fn the_walk_goes_through_no_rock() {
-        let settings = ClearingSettings::default();
+        let settings = settings();
         let land = terrain(settings.seed);
         let walk = walk(settings).unwrap();
         let rocks: Vec<Mat4> = place_boulders(settings.seed, &land).concat();

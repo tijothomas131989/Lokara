@@ -12,7 +12,7 @@ use std::process::Command;
 
 type Done<T> = Result<T, Box<dyn Error>>;
 
-const MATERIALS: [&str; 5] = ["surface", "ground", "foliage", "average", "develop"];
+const MATERIALS: [&str; 6] = ["surface", "ground", "foliage", "sky", "average", "develop"];
 
 fn main() {
     // Shown as plain text: a compiler's message is unreadable on one line.
@@ -163,13 +163,31 @@ fn build_material_compiler(here: &Path, host: &Path, out: &Path) -> Done<PathBuf
     Ok(tool)
 }
 
+/// Code that several materials share stands in a file of its own.
+fn with_includes(folder: &Path, name: &str) -> Done<String> {
+    let text = fs::read_to_string(folder.join(name)).map_err(|e| format!("{name}: {e}"))?;
+    let mut complete = String::with_capacity(text.len());
+    for line in text.lines() {
+        match line.trim().strip_prefix("#include \"").and_then(|l| l.strip_suffix('"')) {
+            Some(shared) => complete += &with_includes(folder, shared)?,
+            None => {
+                complete += line;
+                complete.push('\n');
+            }
+        }
+    }
+    Ok(complete)
+}
+
 fn compile_materials(here: &Path, tool: &Path, out: &Path, android: bool) -> Done<PathBuf> {
     let mut source = String::from("#include <cstddef>\n#include <cstdint>\nextern \"C\" {\n");
     for name in MATERIALS {
         let compiled = out.join(format!("{name}.filamat"));
+        let complete = out.join(format!("{name}.mat"));
+        fs::write(&complete, with_includes(&here.join("materials"), &format!("{name}.mat"))?)?;
         run(Command::new(tool)
             .arg(if android { "android" } else { "desktop" })
-            .arg(here.join(format!("materials/{name}.mat")))
+            .arg(&complete)
             .arg(&compiled))?;
         let bytes = fs::read(&compiled)?;
         let symbol = format!("LK_MAT_{}", name.to_uppercase());

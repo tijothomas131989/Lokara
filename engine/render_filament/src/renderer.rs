@@ -1,6 +1,7 @@
 use crate::batches::group;
-use crate::ffi::{self, LkCamera, LkEngine, LkLight, LkMaterial, LkView};
+use crate::ffi::{self, LkCamera, LkEngine, LkLight, LkMaterial, LkSky, LkView};
 use crate::samples::{Sample, sample, sun_direction};
+use crate::wind::{self, Sunshine};
 use core::ffi::{CStr, c_int, c_void};
 use core::num::NonZeroUsize;
 use core::ptr::NonNull;
@@ -9,6 +10,7 @@ use lokara_application::ports::{Drawn, Picture, PictureOrder, RenderError, Rende
 use lokara_domain::camera::Camera;
 use lokara_domain::quality::{ViewSettings, film_detail};
 use lokara_domain::scene::{ColorSpace, Material, ObjectBatch, Scene, SurfaceLayer, TextureData};
+use lokara_domain::weather::{Moment, Sway, Wind};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Backend {
@@ -22,7 +24,7 @@ pub enum Backend {
 pub const INVISIBLE: NonZeroUsize = NonZeroUsize::MAX;
 
 struct Work {
-    exposure: [Camera; 2],
+    exposure: [Moment; 2],
     order: PictureOrder,
     done: u32,
 }
@@ -47,22 +49,43 @@ pub struct FilamentRenderer {
     work: Option<Work>,
     groups: Vec<ShownGroup>,
     detail: f32,
+    weather: Option<Weather>,
+}
+
+/// What moves by itself in the loaded scene.
+struct Weather {
+    wind: Wind,
+    /// Numbers of the materials that give way to the wind.
+    swaying: Vec<(c_int, Sway)>,
+    sunshine: Sunshine,
+    clouds_base_m: f32,
 }
 
 fn error(what: impl Into<String>) -> RenderError {
     RenderError(what.into())
 }
 
-/// The camera part of the way through the exposure. Within one frame it moves
-/// so little that a straight line is exact enough.
-fn camera_within([open, close]: &[Camera; 2], t: f32) -> Camera {
+/// Part of the way through the exposure. Within one frame the camera moves so
+/// little that a straight line is exact enough.
+fn moment_within([open, close]: &[Moment; 2], t: f32) -> Moment {
     let mix = |a: f32, b: f32| a + (b - a) * t;
-    Camera {
+    let seconds = open.seconds + (close.seconds - open.seconds) * f64::from(t);
+    let (open, close) = (&open.camera, &close.camera);
+    let camera = Camera {
         eye: open.eye.lerp(close.eye, t),
         target: open.target.lerp(close.target, t),
         focal_length_mm: mix(open.focal_length_mm, close.focal_length_mm),
         focus_distance_m: mix(open.focus_distance_m, close.focus_distance_m),
         ..*open
+    };
+    Moment { camera, seconds }
+}
+
+/// How a material moves, if it does.
+fn sway_of(m: &Material) -> Option<Sway> {
+    match m {
+        Material::Surface { sway, .. } | Material::Foliage { sway, .. } => Some(*sway),
+        Material::Ground { .. } => None,
     }
 }
 
@@ -95,7 +118,15 @@ impl FilamentRenderer {
         // SAFETY: the engine is alive and the name is a constant C string.
         let name = unsafe { CStr::from_ptr(ffi::lk_backend_name(engine.as_ptr())) };
         let backend = name.to_string_lossy().into_owned();
-        Ok(Self { engine, backend, sun: Vec3::NEG_Y, work: None, groups: Vec::new(), detail: 1.0 })
+        Ok(Self {
+            engine,
+            backend,
+            sun: Vec3::NEG_Y,
+            work: None,
+            groups: Vec::new(),
+            detail: 1.0,
+            weather: None,
+        })
     }
 
     fn e(&self) -> *mut LkEngine {
@@ -132,8 +163,8 @@ impl FilamentRenderer {
         };
         for m in &scene.materials {
             let m = match m {
-                Material::Surface(l) => placed_by_mesh(ffi::LK_SURFACE, l),
-                Material::Foliage(l) => placed_by_mesh(ffi::LK_FOLIAGE, l),
+                Material::Surface { layer, .. } => placed_by_mesh(ffi::LK_SURFACE, layer),
+                Material::Foliage { layer, .. } => placed_by_mesh(ffi::LK_FOLIAGE, layer),
                 Material::Ground { flat, steep } => LkMaterial {
                     kind: ffi::LK_GROUND,
                     flat: pictures(flat),
@@ -179,6 +210,13 @@ impl FilamentRenderer {
     fn place(&mut self, scene: &Scene, o: &ObjectBatch, largest: usize) -> Result<(), RenderError> {
         for g in group(&scene.meshes, o, largest) {
             let (c, h) = (g.middle, g.half_size);
+            // The wind may carry leaves out of the box that the mesh fills.
+            let parts = o.levels.iter().flat_map(|l| &l.parts);
+            let reach = parts
+                .filter_map(|p| sway_of(&scene.materials[p.material]))
+                .map(|s| wind::farthest(&scene.wind, &s, h.y * 2.0))
+                .fold(0.0, f32::max);
+            let h = h + Vec3::splat(reach);
             let bounds = [c.x, c.y, c.z, h.x, h.y, h.z];
             let mut levels = Vec::with_capacity(o.levels.len());
             for level in &o.levels {
@@ -244,20 +282,69 @@ impl FilamentRenderer {
             haze_height_falloff: haze.map_or(0.0, |h| h.height_falloff),
         };
         let sky = &scene.sky;
+        let seen = sky.with_clouds();
         // SAFETY: the sky holds width * height colours, as checked.
-        let ok = unsafe {
-            ffi::lk_light(self.e(), &light, sky.radiance.as_ptr().cast(), sky.width, sky.height)
+        let ok =
+            unsafe { ffi::lk_light(self.e(), &light, seen.as_ptr().cast(), sky.width, sky.height) };
+        if ok == 0 {
+            return Err(error("The sky light could not be made."));
+        }
+        let clouds = sky.clouds.as_ref();
+        let sizes = LkSky {
+            width: sky.width,
+            height: sky.height,
+            clouds_width: clouds.map_or(0, |c| c.width),
+            clouds_height: clouds.map_or(0, |c| c.height),
         };
-        if ok == 0 { Err(error("The sky light could not be made.")) } else { Ok(()) }
+        let veil = clouds.map_or(core::ptr::null(), |c| c.pixels.as_ptr().cast());
+        // SAFETY: both pictures have the sizes given, as checked.
+        let ok =
+            unsafe { ffi::lk_sky(self.e(), &light, &sizes, sky.radiance.as_ptr().cast(), veil) };
+        if ok == 0 {
+            return Err(error("The sky could not be made."));
+        }
+        let moving = scene.materials.iter().enumerate();
+        self.weather = Some(Weather {
+            wind: scene.wind,
+            swaying: moving.filter_map(|(i, m)| Some((i as c_int, sway_of(m)?))).collect(),
+            sunshine: Sunshine::new(clouds, &scene.wind, -self.sun),
+            clouds_base_m: clouds.map_or(1000.0, |c| c.base_m),
+        });
+        Ok(())
+    }
+
+    /// Brings wind and clouds to where they are at this time.
+    fn let_time_be(&self, seconds: f64) {
+        let Some(w) = &self.weather else { return };
+        for (material, sway) in &w.swaying {
+            let now = wind::at(&w.wind, sway, seconds);
+            // SAFETY: the number belongs to a material of the loaded scene that
+            // is not ground, and the values live through the call.
+            unsafe { ffi::lk_wind(self.e(), *material, &now) };
+        }
+        let drift = w.wind.cloud_drift(seconds);
+        let sunshine = w.sunshine.after(drift.length());
+        // SAFETY: two floats that live through the call.
+        unsafe {
+            let drift = (drift / w.clouds_base_m).to_array();
+            ffi::lk_sky_moment(self.e(), drift.as_ptr(), sunshine);
+        }
     }
 
     fn step(&mut self) -> Result<Option<Picture>, RenderError> {
         let engine = self.e();
         // By the camera in the middle of the exposure, so that all passes of a
         // picture show the same things.
-        let middle = |w: &Work| (camera_within(&w.exposure, 0.5), film_detail(w.order.height));
+        let middle =
+            |w: &Work| (moment_within(&w.exposure, 0.5).camera, film_detail(w.order.height));
         if let Some((camera, detail)) = self.work.as_ref().map(middle) {
             self.choose_detail(&camera, detail);
+        }
+        let now = self.work.as_ref().filter(|w| w.done < w.order.samples);
+        if let Some(seconds) =
+            now.map(|w| moment_within(&w.exposure, sample(w.done).moment).seconds)
+        {
+            self.let_time_be(seconds);
         }
         let Some(work) = &mut self.work else {
             return Err(error("No picture was started."));
@@ -266,7 +353,7 @@ impl FilamentRenderer {
         if work.done < samples {
             let s = sample(work.done);
             let sun = sun_direction(self.sun, s.sun).to_array();
-            let camera = camera_within(&work.exposure, s.moment);
+            let camera = moment_within(&work.exposure, s.moment).camera;
             // SAFETY: a picture is started and both pointers live through the call.
             let ok = unsafe { ffi::lk_picture_pass(engine, &camera_for(&camera, s), sun.as_ptr()) };
             if ok == 0 {
@@ -295,6 +382,7 @@ impl Renderer for FilamentRenderer {
     fn load(&mut self, scene: &Scene) -> Result<(), RenderError> {
         self.picture_cancel();
         self.groups.clear();
+        self.weather = None;
         // SAFETY: the engine is alive.
         unsafe { ffi::lk_scene_clear(self.e()) };
         let result = self.fill(scene);
@@ -302,6 +390,7 @@ impl Renderer for FilamentRenderer {
             // SAFETY: as above; half a scene is worse than none.
             unsafe { ffi::lk_scene_clear(self.e()) };
             self.groups.clear();
+            self.weather = None;
         }
         result
     }
@@ -337,8 +426,10 @@ impl Renderer for FilamentRenderer {
         unsafe { ffi::lk_view(self.e(), &view) };
     }
 
-    fn draw(&mut self, camera: &Camera, time_ns: u64) -> Result<Drawn, RenderError> {
+    fn draw(&mut self, moment: &Moment, time_ns: u64) -> Result<Drawn, RenderError> {
+        let camera = &moment.camera;
         self.choose_detail(camera, self.detail);
+        self.let_time_be(moment.seconds);
         // SAFETY: the camera lives through the call; no window means "skipped".
         let drawn = unsafe { ffi::lk_draw(self.e(), &camera_for(camera, sample(0)), time_ns) };
         Ok(if drawn == 1 { Drawn::Yes } else { Drawn::Skipped })
@@ -346,7 +437,7 @@ impl Renderer for FilamentRenderer {
 
     fn picture_start(
         &mut self,
-        exposure: &[Camera; 2],
+        exposure: &[Moment; 2],
         order: PictureOrder,
     ) -> Result<(), RenderError> {
         self.picture_cancel();

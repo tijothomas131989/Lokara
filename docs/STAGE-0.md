@@ -12,11 +12,11 @@ A box is ticked only when it was **seen to work**, and the text says where.
 - [ ] 6. Pieces, joining, kill and resume, 30-minute heat test, on the owner's phone
 - [ ] 7. Report: numbers, photo comparison, continue or stop
 
-Steps 2 to 6 are built, except clouds and wind in step 4. Where they were seen to work so far:
+Steps 2 to 6 are built. Where they were seen to work so far:
 
 | What | Seen on |
 |---|---|
-| Pictures, sun, motion blur, in Vulkan and OpenGL | Build machine, software graphics |
+| Pictures, sun, clouds, wind, motion blur, in Vulkan and OpenGL | Build machine, software graphics |
 | The app opens the 3D view three times, draws a final picture, makes a short film of two pieces, reads the MP4 back and makes it again without drawing | Android 15 emulator |
 | A changed ending redraws only the ending; stop and continue; damage is found | Build machine, made-up encoder |
 | A real phone | **Nothing yet** |
@@ -42,10 +42,11 @@ An emulator draws with the processor: it shows that things work, never how fast.
 | Sun and sky from one atmosphere model | Approximated |
 | Sun disc, soft shadows, depth blur in final frames | Done by averaging passes |
 | Haze | Approximated |
-| Motion blur | Done for the camera; nothing else moves yet |
+| Motion blur | Done for the camera and for plants in the wind |
 | Scanned materials | Ground, stone, bark, twigs, grass and fern (Poly Haven, CC0) |
-| Plants | Meadow, ferns and fir forest; **nothing moves in the wind** |
-| Water, clouds | **Missing** |
+| Plants | Meadow, ferns and fir forest, moving in gusts of wind |
+| Clouds | Calculated volumes lit by the sun, drifting; their shape does not change, and they throw no shadows on the mountains |
+| Water | **Missing** |
 | Light bounced between objects | **Missing** (only sky light and darkened corners) |
 
 Nothing here may be called photorealistic yet.

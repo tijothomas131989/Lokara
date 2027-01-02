@@ -1,10 +1,10 @@
 //! A stretch of film: what it looks like as a video, and how it is cut into
 //! pieces that can be drawn, kept and replaced one by one.
 
-use crate::camera::Camera;
 use crate::camera_path::CameraPath;
 use crate::frame_rate::FrameRate;
 use crate::ground::HeightGrid;
+use crate::weather::Moment;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct VideoFormat {
@@ -75,11 +75,12 @@ impl Shot {
         })
     }
 
-    /// The camera when the shutter opens and when it closes.
-    pub fn exposure(&self, frame: u32, ground: Option<&HeightGrid>) -> [Camera; 2] {
+    /// The world when the shutter opens and when it closes. Its clock starts
+    /// with the shot.
+    pub fn exposure(&self, frame: u32, ground: Option<&HeightGrid>) -> [Moment; 2] {
         [0.0, f64::from(self.blur)].map(|within| {
             let t = self.format.rate.frame_seconds(u64::from(frame), within);
-            self.path.at(t as f32, ground)
+            Moment { camera: self.path.at(t as f32, ground), seconds: t }
         })
     }
 }
@@ -87,6 +88,7 @@ impl Shot {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::camera::Camera;
     use crate::camera_path::CameraKey;
     use glam::Vec3;
 
@@ -123,7 +125,9 @@ mod tests {
         let s = shot(240);
         let [open, close] = s.exposure(100, None);
         let next = s.exposure(101, None)[0];
-        assert!(open.eye.x < close.eye.x && close.eye.x < next.eye.x);
+        let x = |m: Moment| m.camera.eye.x;
+        assert!(x(open) < x(close) && x(close) < x(next));
+        assert!(open.seconds < close.seconds && close.seconds < next.seconds);
         let still = Shot { blur: 0.0, ..s };
         let [open, close] = still.exposure(100, None);
         assert_eq!(open, close);

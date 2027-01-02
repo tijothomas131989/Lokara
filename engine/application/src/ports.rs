@@ -3,10 +3,10 @@
 use crate::fingerprint::Fingerprint;
 use core::fmt;
 use core::num::NonZeroUsize;
-use lokara_domain::camera::Camera;
 use lokara_domain::film::VideoFormat;
 use lokara_domain::quality::ViewSettings;
 use lokara_domain::scene::Scene;
+use lokara_domain::weather::Moment;
 use std::path::Path;
 
 /// A place on the screen to draw into. The number is the platform's own window
@@ -60,13 +60,15 @@ pub trait Renderer {
     fn attach(&mut self, surface: Surface) -> Result<(), RenderError>;
     fn detach(&mut self);
     fn set_view(&mut self, settings: &ViewSettings);
-    fn draw(&mut self, camera: &Camera, time_ns: u64) -> Result<Drawn, RenderError>;
+    /// `time_ns` is the screen's clock, for even frames; what is shown depends
+    /// on the moment only.
+    fn draw(&mut self, moment: &Moment, time_ns: u64) -> Result<Drawn, RenderError>;
     /// Begins a picture drawn apart from the screen, averaged from many passes.
-    /// The passes travel from the first camera to the second, which gives
-    /// motion blur; two equal cameras make a still.
+    /// The passes travel from the first moment to the second, which gives
+    /// motion blur; two equal moments make a still.
     fn picture_start(
         &mut self,
-        exposure: &[Camera; 2],
+        exposure: &[Moment; 2],
         order: PictureOrder,
     ) -> Result<(), RenderError>;
     /// Draws one pass. Gives the picture after the last one. Passes are

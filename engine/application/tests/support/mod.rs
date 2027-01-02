@@ -7,6 +7,7 @@ use lokara_application::session::*;
 use lokara_domain::camera::{Camera, OrbitLimits};
 use lokara_domain::quality::{DeviceQuality, ViewSettings};
 use lokara_domain::scene::*;
+use lokara_domain::weather::{Moment, Sway, Wind};
 use std::num::NonZeroUsize;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -44,8 +45,8 @@ impl Renderer for Fake {
     fn set_view(&mut self, _: &ViewSettings) {
         self.note("view");
     }
-    fn draw(&mut self, camera: &Camera, time_ns: u64) -> Result<Drawn, RenderError> {
-        assert!(camera.is_valid());
+    fn draw(&mut self, moment: &Moment, time_ns: u64) -> Result<Drawn, RenderError> {
+        assert!(moment.camera.is_valid());
         std::thread::sleep(self.slow);
         if time_ns == 666 {
             panic!("a bug in the renderer");
@@ -58,10 +59,10 @@ impl Renderer for Fake {
     }
     fn picture_start(
         &mut self,
-        exposure: &[Camera; 2],
+        exposure: &[Moment; 2],
         order: PictureOrder,
     ) -> Result<(), RenderError> {
-        self.note(format!("picture from x = {:.2}", exposure[0].eye.x));
+        self.note(format!("picture from x = {:.2}", exposure[0].camera.eye.x));
         self.steps_left = order.samples;
         self.order = Some(order);
         Ok(())
@@ -107,15 +108,19 @@ pub fn scene(name: &str) -> Scene {
             ..Mesh::default()
         }],
         textures: vec![picture(ColorSpace::Srgb), picture(ColorSpace::Linear)],
-        materials: vec![Material::Surface(SurfaceLayer {
-            base_color: 0,
-            normal: 1,
-            occlusion_roughness_metal: 1,
-            metres_per_repeat: 1.0,
-        })],
+        materials: vec![Material::Surface {
+            layer: SurfaceLayer {
+                base_color: 0,
+                normal: 1,
+                occlusion_roughness_metal: 1,
+                metres_per_repeat: 1.0,
+            },
+            sway: Sway::STILL,
+        }],
         objects: vec![ObjectBatch::fixed(0, 0, vec![glam::Mat4::IDENTITY])],
         sun: Sun { direction: glam::Vec3::NEG_Y, color: glam::Vec3::ONE, lux: 1000.0 },
-        sky: Sky { width: 8, height: 4, radiance: vec![[0.3; 3]; 32], lux: 1000.0 },
+        sky: Sky { width: 8, height: 4, radiance: vec![[0.3; 3]; 32], clouds: None, lux: 1000.0 },
+        wind: Wind::CALM,
         haze: None,
         camera: Camera::daylight(glam::Vec3::ONE, glam::Vec3::ZERO),
         orbit_limits: OrbitLimits { min_distance: 1.0, max_distance: 9.0, max_target_radius: 5.0 },

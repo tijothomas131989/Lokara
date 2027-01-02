@@ -1,0 +1,64 @@
+// Everything behind the world: clear sky, the sun's disc, and clouds that
+// drift with the wind. Sky::direction and Clouds::direction in the domain say
+// how the two pictures are laid out.
+material {
+    name : sky,
+    shadingModel : unlit,
+    vertexDomain : device,
+    culling : none,
+    depthWrite : false,
+    variables : [ eyeDirection ],
+    parameters : [
+        { type : sampler2d, name : clear, precision : high },
+        { type : sampler2d, name : clouds, precision : high },
+        { type : float, name : lux },
+        { type : float2, name : drift, precision : high },
+        { type : float3, name : toSun, precision : high },
+        { type : float3, name : sunLight, precision : high }
+    ],
+    variantFilter : [ skinning, shadowReceiver, vsm ]
+}
+
+vertex {
+    void materialVertex(inout MaterialVertexInputs material) {
+        highp vec3 p = getPosition().xyz;
+        highp vec3 ahead = mulMat4x4Float3(getViewFromClipMatrix(), p).xyz;
+        material.eyeDirection.xyz = mulMat3x3Float3(getWorldFromViewMatrix(), ahead);
+    }
+}
+
+fragment {
+    #define CLOUD_ROWS 0.7
+
+    highp float heading(highp vec3 d) {
+        return atan(-d.x, d.z) / (4.0 * HALF_PI) + 0.5;
+    }
+
+    void material(inout MaterialInputs material) {
+        prepareMaterial(material);
+        highp vec3 d = normalize(variable_eyeDirection.xyz);
+        highp vec2 place = vec2(heading(d), acos(clamp(d.y, -1.0, 1.0)) / (2.0 * HALF_PI));
+        // The picture's land begins half way down; do not let it bleed upwards.
+        highp float rows = float(textureSize(materialParams_clear, 0).y);
+        if (d.y > 0.0) place.y = min(place.y, 0.5 - 0.5 / rows);
+        vec3 light = textureLod(materialParams_clear, place, 0.0).rgb
+                * materialParams.lux;
+
+        // The disc is darker at its edge.
+        highp float away = length(cross(d, materialParams.toSun)) / 0.00471;
+        if (away < 1.0 && dot(d, materialParams.toSun) > 0.0) {
+            light += materialParams.sunLight * (0.4 + 0.6 * sqrt(1.0 - away * away));
+        }
+
+        if (d.y > 0.0) {
+            highp vec3 before = normalize(vec3(d.x - materialParams.drift.x * d.y, d.y,
+                    d.z - materialParams.drift.y * d.y));
+            highp float up = asin(clamp(before.y, 0.0, 1.0)) / HALF_PI;
+            highp vec2 at = vec2(heading(before), 1.0 - pow(up, CLOUD_ROWS));
+            vec4 cloud = textureLod(materialParams_clouds, at, 0.0);
+            light = light * (1.0 - cloud.a) + cloud.rgb * materialParams.lux;
+        }
+        // Pictures with 16 bits store up to 65504.
+        material.baseColor = vec4(min(light * getExposure(), vec3(30000.0)), 1.0);
+    }
+}

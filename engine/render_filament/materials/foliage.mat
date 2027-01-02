@@ -14,9 +14,16 @@ material {
     parameters : [
         { type : sampler2d, name : color },
         { type : sampler2d, name : normal },
-        { type : sampler2d, name : orm }
+        { type : sampler2d, name : orm },
+        { type : float4, name : wind, precision : high },
+        { type : float4, name : beat, precision : high },
+        { type : float2, name : sway, precision : high }
     ],
     specularAntiAliasing : true
+}
+
+vertex {
+#include "sway.glsl"
 }
 
 fragment {

@@ -5,6 +5,7 @@
 //! the same world to the last bit. The shot cache depends on this.
 
 pub mod clearing;
+pub mod clouds;
 pub mod kit;
 pub mod noise;
 pub mod plants;

@@ -16,7 +16,6 @@
 #include <filament/RenderableManager.h>
 #include <filament/Renderer.h>
 #include <filament/Scene.h>
-#include <filament/Skybox.h>
 #include <filament/SwapChain.h>
 #include <filament/Texture.h>
 #include <filament/TextureSampler.h>
@@ -26,6 +25,7 @@
 #include <filament/Viewport.h>
 #include <geometry/SurfaceOrientation.h>
 #include <ktxreader/Ktx2Reader.h>
+#include <math/half.h>
 #include <math/mat3.h>
 #include <math/mat4.h>
 #include <math/vec3.h>
@@ -48,6 +48,8 @@ extern const uint8_t LK_MAT_AVERAGE[];
 extern const size_t LK_MAT_AVERAGE_LEN;
 extern const uint8_t LK_MAT_FOLIAGE[];
 extern const size_t LK_MAT_FOLIAGE_LEN;
+extern const uint8_t LK_MAT_SKY[];
+extern const size_t LK_MAT_SKY_LEN;
 extern const uint8_t LK_MAT_DEVELOP[];
 extern const size_t LK_MAT_DEVELOP_LEN;
 }
@@ -75,7 +77,6 @@ namespace {
 
 constexpr double NEAR_PLANE = 0.1;
 constexpr double FAR_PLANE = 20000.0;
-constexpr float SUN_RADIUS_DEGREES = 0.27f;
 
 struct Mesh {
     VertexBuffer* vertices;
@@ -118,6 +119,7 @@ struct LkEngine {
     Material* surface = nullptr;
     Material* ground = nullptr;
     Material* foliage = nullptr;
+    Material* behind = nullptr; // sky, sun and clouds
     Material* average = nullptr;
     Material* develop = nullptr;
 
@@ -128,8 +130,11 @@ struct LkEngine {
     std::vector<InstanceBuffer*> instances;
     Entity sun;
     IndirectLight* ambient = nullptr;
-    Skybox* skybox = nullptr;
-    Texture* sky_cube = nullptr;
+    Texture* sky_clear = nullptr;
+    Texture* sky_clouds = nullptr;
+    MaterialInstance* sky = nullptr;
+    Entity sky_quad;
+    float sun_lux = 0;
     Texture* sky_reflections = nullptr;
     LkView settings{ 1.0f, 2048, 3, 0, 1, 0, 1 };
 
@@ -289,6 +294,7 @@ LkEngine* lk_create(int backend) {
     e->surface = load_material(*engine, LK_MAT_SURFACE, LK_MAT_SURFACE_LEN);
     e->ground = load_material(*engine, LK_MAT_GROUND, LK_MAT_GROUND_LEN);
     e->foliage = load_material(*engine, LK_MAT_FOLIAGE, LK_MAT_FOLIAGE_LEN);
+    e->behind = load_material(*engine, LK_MAT_SKY, LK_MAT_SKY_LEN);
     e->average = load_material(*engine, LK_MAT_AVERAGE, LK_MAT_AVERAGE_LEN);
     e->develop = load_material(*engine, LK_MAT_DEVELOP, LK_MAT_DEVELOP_LEN);
 
@@ -303,7 +309,7 @@ LkEngine* lk_create(int backend) {
             .indexCount(3).bufferType(IndexBuffer::IndexType::USHORT).build(*engine);
     e->quad_indices->setBuffer(*engine, own(std::vector<uint16_t>{ 0, 1, 2 }));
 
-    if (!e->surface || !e->ground || !e->foliage || !e->average || !e->develop) {
+    if (!e->surface || !e->ground || !e->foliage || !e->behind || !e->average || !e->develop) {
         lk_destroy(e);
         return nullptr;
     }
@@ -318,7 +324,7 @@ void lk_destroy(LkEngine* e) {
     Engine& g = *e->engine;
     g.destroy(e->quad_vertices);
     g.destroy(e->quad_indices);
-    for (Material* m : { e->surface, e->ground, e->foliage, e->average, e->develop }) g.destroy(m);
+    for (Material* m : { e->surface, e->ground, e->foliage, e->behind, e->average, e->develop }) g.destroy(m);
     g.destroy(e->view);
     g.destroy(e->film);
     g.destroy(e->scene);
@@ -364,15 +370,21 @@ void lk_scene_clear(LkEngine* e) {
         e->sun = {};
     }
     e->scene->setIndirectLight(nullptr);
-    e->scene->setSkybox(nullptr);
     g.destroy(e->ambient);
-    g.destroy(e->skybox);
     g.destroy(e->sky_reflections);
-    g.destroy(e->sky_cube);
     e->ambient = nullptr;
-    e->skybox = nullptr;
     e->sky_reflections = nullptr;
-    e->sky_cube = nullptr;
+    if (e->sky_quad) {
+        e->scene->remove(e->sky_quad);
+        drop(e, e->sky_quad);
+        e->sky_quad = {};
+    }
+    g.destroy(e->sky);
+    g.destroy(e->sky_clear);
+    g.destroy(e->sky_clouds);
+    e->sky = nullptr;
+    e->sky_clear = nullptr;
+    e->sky_clouds = nullptr;
 }
 
 int lk_texture_rgba8(LkEngine* e, const uint8_t* pixels, uint32_t width, uint32_t height, int srgb) {
@@ -520,15 +532,15 @@ void lk_show(LkEngine* e, int object, int visible) {
 int lk_light(LkEngine* e, const LkLight* l, const float* radiance, uint32_t width, uint32_t height) {
     Engine& g = *e->engine;
     e->sun = EntityManager::get().create();
-    LightManager::Builder(LightManager::Type::SUN) // also shows its disc in the sky
+    LightManager::Builder(LightManager::Type::DIRECTIONAL) // sky.mat shows its disc
             .direction({ l->sun_direction[0], l->sun_direction[1], l->sun_direction[2] })
             .color({ l->sun_color[0], l->sun_color[1], l->sun_color[2] })
             .intensity(l->sun_lux)
-            .sunAngularRadius(SUN_RADIUS_DEGREES)
             .castShadows(true)
             .shadowOptions(shadow_options(e->settings))
             .build(g, e->sun);
     e->scene->addEntity(e->sun);
+    e->sun_lux = l->sun_lux;
 
     Texture* flat = Texture::Builder()
             .width(width).height(height).levels(mip_levels(width, height))
@@ -550,17 +562,82 @@ int lk_light(LkEngine* e, const LkLight* l, const float* radiance, uint32_t widt
                 .usage(Texture::Usage::COLOR_ATTACHMENT | Texture::Usage::SAMPLEABLE
                         | Texture::Usage::GEN_MIPMAPPABLE)
                 .build(g);
-        e->sky_cube = cube ? to_cube(flat, cube) : nullptr;
-        e->sky_reflections = e->sky_cube ? filter(e->sky_cube) : nullptr;
+        e->sky_reflections = cube ? filter(to_cube(flat, cube)) : nullptr;
+        g.destroy(cube);
     }
     g.destroy(flat);
-    if (!e->sky_cube || !e->sky_reflections) return 0;
+    if (!e->sky_reflections) return 0;
     e->ambient = IndirectLight::Builder().reflections(e->sky_reflections).intensity(l->sky_lux).build(g);
-    e->skybox = Skybox::Builder().environment(e->sky_cube).intensity(l->sky_lux).showSun(true).build(g);
     e->scene->setIndirectLight(e->ambient);
-    e->scene->setSkybox(e->skybox);
     set_haze(e->view, *l);
     return 1;
+}
+
+int lk_sky(LkEngine* e, const LkLight* l, const LkSky* k, const float* clear, const float* clouds) {
+    Engine& g = *e->engine;
+    auto picture = [&](uint32_t width, uint32_t height, std::vector<half4>&& pixels) {
+        Texture* t = Texture::Builder().width(width).height(height).levels(1)
+                .format(Texture::InternalFormat::RGBA16F).build(g);
+        if (t) t->setImage(g, 0, own_pixels(std::move(pixels), Texture::Format::RGBA, Texture::Type::HALF));
+        return t;
+    };
+    auto const* c = reinterpret_cast<float3 const*>(clear);
+    std::vector<half4> pixels;
+    size_t const count = size_t(k->width) * k->height;
+    pixels.reserve(count);
+    for (size_t i = 0; i < count; i++) pixels.emplace_back(float4(c[i], 1.0f));
+    e->sky_clear = picture(k->width, k->height, std::move(pixels));
+
+    bool const cloudy = k->clouds_width > 0;
+    float4 const none{ 0.0f };
+    auto const* v = cloudy ? reinterpret_cast<float4 const*>(clouds) : &none;
+    uint32_t const width = cloudy ? k->clouds_width : 1, height = cloudy ? k->clouds_height : 1;
+    std::vector<half4> veil;
+    veil.reserve(size_t(width) * height);
+    for (size_t i = 0; i < size_t(width) * height; i++) veil.emplace_back(v[i]);
+    e->sky_clouds = picture(width, height, std::move(veil));
+    if (!e->sky_clear || !e->sky_clouds) return 0;
+
+    // Round and round sideways, but not from the ground to straight up.
+    TextureSampler s(TextureSampler::MinFilter::LINEAR, TextureSampler::MagFilter::LINEAR,
+            TextureSampler::WrapMode::REPEAT);
+    s.setWrapModeT(TextureSampler::WrapMode::CLAMP_TO_EDGE);
+    e->sky = e->behind->createInstance();
+    e->sky->setParameter("clear", e->sky_clear, s);
+    e->sky->setParameter("clouds", e->sky_clouds, s);
+    e->sky->setParameter("lux", l->sky_lux);
+    e->sky->setParameter("drift", float2{ 0, 0 });
+    e->sky->setParameter("toSun",
+            -normalize(float3{ l->sun_direction[0], l->sun_direction[1], l->sun_direction[2] }));
+    // The sun's disc is 6.97e-5 of a full turn of sight (steradian).
+    e->sky->setParameter("sunLight",
+            float3{ l->sun_color[0], l->sun_color[1], l->sun_color[2] } * (l->sun_lux / 6.97e-5f));
+    e->sky_quad = EntityManager::get().create();
+    RenderableManager::Builder(1)
+            .geometry(0, RenderableManager::PrimitiveType::TRIANGLES, e->quad_vertices, e->quad_indices)
+            .material(0, e->sky)
+            .culling(false)
+            .castShadows(false)
+            .receiveShadows(false)
+            .fog(false) // the sky has its own haze
+            .priority(7) // last, so that nothing hidden is calculated
+            .build(g, e->sky_quad);
+    e->scene->addEntity(e->sky_quad);
+    return 1;
+}
+
+void lk_wind(LkEngine* e, int material, const LkWind* w) {
+    MaterialInstance* m = e->materials[size_t(material)];
+    m->setParameter("wind", float4{ w->wind[0], w->wind[1], w->wind[2], w->wind[3] });
+    m->setParameter("beat", float4{ w->beat[0], w->beat[1], w->beat[2], w->beat[3] });
+    m->setParameter("sway", float2{ w->sway[0], w->sway[1] });
+}
+
+void lk_sky_moment(LkEngine* e, const float drift[2], float sunshine) {
+    if (!e->sky || !e->sun) return;
+    e->sky->setParameter("drift", float2{ drift[0], drift[1] });
+    auto& lights = e->engine->getLightManager();
+    lights.setIntensity(lights.getInstance(e->sun), e->sun_lux * sunshine);
 }
 
 // -------------------------------------------------------------- live view

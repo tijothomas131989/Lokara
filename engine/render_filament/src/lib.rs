@@ -4,6 +4,7 @@ mod batches;
 mod ffi;
 mod renderer;
 mod samples;
+mod wind;
 
 pub use renderer::{Backend, FilamentRenderer, INVISIBLE};
 

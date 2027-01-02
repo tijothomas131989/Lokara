@@ -52,6 +52,21 @@ pub struct LkMaterial {
     pub steep_repeats: f32,
 }
 
+#[repr(C)]
+pub struct LkSky {
+    pub width: u32,
+    pub height: u32,
+    pub clouds_width: u32,
+    pub clouds_height: u32,
+}
+
+#[repr(C)]
+pub struct LkWind {
+    pub wind: [f32; 4],
+    pub beat: [f32; 4],
+    pub sway: [f32; 2],
+}
+
 pub const LK_SURFACE: i32 = 0;
 pub const LK_GROUND: i32 = 1;
 pub const LK_FOLIAGE: i32 = 2;
@@ -104,6 +119,15 @@ unsafe extern "C" {
         width: u32,
         height: u32,
     ) -> c_int;
+    pub fn lk_sky(
+        e: *mut LkEngine,
+        light: *const LkLight,
+        sky: *const LkSky,
+        clear: *const f32,
+        clouds: *const f32,
+    ) -> c_int;
+    pub fn lk_wind(e: *mut LkEngine, material: c_int, wind: *const LkWind);
+    pub fn lk_sky_moment(e: *mut LkEngine, drift: *const f32, sunshine: f32);
     pub fn lk_view(e: *mut LkEngine, view: *const LkView);
     pub fn lk_attach(e: *mut LkEngine, window: *mut c_void, width: u32, height: u32) -> c_int;
     pub fn lk_detach(e: *mut LkEngine);

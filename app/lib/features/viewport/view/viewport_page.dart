@@ -90,7 +90,7 @@ class _Controls extends ConsumerWidget {
               ),
               const SizedBox(height: 4),
               Text(
-                'A test place. The sky is plain and nothing moves in the wind yet.',
+                'A test place without water, people or sound yet.',
                 textAlign: TextAlign.center,
                 style: context.texts.bodySmall,
               ),

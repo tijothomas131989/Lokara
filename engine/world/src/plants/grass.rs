@@ -5,11 +5,14 @@ use crate::noise::Random;
 use core::f32::consts::TAU;
 use glam::{Quat, Vec3};
 use lokara_domain::scene::Mesh;
+use lokara_domain::weather::Sway;
 
 /// Side of a patch. Patches stand closer than this, so their edges overlap.
 pub const PATCH_M: f32 = 1.5;
 /// Distance up to which each of the three meshes of a patch is drawn.
 pub const UNTIL_M: [f32; 3] = [3.5, 13.0, 46.0];
+
+pub const SWAY: Sway = Sway { lean: 3.0, swings_per_second: 1.1, flutter_m: 0.006, loose: true };
 
 /// Blades stand side by side in the picture, tip up.
 const BLADES: u64 = 8;

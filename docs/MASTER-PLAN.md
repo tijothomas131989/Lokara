@@ -293,7 +293,7 @@ Simulations (falling bricks, flood water, cloth) run **once**, at a fixed time s
 
 **How the final render gets better than the viewport.** A game has 16 milliseconds a frame; a film does not. Final mode draws each frame 8 to 64 times with tiny changes in time, lens position and sun position, then averages them. One simple method gives real motion blur, depth of field, soft shadows and smooth edges together. It also makes each frame independent of the one before, which the shot cache needs.
 
-**Lighting:** HDRI sky pictures plus one sun. Camera settings are real ones: focal length, aperture, shutter and exposure.
+**Lighting:** a calculated sky with calculated clouds, plus one sun. Photographed skies were the first idea; a calculated one can follow any hour and weather a story asks for (L21). Camera settings are real ones: focal length, aperture, shutter and exposure.
 
 **Anti-cartoon checks.** A build fails when a visible surface has no texture, a placeholder model is in a shipped scene, or a colour is brighter or more saturated than real materials can be. Each stage ends with a side-by-side against a real photograph.
 
@@ -402,6 +402,62 @@ Rules: load one, use it, save the result, unload it. While the planner runs, the
 ### 11.3 Six "agents"
 
 The Agents page shows six. They are **six roles of the same pipeline**, not six programs: Story, World, Character, Camera, Logic and Validator. Logic and Validator are Rust code, not AI, because they must be right every time.
+
+### 11.4 From any story to its own worlds
+
+Nobody builds a world by hand for each story, and the AI model does not draw one either. **A world is a recipe. The model fills in the recipe; Rust grows the world from it.** The Stage 0 clearing already works this way: a seed, the height of the sun, wind, clouds and a kit of scans go in, a scene comes out.
+
+```
+"An old fisherman rows home through a storm to his village below the cliffs."
+   │ model: which places does the story need?       (a short list, one line each)
+   ▼
+ open sea · harbour village · fisherman's hut
+   │ model: one recipe per place, only words and ranges the engine knows
+   ▼
+ { "place": "harbour_village",  "kit": "coast",
+   "land":    { "shape": "bay", "cliffs_m": 60 },
+   "plants":  [ { "kind": "dune_grass", "cover": 0.3 } ],
+   "build":   [ { "kind": "stone_cottage", "count": 14, "wear": 0.7 } ],
+   "sky":     { "hour": 18.5, "clouds": 0.95, "wind_ms": 17, "rain": 0.8 },
+   "spots":   [ "pier_end", "hut_door" ],
+   "seed":    7731 }
+   │ Rust: check every word and number, repair or ask again
+   ▼
+ Rust: land ─► water ─► ground ─► buildings ─► plants ─► sky ─► named spots
+   ▼
+ Preview pictures of every place ─► you change or approve ─► shots
+```
+
+**What makes every world different**
+
+| Layer | Who decides | Example |
+|---|---|---|
+| Kit: the scanned things a kind of place is made of | Model picks from the installed kits | Mountain forest, coast, desert, village |
+| Recipe: shape, amounts, sizes, age | Model, inside fixed ranges | Steep or gentle, 200 or 3,000 trees |
+| Seed | Rust | The same recipe gives another valley |
+| Time and weather | Model, **for each scene** | The same village at dawn, in a storm, in snow |
+| Hand edits | You | This rock there, no tree here |
+
+One story usually needs 3 to 8 places. Each is made once and used by many scenes, so a one-hour film does not need an hour of different land.
+
+**When the story asks for something no kit has**, the plan says so before anything is drawn and offers three ways: the nearest thing that exists, a 3D model you import, or another wording of the scene. It never quietly shows something else.
+
+**The limit, plainly:** the variety of worlds is the variety of kits. Code can arrange, vary, age and light things without end, but it cannot make a believable castle out of fir trees. Kits are therefore a steady part of the work, chosen by the stories people want to tell. A kit needs about 10 to 30 scanned or modelled things, each with its licence on record.
+
+**Why a small model on a phone can do this.** It never writes a whole script at once. It answers many small questions, each with a fixed form and a short list of allowed words:
+
+| Step | Model answers | Rust adds and checks |
+|---|---|---|
+| 1. Read | Title, people, places, time span | Every name gets a permanent ID |
+| 2. Chapters, then scenes | One line each, with place, people, hour, mood | Lengths add up to the film you asked for |
+| 3. Places | One recipe per place | Kit installed, numbers possible |
+| 4. Shots per scene | Short shot orders | Camera path, lens, no tree before the lens |
+| 5. Words | Dialogue and narration per scene | Spoken length fits the shots |
+| 6. Continuity | Nothing | Who is where, wearing and holding what |
+
+Everything is saved after each step, so a stopped plan continues. You can rewrite one scene with one sentence; only the steps below it are done again, and only the changed shots are drawn again.
+
+**Without a model** the same forms are filled in by hand, from ready-made recipes.
 
 ## 12. World logic rules
 
@@ -550,7 +606,7 @@ The repository, layers and CI rules. Project files, commands, undo, autosave, re
 **Gate:** create a project, kill the app while saving, reopen without loss. All 20 themes approved by you.
 
 ### Stage 2 — A world you can walk in (large)
-Terrain, materials, plants, water, sky, light and weather. World Editor, Lighting Studio, Library, streaming, anchors.
+Terrain, materials, plants, water, sky, light and weather, all grown from a **place recipe** (11.4). World Editor, Lighting Studio, Library, streaming, anchors.
 **Gate:** a mountain forest with a river and waterfall, 1 km across, explored for 10 minutes without a stutter or memory growth. Same seed gives the same world. Photo comparison.
 
 ### Stage 3 — The first film (large) → **first useful version**
