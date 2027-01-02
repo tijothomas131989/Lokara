@@ -17,7 +17,7 @@ Steps 2, 3, 5 and 6 are built. Where they were seen to work so far:
 | What | Seen on |
 |---|---|
 | Pictures, sun, motion blur, in Vulkan and OpenGL | Build machine, software graphics |
-| The app opens the 3D view three times and draws a final picture | Android 15 emulator |
+| The app opens the 3D view three times, draws a final picture, makes a short film of two pieces, reads the MP4 back and makes it again without drawing | Android 15 emulator |
 | A changed ending redraws only the ending; stop and continue; damage is found | Build machine, made-up encoder |
 | A real phone | **Nothing yet** |
 
