@@ -53,9 +53,12 @@ typedef struct {
     float haze_height_falloff;
 } LkLight;
 
+enum { LK_SURFACE = 0, LK_GROUND = 1, LK_FOLIAGE = 2 };
+
 typedef struct {
+    int32_t kind;
     int32_t flat[3];
-    int32_t steep[3]; // all -1 for a surface placed by mesh coordinates
+    int32_t steep[3]; // LK_GROUND only
     float flat_repeats;
     float steep_repeats;
 } LkMaterial;
@@ -74,12 +77,15 @@ void lk_scene_clear(LkEngine* e);
 int lk_texture_rgba8(LkEngine* e, const uint8_t* pixels, uint32_t width, uint32_t height, int srgb);
 int lk_texture_ktx2(LkEngine* e, const uint8_t* bytes, size_t size, int srgb);
 int lk_material(LkEngine* e, const LkMaterial* m);
+// openness: one number per vertex, or null when no leaves use the mesh.
 int lk_mesh(LkEngine* e, const float* positions, const float* normals, const float* uvs,
-        uint32_t vertices, const uint32_t* triangles, uint32_t triangle_count);
+        const float* openness, uint32_t vertices, const uint32_t* triangles, uint32_t triangle_count);
 uint32_t lk_max_instances(LkEngine* e);
 // transforms: 16 floats each, column by column. bounds: middle and half size.
+// Gives the object's number, or -1. It stays hidden until lk_show.
 int lk_object(LkEngine* e, int mesh, int material, const float* transforms, uint32_t count,
         const float bounds[6], int casts_shadow);
+void lk_show(LkEngine* e, int object, int visible);
 // radiance: RGB floats, twice as wide as high, top row straight up.
 int lk_light(LkEngine* e, const LkLight* light, const float* radiance, uint32_t width, uint32_t height);
 

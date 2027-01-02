@@ -45,11 +45,16 @@ pub struct LkLight {
 
 #[repr(C)]
 pub struct LkMaterial {
+    pub kind: i32,
     pub flat: [i32; 3],
     pub steep: [i32; 3],
     pub flat_repeats: f32,
     pub steep_repeats: f32,
 }
+
+pub const LK_SURFACE: i32 = 0;
+pub const LK_GROUND: i32 = 1;
+pub const LK_FOLIAGE: i32 = 2;
 
 pub const LK_BACKEND_DEFAULT: c_int = 0;
 pub const LK_BACKEND_OPENGL: c_int = 1;
@@ -76,6 +81,7 @@ unsafe extern "C" {
         positions: *const f32,
         normals: *const f32,
         uvs: *const f32,
+        openness: *const f32,
         vertices: u32,
         triangles: *const u32,
         triangle_count: u32,
@@ -90,6 +96,7 @@ unsafe extern "C" {
         bounds: *const f32,
         casts_shadow: c_int,
     ) -> c_int;
+    pub fn lk_show(e: *mut LkEngine, object: c_int, visible: c_int);
     pub fn lk_light(
         e: *mut LkEngine,
         light: *const LkLight,

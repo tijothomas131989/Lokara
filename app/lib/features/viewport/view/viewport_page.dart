@@ -90,7 +90,7 @@ class _Controls extends ConsumerWidget {
               ),
               const SizedBox(height: 4),
               Text(
-                'Scanned stone and soil. Plants are still missing.',
+                'A test place. The sky is plain and nothing moves in the wind yet.',
                 textAlign: TextAlign.center,
                 style: context.texts.bodySmall,
               ),

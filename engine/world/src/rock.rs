@@ -55,6 +55,7 @@ fn finish(points: Vec<Vec3>, triangles: Vec<[u32; 3]>) -> Mesh {
         normals: normals.iter().map(|n| n.normalize_or(Vec3::Y).to_array()).collect(),
         positions: points.iter().map(|p| p.to_array()).collect(),
         triangles,
+        openness: Vec::new(),
     }
 }
 

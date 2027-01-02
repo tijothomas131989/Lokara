@@ -12,7 +12,7 @@ use std::process::Command;
 
 type Done<T> = Result<T, Box<dyn Error>>;
 
-const MATERIALS: [&str; 4] = ["surface", "ground", "average", "develop"];
+const MATERIALS: [&str; 5] = ["surface", "ground", "foliage", "average", "develop"];
 
 fn main() {
     // Shown as plain text: a compiler's message is unreadable on one line.

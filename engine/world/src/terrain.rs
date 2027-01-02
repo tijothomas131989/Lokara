@@ -53,6 +53,17 @@ impl Terrain {
         (0.12 * t + 0.88 * t * t * t) * self.settings.reach_m
     }
 
+    /// The ground as it is drawn: flat triangles, which far from the centre lie
+    /// metres away from the smooth height.
+    pub fn drawn(&self) -> DrawnGround {
+        let side = self.settings.squares as usize + 1;
+        let lines: Vec<f32> = (0..side).map(|i| self.line(i as u32)).collect();
+        let heights = (0..side * side)
+            .map(|i| self.height(Vec2::new(lines[i % side], lines[i / side])))
+            .collect();
+        DrawnGround { land: *self, lines, heights }
+    }
+
     pub fn mesh(&self) -> Mesh {
         let n = self.settings.squares;
         let side = n + 1;
@@ -62,6 +73,7 @@ impl Terrain {
             normals: Vec::with_capacity(count),
             uvs: Vec::with_capacity(count),
             triangles: Vec::with_capacity((n * n * 2) as usize),
+            openness: Vec::new(),
         };
         for z in 0..side {
             for x in 0..side {
@@ -84,6 +96,42 @@ impl Terrain {
             }
         }
         mesh
+    }
+}
+
+/// Things stand on this, so that none of them floats.
+pub struct DrawnGround {
+    land: Terrain,
+    lines: Vec<f32>,
+    heights: Vec<f32>,
+}
+
+impl DrawnGround {
+    pub fn height(&self, at: Vec2) -> f32 {
+        let side = self.lines.len();
+        let find = |v: f32| {
+            let i = self.lines.partition_point(|l| *l <= v).clamp(1, side - 1) - 1;
+            (i, ((v - self.lines[i]) / (self.lines[i + 1] - self.lines[i])).clamp(0.0, 1.0))
+        };
+        let ((x, u), (z, v)) = (find(at.x), find(at.y));
+        let h = |dx: usize, dz: usize| self.heights[(z + dz) * side + x + dx];
+        let (a, b, c, d) = (h(0, 0), h(1, 0), h(0, 1), h(1, 1));
+        // The same diagonals as in `mesh`.
+        if (x + z) % 2 == 0 {
+            if u + v <= 1.0 {
+                a + (b - a) * u + (c - a) * v
+            } else {
+                d + (c - d) * (1.0 - u) + (b - d) * (1.0 - v)
+            }
+        } else if u >= v {
+            a + (b - a) * u + (d - b) * v
+        } else {
+            a + (d - c) * u + (c - a) * v
+        }
+    }
+
+    pub fn normal(&self, at: Vec2) -> Vec3 {
+        self.land.normal(at)
     }
 }
 
@@ -113,6 +161,17 @@ mod tests {
             .map(|i| t.height(Vec2::new(libm::cosf(i as f32), libm::sinf(i as f32)) * 560.0))
             .fold(f32::MIN, f32::max);
         assert!(highest > 50.0, "{highest}");
+    }
+
+    #[test]
+    fn things_stand_on_the_drawn_triangles() {
+        let t = terrain();
+        let (m, ground) = (t.mesh(), t.drawn());
+        for t in m.triangles.iter().step_by(7) {
+            let [a, b, c] = t.map(|i| Vec3::from(m.positions[i as usize]));
+            let p = a * 0.5 + b * 0.3 + c * 0.2;
+            assert!((ground.height(Vec2::new(p.x, p.z)) - p.y).abs() < 0.01, "{p}");
+        }
     }
 
     #[test]

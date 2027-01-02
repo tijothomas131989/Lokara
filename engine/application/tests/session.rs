@@ -88,7 +88,7 @@ fn pictures_have_the_size_asked_for_and_bad_orders_are_refused() {
 fn a_broken_scene_never_reaches_the_renderer() {
     let (s, log) = session(0);
     let mut broken = scene("broken");
-    broken.objects[0].mesh = 7;
+    broken.objects[0].levels[0].parts[0].mesh = 7;
     assert!(matches!(s.load(broken), Err(SessionError::Scene(_))));
     s.detach();
     assert!(!log.lock().unwrap().iter().any(|l| l.starts_with("load")));

@@ -23,15 +23,10 @@ Future<void> startEngine({
   quality: quality,
 );
 
-/// Builds the Stage 0 place from scanned surfaces and shows it. Takes a few
-/// seconds, in the background.
-Future<void> loadClearing({
-  required SurfaceScan soil,
-  required SurfaceScan stone,
-}) => LokaraBridge.instance.api.crateApiEngineLoadClearing(
-  soil: soil,
-  stone: stone,
-);
+/// Builds the Stage 0 place from scanned surfaces and plants and shows it.
+/// Takes a few seconds, in the background.
+Future<void> loadClearing({required ClearingFiles files}) =>
+    LokaraBridge.instance.api.crateApiEngineLoadClearing(files: files);
 
 EngineStatus engineStatus() =>
     LokaraBridge.instance.api.crateApiEngineEngineStatus();
@@ -60,6 +55,50 @@ Future<FinishedPicture> makePicture({
   height: height,
   samples: samples,
 );
+
+/// The files in the app's folder `assets/world`.
+class ClearingFiles {
+  final SurfaceScan meadow;
+  final SurfaceScan stone;
+  final SurfaceScan bark;
+  final SurfaceScan twig;
+  final SurfaceScan grass;
+  final SurfaceScan fern;
+  final Uint8List fernShapes;
+
+  const ClearingFiles({
+    required this.meadow,
+    required this.stone,
+    required this.bark,
+    required this.twig,
+    required this.grass,
+    required this.fern,
+    required this.fernShapes,
+  });
+
+  @override
+  int get hashCode =>
+      meadow.hashCode ^
+      stone.hashCode ^
+      bark.hashCode ^
+      twig.hashCode ^
+      grass.hashCode ^
+      fern.hashCode ^
+      fernShapes.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is ClearingFiles &&
+          runtimeType == other.runtimeType &&
+          meadow == other.meadow &&
+          stone == other.stone &&
+          bark == other.bark &&
+          twig == other.twig &&
+          grass == other.grass &&
+          fern == other.fern &&
+          fernShapes == other.fernShapes;
+}
 
 enum EngineGraphics {
   /// What the 3D engine considers best for this device.

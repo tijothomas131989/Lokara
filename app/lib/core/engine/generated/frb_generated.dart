@@ -88,10 +88,7 @@ abstract class LokaraBridgeApi extends BaseApi {
 
   FilmProgress? crateApiFilmFilmProgress();
 
-  Future<void> crateApiEngineLoadClearing({
-    required SurfaceScan soil,
-    required SurfaceScan stone,
-  });
+  Future<void> crateApiEngineLoadClearing({required ClearingFiles files});
 
   Future<FinishedPicture> crateApiEngineMakePicture({
     required int width,
@@ -193,16 +190,12 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
       const TaskConstMeta(debugName: "film_progress", argNames: []);
 
   @override
-  Future<void> crateApiEngineLoadClearing({
-    required SurfaceScan soil,
-    required SurfaceScan stone,
-  }) {
+  Future<void> crateApiEngineLoadClearing({required ClearingFiles files}) {
     return handler.executeNormal(
       NormalTask(
         callFfi: (port_) {
           final serializer = SseSerializer(generalizedFrbRustBinding);
-          sse_encode_box_autoadd_surface_scan(soil, serializer);
-          sse_encode_box_autoadd_surface_scan(stone, serializer);
+          sse_encode_box_autoadd_clearing_files(files, serializer);
           pdeCallFfi(
             generalizedFrbRustBinding,
             serializer,
@@ -215,16 +208,14 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
           decodeErrorData: sse_decode_engine_problem,
         ),
         constMeta: kCrateApiEngineLoadClearingConstMeta,
-        argValues: [soil, stone],
+        argValues: [files],
         apiImpl: this,
       ),
     );
   }
 
-  TaskConstMeta get kCrateApiEngineLoadClearingConstMeta => const TaskConstMeta(
-    debugName: "load_clearing",
-    argNames: ["soil", "stone"],
-  );
+  TaskConstMeta get kCrateApiEngineLoadClearingConstMeta =>
+      const TaskConstMeta(debugName: "load_clearing", argNames: ["files"]);
 
   @override
   Future<FinishedPicture> crateApiEngineMakePicture({
@@ -456,6 +447,12 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
   }
 
   @protected
+  ClearingFiles dco_decode_box_autoadd_clearing_files(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_clearing_files(raw);
+  }
+
+  @protected
   EngineSpeed dco_decode_box_autoadd_engine_speed(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_engine_speed(raw);
@@ -480,9 +477,20 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
   }
 
   @protected
-  SurfaceScan dco_decode_box_autoadd_surface_scan(dynamic raw) {
+  ClearingFiles dco_decode_clearing_files(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_surface_scan(raw);
+    final arr = raw as List<dynamic>;
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    return ClearingFiles(
+      meadow: dco_decode_surface_scan(arr[0]),
+      stone: dco_decode_surface_scan(arr[1]),
+      bark: dco_decode_surface_scan(arr[2]),
+      twig: dco_decode_surface_scan(arr[3]),
+      grass: dco_decode_surface_scan(arr[4]),
+      fern: dco_decode_surface_scan(arr[5]),
+      fernShapes: dco_decode_list_prim_u_8_strict(arr[6]),
+    );
   }
 
   @protected
@@ -693,6 +701,14 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
   }
 
   @protected
+  ClearingFiles sse_decode_box_autoadd_clearing_files(
+    SseDeserializer deserializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_clearing_files(deserializer));
+  }
+
+  @protected
   EngineSpeed sse_decode_box_autoadd_engine_speed(
     SseDeserializer deserializer,
   ) {
@@ -721,11 +737,24 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
   }
 
   @protected
-  SurfaceScan sse_decode_box_autoadd_surface_scan(
-    SseDeserializer deserializer,
-  ) {
+  ClearingFiles sse_decode_clearing_files(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_surface_scan(deserializer));
+    var var_meadow = sse_decode_surface_scan(deserializer);
+    var var_stone = sse_decode_surface_scan(deserializer);
+    var var_bark = sse_decode_surface_scan(deserializer);
+    var var_twig = sse_decode_surface_scan(deserializer);
+    var var_grass = sse_decode_surface_scan(deserializer);
+    var var_fern = sse_decode_surface_scan(deserializer);
+    var var_fernShapes = sse_decode_list_prim_u_8_strict(deserializer);
+    return ClearingFiles(
+      meadow: var_meadow,
+      stone: var_stone,
+      bark: var_bark,
+      twig: var_twig,
+      grass: var_grass,
+      fern: var_fern,
+      fernShapes: var_fernShapes,
+    );
   }
 
   @protected
@@ -980,6 +1009,15 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
   }
 
   @protected
+  void sse_encode_box_autoadd_clearing_files(
+    ClearingFiles self,
+    SseSerializer serializer,
+  ) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_clearing_files(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_engine_speed(
     EngineSpeed self,
     SseSerializer serializer,
@@ -1013,12 +1051,15 @@ class LokaraBridgeApiImpl extends LokaraBridgeApiImplPlatform
   }
 
   @protected
-  void sse_encode_box_autoadd_surface_scan(
-    SurfaceScan self,
-    SseSerializer serializer,
-  ) {
+  void sse_encode_clearing_files(ClearingFiles self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_surface_scan(self, serializer);
+    sse_encode_surface_scan(self.meadow, serializer);
+    sse_encode_surface_scan(self.stone, serializer);
+    sse_encode_surface_scan(self.bark, serializer);
+    sse_encode_surface_scan(self.twig, serializer);
+    sse_encode_surface_scan(self.grass, serializer);
+    sse_encode_surface_scan(self.fern, serializer);
+    sse_encode_list_prim_u_8_strict(self.fernShapes, serializer);
   }
 
   @protected

@@ -14,8 +14,9 @@ use lokara_domain::quality::DeviceQuality;
 use lokara_domain::scene::Scene;
 use lokara_render_filament::{Backend, FilamentRenderer, INVISIBLE};
 use lokara_world::clearing::{
-    ClearingSettings, Scan, WALK_SECONDS, clearing_with_scans, clearing_with_test_pictures, walk,
+    ClearingSettings, WALK_SECONDS, clearing, clearing_with_test_pictures, walk,
 };
+use lokara_world::kit::{ClearingKit, Plant, Scan};
 use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -55,8 +56,10 @@ fn start(scene: Scene) -> Session {
     s
 }
 
+/// Without plants: these tests are about light and passes, and a tree may
+/// stand before the sun.
 fn place() -> Scene {
-    clearing_with_test_pictures(ClearingSettings::default())
+    clearing_with_test_pictures(ClearingSettings { planted: false, ..Default::default() })
 }
 
 fn mean(p: &Picture, rows: std::ops::Range<u32>) -> Vec3 {
@@ -190,32 +193,41 @@ fn the_whole_walk_shows_sky_land_and_rock() {
 
 /// The same files the app ships.
 fn scanned_place() -> Scene {
-    let scan = |name: &str| {
-        let file = |kind: &str| {
-            let folder =
-                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../app/assets/materials");
-            std::fs::read(folder.join(format!("{name}_{kind}.ktx2"))).unwrap()
-        };
-        Scan {
-            color: file("color"),
-            normal: file("normal"),
-            occlusion_roughness_metal: file("orm"),
-        }
+    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../app/assets/world");
+    let file = |name: String| std::fs::read(folder.join(name)).unwrap();
+    let scan = |name: &str| Scan {
+        color: file(format!("{name}_color.ktx2")),
+        normal: file(format!("{name}_normal.ktx2")),
+        occlusion_roughness_metal: file(format!("{name}_orm.ktx2")),
     };
-    clearing_with_scans(ClearingSettings::default(), scan("soil"), scan("stone"))
+    let plant =
+        |name: &str| Plant::from_files(name, scan(name), &file(format!("{name}.shapes"))).unwrap();
+    let kit = ClearingKit {
+        ground: scan("meadow").surface("meadow", 2.0),
+        stone: scan("stone").surface("stone", 1.8),
+        bark: scan("bark").surface("bark", 1.0),
+        twigs: scan("twig").surface("twig", 1.0),
+        grass: scan("grass").surface("grass", 1.0),
+        fern: plant("fern"),
+    };
+    clearing(ClearingSettings::default(), kit)
 }
 
 #[test]
 fn scanned_surfaces_are_drawn() {
     let _one = alone();
     let scene = scanned_place();
-    scene.check().unwrap();
+    println!("{:?}", scene.check().unwrap());
     let walk = walk(ClearingSettings::default()).unwrap();
     let mut r = FilamentRenderer::new(backend()).unwrap();
     r.load(&scene).unwrap();
-    for (name, seconds) in [("scans_start", 0.0), ("scans_middle", 7.0)] {
-        let camera = walk.at(seconds, scene.ground.as_ref());
-        r.picture_start(&[camera; 2], PictureOrder { width: 960, height: 540, samples: 8 })
+    let start = walk.at(0.0, scene.ground.as_ref());
+    // Over the trees to the mountains, through a long lens.
+    let eye = start.eye + Vec3::Y * 25.0;
+    let far = Camera { eye, target: eye + Vec3::new(-0.3, 0.02, -1.0), ..start };
+    let far = Camera { focal_length_mm: 70.0, focus_distance_m: 300.0, ..far };
+    for (name, camera) in [("scans_start", start), ("scans_far", far)] {
+        r.picture_start(&[camera; 2], PictureOrder { width: 640, height: 360, samples: 4 })
             .unwrap();
         let p = loop {
             if let Some(p) = r.picture_step().unwrap() {
@@ -223,9 +235,29 @@ fn scanned_surfaces_are_drawn() {
             }
         };
         save(name, &p);
-        let land = mean(&p, 380..540);
+        let land = mean(&p, 250..360);
         assert!(land.min_element() > 8.0 && land.max_element() < 200.0, "{name}: {land}");
     }
+}
+
+/// For people to look at, not a check; takes minutes:
+/// `cargo test -p lokara_render_filament --test pictures large -- --ignored`
+#[test]
+#[ignore = "slow, and only for looking"]
+fn large_picture() {
+    let _one = alone();
+    let scene = scanned_place();
+    let walk = walk(ClearingSettings::default()).unwrap();
+    let mut r = FilamentRenderer::new(backend()).unwrap();
+    r.load(&scene).unwrap();
+    let camera = walk.at(3.0, scene.ground.as_ref());
+    r.picture_start(&[camera; 2], PictureOrder { width: 1600, height: 900, samples: 16 }).unwrap();
+    let p = loop {
+        if let Some(p) = r.picture_step().unwrap() {
+            break p;
+        }
+    };
+    save("large", &p);
 }
 
 #[test]

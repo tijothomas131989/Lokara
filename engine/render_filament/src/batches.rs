@@ -2,7 +2,7 @@
 //! groups outside the view cost nothing.
 
 use glam::{Mat4, Vec3};
-use lokara_domain::scene::Mesh;
+use lokara_domain::scene::{Mesh, ObjectBatch};
 
 pub struct Group {
     pub transforms: Vec<Mat4>,
@@ -10,19 +10,29 @@ pub struct Group {
     pub half_size: Vec3,
 }
 
-const TILE_M: f32 = 24.0;
+/// Squares double in size with each doubling of the distance from the middle of
+/// the world, so a wide forest does not fall into thousands of groups.
+fn tile(tile_m: f32, place: Vec3) -> (u32, i64, i64) {
+    let distance = place.x.abs().max(place.z.abs());
+    let mut doubled = 0;
+    let mut size = tile_m;
+    while distance > size * 4.0 {
+        size *= 2.0;
+        doubled += 1;
+    }
+    (doubled, (place.x / size).floor() as i64, (place.z / size).floor() as i64)
+}
 
-pub fn group(mesh: &Mesh, transforms: &[Mat4], largest: usize) -> Vec<Group> {
-    let (low, high) =
-        mesh.positions.iter().fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |(l, h), p| {
-            (l.min(Vec3::from(*p)), h.max(Vec3::from(*p)))
-        });
+pub fn group(meshes: &[Mesh], batch: &ObjectBatch, largest: usize) -> Vec<Group> {
+    // One box for all levels: it must not change when the level does.
+    let points = batch.levels.iter().flat_map(|l| &l.parts).flat_map(|p| &meshes[p.mesh].positions);
+    let (low, high) = points.fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |(l, h), p| {
+        (l.min(Vec3::from(*p)), h.max(Vec3::from(*p)))
+    });
     let (centre, half) = ((low + high) * 0.5, (high - low) * 0.5);
-    let tile = |m: &Mat4| {
-        let p = m.w_axis;
-        ((p.x / TILE_M).floor() as i64, (p.z / TILE_M).floor() as i64)
-    };
-    let mut sorted = transforms.to_vec();
+    let tile = |m: &Mat4| tile(batch.tile_m, m.w_axis.truncate());
+    let transforms = &batch.transforms;
+    let mut sorted = transforms.clone();
     sorted.sort_by_key(tile);
     sorted
         .chunk_by(|a, b| tile(a) == tile(b))
@@ -62,7 +72,7 @@ mod tests {
                 )
             })
             .collect();
-        let groups = group(&mesh, &all, 8);
+        let groups = group(core::slice::from_ref(&mesh), &ObjectBatch::fixed(0, 0, all), 8);
         assert_eq!(groups.iter().map(|g| g.transforms.len()).sum::<usize>(), 100);
         for g in &groups {
             assert!(g.transforms.len() <= 8);
@@ -73,5 +83,16 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_wide_forest_makes_few_groups() {
+        let trees = (0..40_000)
+            .map(|i| Vec3::new((i % 200) as f32 * 5.0 - 500.0, 0.0, (i / 200) as f32 * 5.0 - 500.0))
+            .map(Mat4::from_translation)
+            .collect();
+        let mesh = Mesh { positions: vec![[0.0; 3], [1.0; 3], [2.0; 3]], ..Mesh::default() };
+        let batch = ObjectBatch { tile_m: 16.0, ..ObjectBatch::fixed(0, 0, trees) };
+        assert!(group(&[mesh], &batch, usize::MAX).len() < 260);
     }
 }

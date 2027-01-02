@@ -1,9 +1,10 @@
 //! Stand-in surface pictures, so the engine can be tested without any
 //! downloaded asset. They are named "test ..." and never shown as finished.
 
+use crate::kit::{ClearingKit, Plant, Surface};
 use crate::noise::layered3;
 use glam::{Vec2, Vec3};
-use lokara_domain::scene::{ColorSpace, Texture, TextureData};
+use lokara_domain::scene::{ColorSpace, Mesh, Texture, TextureData};
 
 #[derive(Clone, Copy, Debug)]
 pub struct Look {
@@ -85,4 +86,37 @@ pub fn surface_pictures(name: &str, look: Look, size: u32) -> [Texture; 3] {
         texture("normal", ColorSpace::Linear, normal),
         texture("roughness", ColorSpace::Linear, orm),
     ]
+}
+
+const TEST_LEAF: Look = Look {
+    seed: 5,
+    dark: Vec3::new(0.05, 0.12, 0.03),
+    light: Vec3::new(0.20, 0.34, 0.10),
+    features: 12.0,
+    depth: 1.0,
+    roughness: 0.8,
+};
+
+/// A kit without any downloaded file. Plants are single blades.
+pub fn test_kit() -> ClearingKit {
+    let surface =
+        |name, look, size, metres| Surface { pictures: surface_pictures(name, look, size), metres };
+    let plant = |name| Plant {
+        surface: surface(name, TEST_LEAF, 64, 1.0),
+        shapes: vec![Mesh {
+            positions: vec![[-0.02, 0.0, 0.0], [0.02, 0.0, 0.0], [0.0, 0.25, 0.03]],
+            normals: vec![[0.0, 0.0, 1.0]; 3],
+            uvs: vec![[0.0, 1.0], [1.0, 1.0], [0.5, 0.0]],
+            triangles: vec![[0, 1, 2]],
+            ..Mesh::default()
+        }],
+    };
+    ClearingKit {
+        ground: surface("soil", TEST_SOIL, 512, 2.0),
+        stone: surface("stone", TEST_STONE, 512, 2.5),
+        bark: surface("bark", TEST_STONE, 64, 1.0),
+        twigs: surface("twigs", TEST_LEAF, 64, 1.0),
+        grass: surface("grass", TEST_LEAF, 64, 1.0),
+        fern: plant("fern"),
+    }
 }

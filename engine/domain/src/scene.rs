@@ -18,6 +18,9 @@ pub struct Mesh {
     pub normals: Vec<[f32; 3]>,
     pub uvs: Vec<[f32; 2]>,
     pub triangles: Vec<[u32; 3]>,
+    /// How much open sky each point sees, 0 to 1. Leaves need it: the inside
+    /// of a tree is dark. Empty for other meshes.
+    pub openness: Vec<f32>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,15 +64,51 @@ pub enum Material {
     /// Two pictures sets placed by position in the world: `flat` on level
     /// ground, `steep` on slopes, mixed without a visible line.
     Ground { flat: SurfaceLayer, steep: SurfaceLayer },
+    /// Leaves and grass, placed by the mesh's coordinates: cut out by the alpha
+    /// of the colour picture, seen from both sides, lit through by the sun.
+    Foliage(SurfaceLayer),
 }
 
-/// One mesh shown at many places.
-#[derive(Clone, Debug)]
-pub struct ObjectBatch {
+/// A mesh with its material. A tree, for example, has bark and leaves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Part {
     pub mesh: usize,
     pub material: usize,
-    pub transforms: Vec<Mat4>,
+}
+
+/// How a thing is drawn up to some distance from the camera.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DetailLevel {
+    pub parts: Vec<Part>,
+    /// Metres, for a 35 mm lens at normal detail. May be infinite.
+    pub until_m: f32,
     pub casts_shadow: bool,
+}
+
+/// One thing shown at many places, simpler the further away it is. Past the
+/// last level it is not drawn.
+#[derive(Clone, Debug)]
+pub struct ObjectBatch {
+    /// From near to far.
+    pub levels: Vec<DetailLevel>,
+    pub transforms: Vec<Mat4>,
+    /// Copies within one square of this size change level together. Far from
+    /// the middle of the world the squares grow.
+    pub tile_m: f32,
+}
+
+impl ObjectBatch {
+    /// Something that looks the same from everywhere.
+    pub fn fixed(mesh: usize, material: usize, transforms: Vec<Mat4>) -> Self {
+        let parts = vec![Part { mesh, material }];
+        let level = DetailLevel { parts, until_m: f32::INFINITY, casts_shadow: true };
+        Self { levels: vec![level], transforms, tile_m: 24.0 }
+    }
+
+    /// The level to draw at a distance; nothing when it is too far away.
+    pub fn level_at(&self, distance_m: f32) -> Option<usize> {
+        self.levels.iter().position(|l| distance_m < l.until_m)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -134,6 +173,7 @@ impl std::error::Error for SceneError {}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SceneSize {
+    /// From the scene's own camera in every direction, not only the visible one.
     pub triangles_drawn: u64,
     pub objects: u64,
 }
@@ -151,6 +191,12 @@ impl Mesh {
             self.normals.len() == n && self.uvs.len() == n,
             part,
             "positions, normals and uvs differ in number",
+        )?;
+        ensure(
+            (self.openness.is_empty() || self.openness.len() == n)
+                && self.openness.iter().all(|o| (0.0..=1.0).contains(o)),
+            part,
+            "its openness is incomplete or outside 0 to 1",
         )?;
         ensure(
             self.triangles.iter().flatten().all(|&i| (i as usize) < n),
@@ -244,7 +290,7 @@ impl Scene {
         for (i, m) in self.materials.iter().enumerate() {
             let part = format!("material {i}");
             match m {
-                Material::Surface(layer) => layer.check(self, &part)?,
+                Material::Surface(layer) | Material::Foliage(layer) => layer.check(self, &part)?,
                 Material::Ground { flat, steep } => {
                     flat.check(self, &part)?;
                     steep.check(self, &part)?;
@@ -254,14 +300,7 @@ impl Scene {
         let mut size = SceneSize { triangles_drawn: 0, objects: 0 };
         for (i, o) in self.objects.iter().enumerate() {
             let part = format!("object batch {i}");
-            let Some(mesh) = self.meshes.get(o.mesh) else {
-                return Err(SceneError { part, reason: "uses a mesh that does not exist" });
-            };
-            ensure(
-                o.material < self.materials.len(),
-                part.as_str(),
-                "uses a material that does not exist",
-            )?;
+            self.check_levels(o, &part)?;
             ensure(!o.transforms.is_empty(), part.as_str(), "is placed nowhere")?;
             ensure(
                 o.transforms.iter().all(|t| t.is_finite() && t.determinant().abs() > 1e-12),
@@ -269,13 +308,44 @@ impl Scene {
                 "has a position or size that cannot be used",
             )?;
             size.objects += o.transforms.len() as u64;
-            size.triangles_drawn += (o.transforms.len() * mesh.triangles.len()) as u64;
+            let triangles: Vec<u64> = o.levels.iter().map(|l| self.triangles_of(l)).collect();
+            let level_of = |t: &Mat4| o.level_at(t.w_axis.truncate().distance(self.camera.eye));
+            size.triangles_drawn +=
+                o.transforms.iter().filter_map(level_of).map(|l| triangles[l]).sum::<u64>();
         }
         ensure(size.objects > 0, "scene", "is empty")?;
         ensure(size.objects <= MAX_OBJECTS as u64, "scene", "has too many objects")?;
         self.check_light()?;
         ensure(self.camera.is_valid(), "camera", "has settings no real camera has")?;
         Ok(size)
+    }
+
+    fn triangles_of(&self, level: &DetailLevel) -> u64 {
+        level.parts.iter().map(|p| self.meshes[p.mesh].triangles.len() as u64).sum()
+    }
+
+    fn check_levels(&self, o: &ObjectBatch, part: &str) -> Result<(), SceneError> {
+        ensure(!o.levels.is_empty(), part, "has no level of detail")?;
+        ensure((1.0..=1000.0).contains(&o.tile_m), part, "tile size is outside 1 m to 1 km")?;
+        ensure(
+            o.levels[0].until_m > 0.0 && o.levels.windows(2).all(|w| w[0].until_m < w[1].until_m),
+            part,
+            "its levels of detail are not ordered from near to far",
+        )?;
+        for p in o.levels.iter().flat_map(|l| &l.parts) {
+            let Some(mesh) = self.meshes.get(p.mesh) else {
+                return ensure(false, part, "uses a mesh that does not exist");
+            };
+            let Some(material) = self.materials.get(p.material) else {
+                return ensure(false, part, "uses a material that does not exist");
+            };
+            ensure(
+                !matches!(material, Material::Foliage(_)) || !mesh.openness.is_empty(),
+                part,
+                "has leaves without openness",
+            )?;
+        }
+        ensure(o.levels.iter().all(|l| !l.parts.is_empty()), part, "has an empty level of detail")
     }
 
     fn check_light(&self) -> Result<(), SceneError> {
@@ -334,6 +404,7 @@ mod tests {
                 normals: vec![[0.0, 1.0, 0.0]; 3],
                 uvs: vec![[0.0; 2]; 3],
                 triangles: vec![[0, 2, 1]],
+                ..Mesh::default()
             }],
             textures: vec![picture("c", ColorSpace::Srgb), picture("n", ColorSpace::Linear)],
             materials: vec![Material::Surface(SurfaceLayer {
@@ -342,12 +413,7 @@ mod tests {
                 occlusion_roughness_metal: 1,
                 metres_per_repeat: 1.0,
             })],
-            objects: vec![ObjectBatch {
-                mesh: 0,
-                material: 0,
-                transforms: vec![Mat4::IDENTITY; 2],
-                casts_shadow: true,
-            }],
+            objects: vec![ObjectBatch::fixed(0, 0, vec![Mat4::IDENTITY; 2])],
             sun: Sun { direction: Vec3::NEG_Y, color: Vec3::ONE, lux: 100_000.0 },
             sky: Sky { width: 8, height: 4, radiance: vec![[0.3; 3]; 32], lux: 20_000.0 },
             haze: None,
@@ -377,14 +443,35 @@ mod tests {
         assert!(reason(|s| s.meshes[0].triangles[0][1] = 9).contains("does not exist"));
         assert!(reason(|s| s.meshes[0].positions[0][0] = f32::NAN).contains("not finite"));
         assert!(reason(|s| s.meshes[0].uvs.clear()).contains("differ"));
-        assert!(reason(|s| s.objects[0].mesh = 4).contains("mesh"));
-        assert!(reason(|s| s.objects[0].material = 4).contains("material"));
+        assert!(reason(|s| s.objects[0].levels[0].parts[0].mesh = 4).contains("mesh"));
+        assert!(reason(|s| s.objects[0].levels[0].parts[0].material = 4).contains("material"));
         assert!(reason(|s| s.objects[0].transforms[0] = Mat4::ZERO).contains("cannot be used"));
         assert!(reason(|s| s.textures[1].color_space = ColorSpace::Srgb).contains("normal"));
         assert!(reason(|s| s.sky.radiance[3][0] = -1.0).contains("light"));
         assert!(reason(|s| s.sun.lux = f32::NAN).contains("impossible"));
         assert!(reason(|s| s.camera.iso = 0.0).contains("camera"));
         assert!(reason(|s| s.objects.clear()).contains("empty"));
+        assert!(reason(|s| s.objects[0].levels.clear()).contains("no level"));
+        assert!(reason(|s| s.objects[0].levels[0].until_m = f32::NAN).contains("ordered"));
+        assert!(reason(|s| s.meshes[0].openness = vec![1.0]).contains("openness"));
+        let leaves = |s: &mut Scene| {
+            if let Material::Surface(l) = s.materials[0] {
+                s.materials[0] = Material::Foliage(l);
+            }
+        };
+        assert!(reason(leaves).contains("leaves without openness"));
+    }
+
+    #[test]
+    fn far_things_are_simpler_and_then_gone() {
+        let level = |until_m| DetailLevel { parts: vec![], until_m, casts_shadow: true };
+        let batch = ObjectBatch {
+            levels: vec![level(5.0), level(20.0)],
+            ..ObjectBatch::fixed(0, 0, vec![])
+        };
+        let seen = [0.0, 4.9, 5.0, 19.0, 20.0].map(|d| batch.level_at(d));
+        assert_eq!(seen, [Some(0), Some(0), Some(1), Some(1), None]);
+        assert_eq!(ObjectBatch::fixed(0, 0, vec![]).level_at(1e6), Some(0));
     }
 
     #[test]

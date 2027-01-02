@@ -46,6 +46,8 @@ extern const uint8_t LK_MAT_GROUND[];
 extern const size_t LK_MAT_GROUND_LEN;
 extern const uint8_t LK_MAT_AVERAGE[];
 extern const size_t LK_MAT_AVERAGE_LEN;
+extern const uint8_t LK_MAT_FOLIAGE[];
+extern const size_t LK_MAT_FOLIAGE_LEN;
 extern const uint8_t LK_MAT_DEVELOP[];
 extern const size_t LK_MAT_DEVELOP_LEN;
 }
@@ -115,6 +117,7 @@ struct LkEngine {
 
     Material* surface = nullptr;
     Material* ground = nullptr;
+    Material* foliage = nullptr;
     Material* average = nullptr;
     Material* develop = nullptr;
 
@@ -285,6 +288,7 @@ LkEngine* lk_create(int backend) {
 
     e->surface = load_material(*engine, LK_MAT_SURFACE, LK_MAT_SURFACE_LEN);
     e->ground = load_material(*engine, LK_MAT_GROUND, LK_MAT_GROUND_LEN);
+    e->foliage = load_material(*engine, LK_MAT_FOLIAGE, LK_MAT_FOLIAGE_LEN);
     e->average = load_material(*engine, LK_MAT_AVERAGE, LK_MAT_AVERAGE_LEN);
     e->develop = load_material(*engine, LK_MAT_DEVELOP, LK_MAT_DEVELOP_LEN);
 
@@ -299,7 +303,7 @@ LkEngine* lk_create(int backend) {
             .indexCount(3).bufferType(IndexBuffer::IndexType::USHORT).build(*engine);
     e->quad_indices->setBuffer(*engine, own(std::vector<uint16_t>{ 0, 1, 2 }));
 
-    if (!e->surface || !e->ground || !e->average || !e->develop) {
+    if (!e->surface || !e->ground || !e->foliage || !e->average || !e->develop) {
         lk_destroy(e);
         return nullptr;
     }
@@ -314,7 +318,7 @@ void lk_destroy(LkEngine* e) {
     Engine& g = *e->engine;
     g.destroy(e->quad_vertices);
     g.destroy(e->quad_indices);
-    for (Material* m : { e->surface, e->ground, e->average, e->develop }) g.destroy(m);
+    for (Material* m : { e->surface, e->ground, e->foliage, e->average, e->develop }) g.destroy(m);
     g.destroy(e->view);
     g.destroy(e->film);
     g.destroy(e->scene);
@@ -406,12 +410,12 @@ int lk_material(LkEngine* e, const LkMaterial* m) {
     auto const s = surface_sampler();
     auto picture = [&](int32_t i) { return e->textures[size_t(i)]; };
     MaterialInstance* i;
-    if (m->steep[0] < 0) {
-        i = e->surface->createInstance();
+    if (m->kind != LK_GROUND) {
+        i = (m->kind == LK_FOLIAGE ? e->foliage : e->surface)->createInstance();
         i->setParameter("color", picture(m->flat[0]), s);
         i->setParameter("normal", picture(m->flat[1]), s);
         i->setParameter("orm", picture(m->flat[2]), s);
-        i->setParameter("repeats", m->flat_repeats);
+        if (m->kind == LK_SURFACE) i->setParameter("repeats", m->flat_repeats);
     } else {
         i = e->ground->createInstance();
         i->setParameter("flatColor", picture(m->flat[0]), s);
@@ -428,7 +432,7 @@ int lk_material(LkEngine* e, const LkMaterial* m) {
 }
 
 int lk_mesh(LkEngine* e, const float* positions, const float* normals, const float* uvs,
-        uint32_t vertices, const uint32_t* triangles, uint32_t triangle_count) {
+        const float* openness, uint32_t vertices, const uint32_t* triangles, uint32_t triangle_count) {
     Engine& g = *e->engine;
     auto const* p = reinterpret_cast<float3 const*>(positions);
     auto const* n = reinterpret_cast<float3 const*>(normals);
@@ -443,13 +447,17 @@ int lk_mesh(LkEngine* e, const float* positions, const float* normals, const flo
     std::vector<short4> frames(vertices);
     orientation->getQuats(frames.data(), vertices);
 
-    VertexBuffer* vb = VertexBuffer::Builder()
-            .vertexCount(vertices).bufferCount(3)
+    VertexBuffer::Builder layout;
+    layout.vertexCount(vertices).bufferCount(openness ? 4 : 3)
             .attribute(VertexAttribute::POSITION, 0, VertexBuffer::AttributeType::FLOAT3)
             .attribute(VertexAttribute::TANGENTS, 1, VertexBuffer::AttributeType::SHORT4)
             .normalized(VertexAttribute::TANGENTS)
-            .attribute(VertexAttribute::UV0, 2, VertexBuffer::AttributeType::FLOAT2)
-            .build(g);
+            .attribute(VertexAttribute::UV0, 2, VertexBuffer::AttributeType::FLOAT2);
+    if (openness) {
+        layout.attribute(VertexAttribute::COLOR, 3, VertexBuffer::AttributeType::UBYTE4)
+                .normalized(VertexAttribute::COLOR);
+    }
+    VertexBuffer* vb = layout.build(g);
     IndexBuffer* ib = IndexBuffer::Builder()
             .indexCount(triangle_count * 3).bufferType(IndexBuffer::IndexType::UINT).build(g);
     if (!vb || !ib) {
@@ -460,6 +468,13 @@ int lk_mesh(LkEngine* e, const float* positions, const float* normals, const flo
     vb->setBufferAt(g, 0, own(std::vector<float3>(p, p + vertices)));
     vb->setBufferAt(g, 1, own(std::move(frames)));
     vb->setBufferAt(g, 2, own(std::vector<float2>(t, t + vertices)));
+    if (openness) {
+        std::vector<ubyte4> shades(vertices);
+        for (uint32_t i = 0; i < vertices; i++) {
+            shades[i] = ubyte4{ uint8_t(openness[i] * 255.0f + 0.5f) };
+        }
+        vb->setBufferAt(g, 3, own(std::move(shades)));
+    }
     ib->setBuffer(g, own(std::vector<uint32_t>(triangles, triangles + size_t(triangle_count) * 3)));
     e->meshes.push_back({ vb, ib });
     return int(e->meshes.size()) - 1;
@@ -475,7 +490,7 @@ int lk_object(LkEngine* e, int mesh, int material, const float* transforms, uint
     std::vector<mat4f> places(count);
     std::memcpy(places.data(), transforms, count * sizeof(mat4f));
     InstanceBuffer* ib = InstanceBuffer::Builder(count).localTransforms(places.data()).build(g);
-    if (!ib) return 0;
+    if (!ib) return -1;
     e->instances.push_back(ib);
     Mesh const& m = e->meshes[size_t(mesh)];
     Entity const entity = EntityManager::get().create();
@@ -486,14 +501,20 @@ int lk_object(LkEngine* e, int mesh, int material, const float* transforms, uint
             .instances(count, ib)
             .castShadows(casts_shadow != 0)
             .receiveShadows(true)
+            .layerMask(0xff, 0) // hidden
             .build(g, entity);
     if (result != RenderableManager::Builder::Result::Success) {
         EntityManager::get().destroy(entity);
-        return 0;
+        return -1;
     }
     e->scene->addEntity(entity);
     e->objects.push_back(entity);
-    return 1;
+    return int(e->objects.size()) - 1;
+}
+
+void lk_show(LkEngine* e, int object, int visible) {
+    auto& all = e->engine->getRenderableManager();
+    all.setLayerMask(all.getInstance(e->objects[size_t(object)]), 0xff, visible ? 1 : 0);
 }
 
 int lk_light(LkEngine* e, const LkLight* l, const float* radiance, uint32_t width, uint32_t height) {

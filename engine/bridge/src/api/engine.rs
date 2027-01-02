@@ -6,7 +6,8 @@ use lokara_application::ports::PictureOrder;
 use lokara_application::session::{Gesture, Phase, Session, SessionError};
 use lokara_domain::quality::DeviceQuality;
 use lokara_render_filament::Backend;
-use lokara_world::clearing::{ClearingSettings, Scan, clearing_with_scans};
+use lokara_world::clearing::{ClearingSettings, clearing};
+use lokara_world::kit::{ClearingKit, Plant, Scan};
 use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,11 +122,32 @@ impl From<SurfaceScan> for Scan {
     }
 }
 
-/// Builds the Stage 0 place from scanned surfaces and shows it. Takes a few
-/// seconds, in the background.
-pub fn load_clearing(soil: SurfaceScan, stone: SurfaceScan) -> Result<(), EngineProblem> {
-    let scene = clearing_with_scans(ClearingSettings::default(), soil.into(), stone.into());
-    Ok(engine()?.load(scene)?)
+/// The files in the app's folder `assets/world`.
+pub struct ClearingFiles {
+    pub meadow: SurfaceScan,
+    pub stone: SurfaceScan,
+    pub bark: SurfaceScan,
+    pub twig: SurfaceScan,
+    pub grass: SurfaceScan,
+    pub fern: SurfaceScan,
+    pub fern_shapes: Vec<u8>,
+}
+
+/// Builds the Stage 0 place from scanned surfaces and plants and shows it.
+/// Takes a few seconds, in the background.
+pub fn load_clearing(files: ClearingFiles) -> Result<(), EngineProblem> {
+    let surface = |scan: SurfaceScan, name, metres| Scan::from(scan).surface(name, metres);
+    // Pictures of ground and stone repeat at the size they were scanned.
+    let kit = ClearingKit {
+        ground: surface(files.meadow, "meadow", 2.0),
+        stone: surface(files.stone, "stone", 1.8),
+        bark: surface(files.bark, "bark", 1.0),
+        twigs: surface(files.twig, "twig", 1.0),
+        grass: surface(files.grass, "grass", 1.0),
+        fern: Plant::from_files("fern", files.fern.into(), &files.fern_shapes)
+            .map_err(|e| EngineProblem { message: e.to_string() })?,
+    };
+    Ok(engine()?.load(clearing(ClearingSettings::default(), kit))?)
 }
 
 #[frb(sync)]

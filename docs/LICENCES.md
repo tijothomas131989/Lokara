@@ -37,7 +37,10 @@ Filament and the Rust libraries bring further parts. `scripts/collect_licences.p
 
 | Files | What | Made by | Licence |
 |---|---|---|---|
-| `app/assets/materials/soil_*` | [forest_ground_04](https://polyhaven.com/a/forest_ground_04) | Poly Haven | CC0-1.0 |
-| `app/assets/materials/stone_*` | [rock_boulder_dry](https://polyhaven.com/a/rock_boulder_dry) | Poly Haven | CC0-1.0 |
+| `app/assets/world/meadow_*` | [forrest_ground_01](https://polyhaven.com/a/forrest_ground_01) | Poly Haven | CC0-1.0 |
+| `app/assets/world/stone_*` | [rock_boulder_dry](https://polyhaven.com/a/rock_boulder_dry) | Poly Haven | CC0-1.0 |
+| `app/assets/world/bark_*`, `twig_*` | [fir_tree_01](https://polyhaven.com/a/fir_tree_01), pictures only | Poly Haven | CC0-1.0 |
+| `app/assets/world/grass_*` | [grass_medium_01](https://polyhaven.com/a/grass_medium_01), pictures only | Poly Haven | CC0-1.0 |
+| `app/assets/world/fern_*`, `fern.shapes` | [fern_02](https://polyhaven.com/a/fern_02) | Poly Haven | CC0-1.0 |
 
 `scripts/make_materials.py` holds the exact sources and checksums. It uses Basis Universal 1.50 (Apache-2.0) as a build tool only. Tests also use pictures made by our own code (`engine/world/src/test_pictures.rs`).

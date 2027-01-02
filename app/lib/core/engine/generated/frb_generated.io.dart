@@ -30,6 +30,9 @@ abstract class LokaraBridgeApiImplPlatform
   bool dco_decode_bool(dynamic raw);
 
   @protected
+  ClearingFiles dco_decode_box_autoadd_clearing_files(dynamic raw);
+
+  @protected
   EngineSpeed dco_decode_box_autoadd_engine_speed(dynamic raw);
 
   @protected
@@ -42,7 +45,7 @@ abstract class LokaraBridgeApiImplPlatform
   FilmProgress dco_decode_box_autoadd_film_progress(dynamic raw);
 
   @protected
-  SurfaceScan dco_decode_box_autoadd_surface_scan(dynamic raw);
+  ClearingFiles dco_decode_clearing_files(dynamic raw);
 
   @protected
   EngineGraphics dco_decode_engine_graphics(dynamic raw);
@@ -117,6 +120,11 @@ abstract class LokaraBridgeApiImplPlatform
   bool sse_decode_bool(SseDeserializer deserializer);
 
   @protected
+  ClearingFiles sse_decode_box_autoadd_clearing_files(
+    SseDeserializer deserializer,
+  );
+
+  @protected
   EngineSpeed sse_decode_box_autoadd_engine_speed(SseDeserializer deserializer);
 
   @protected
@@ -131,7 +139,7 @@ abstract class LokaraBridgeApiImplPlatform
   );
 
   @protected
-  SurfaceScan sse_decode_box_autoadd_surface_scan(SseDeserializer deserializer);
+  ClearingFiles sse_decode_clearing_files(SseDeserializer deserializer);
 
   @protected
   EngineGraphics sse_decode_engine_graphics(SseDeserializer deserializer);
@@ -210,6 +218,12 @@ abstract class LokaraBridgeApiImplPlatform
   void sse_encode_bool(bool self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_clearing_files(
+    ClearingFiles self,
+    SseSerializer serializer,
+  );
+
+  @protected
   void sse_encode_box_autoadd_engine_speed(
     EngineSpeed self,
     SseSerializer serializer,
@@ -231,10 +245,7 @@ abstract class LokaraBridgeApiImplPlatform
   );
 
   @protected
-  void sse_encode_box_autoadd_surface_scan(
-    SurfaceScan self,
-    SseSerializer serializer,
-  );
+  void sse_encode_clearing_files(ClearingFiles self, SseSerializer serializer);
 
   @protected
   void sse_encode_engine_graphics(

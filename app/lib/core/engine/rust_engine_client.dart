@@ -80,21 +80,38 @@ class RustEngineClient implements EngineClient {
       quality: quality,
     );
     if (status.scene != null) return;
-    final (soil, stone) = await (_scan('soil'), _scan('stone')).wait;
-    await rust.loadClearing(soil: soil, stone: stone);
+    final (meadow, stone, bark, twig, grass, fern, fernShapes) = await (
+      _scan('meadow'),
+      _scan('stone'),
+      _scan('bark'),
+      _scan('twig'),
+      _scan('grass'),
+      _scan('fern'),
+      _worldFile('fern.shapes'),
+    ).wait;
+    await rust.loadClearing(
+      files: rust.ClearingFiles(
+        meadow: meadow,
+        stone: stone,
+        bark: bark,
+        twig: twig,
+        grass: grass,
+        fern: fern,
+        fernShapes: fernShapes,
+      ),
+    );
   }
 
-  /// The scans come from scripts/make_materials.py.
-  Future<rust.SurfaceScan> _scan(String name) async {
-    Future<Uint8List> file(String kind) async {
-      final key = 'assets/materials/${name}_$kind.ktx2';
-      return Uint8List.sublistView(await rootBundle.load(key));
-    }
+  /// Made by scripts/make_materials.py.
+  Future<Uint8List> _worldFile(String name) async {
+    return Uint8List.sublistView(await rootBundle.load('assets/world/$name'));
+  }
 
+  Future<rust.SurfaceScan> _scan(String name) async {
     return rust.SurfaceScan(
-      color: await file('color'),
-      normal: await file('normal'),
-      occlusionRoughnessMetal: await file('orm'),
+      color: await _worldFile('${name}_color.ktx2'),
+      normal: await _worldFile('${name}_normal.ktx2'),
+      occlusionRoughnessMetal: await _worldFile('${name}_orm.ktx2'),
     );
   }
 

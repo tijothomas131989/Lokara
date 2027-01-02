@@ -1,6 +1,9 @@
 //! The Stage 0 place: a clearing with boulders, below mountains.
 
+use crate::kit::{ClearingKit, Pictures};
 use crate::noise::Random;
+use crate::plants::fir::{self, Fir};
+use crate::plants::{fern, grass, planting};
 use crate::rock::boulder;
 use crate::sky::{SkySettings, clear_sky};
 use crate::terrain::{Terrain, TerrainSettings};
@@ -8,69 +11,28 @@ use glam::{Mat4, Quat, Vec2, Vec3};
 use lokara_domain::camera::{Camera, OrbitLimits};
 use lokara_domain::camera_path::{CameraKey, CameraPath};
 use lokara_domain::ground::HeightGrid;
-use lokara_domain::scene::{
-    ColorSpace, Haze, Material, ObjectBatch, Scene, SurfaceLayer, Texture, TextureData,
-};
+use lokara_domain::scene::{DetailLevel, Haze, Material, Mesh, ObjectBatch, Part, Scene};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ClearingSettings {
     pub seed: u64,
     pub sun_height: f32,
     pub sun_heading: f32,
+    /// Grass, ferns and trees; without them only ground and stones.
+    pub planted: bool,
 }
 
 impl Default for ClearingSettings {
     fn default() -> Self {
-        Self { seed: 48_213, sun_height: 0.62, sun_heading: 1.25 }
+        Self { seed: 48_213, sun_height: 0.62, sun_heading: 1.25, planted: true }
     }
-}
-
-/// Pictures for the two surfaces: colour, normal, occlusion-roughness-metal.
-pub struct Pictures {
-    pub ground: [Texture; 3],
-    pub ground_metres: f32,
-    pub stone: [Texture; 3],
-    pub stone_metres: f32,
-}
-
-/// One scanned surface: three KTX2 files.
-pub struct Scan {
-    pub color: Vec<u8>,
-    pub normal: Vec<u8>,
-    pub occlusion_roughness_metal: Vec<u8>,
-}
-
-impl Scan {
-    fn textures(self, name: &str) -> [Texture; 3] {
-        let texture = |kind: &str, color_space, file| Texture {
-            name: format!("{name} {kind}"),
-            color_space,
-            data: TextureData::Ktx2(file),
-        };
-        [
-            texture("colour", ColorSpace::Srgb, self.color),
-            texture("normal", ColorSpace::Linear, self.normal),
-            texture("roughness", ColorSpace::Linear, self.occlusion_roughness_metal),
-        ]
-    }
-}
-
-/// The place with its scanned surfaces, each at the size it was scanned:
-/// stony forest soil (3.15 m) and weathered boulder (1.8 m).
-pub fn clearing_with_scans(settings: ClearingSettings, soil: Scan, stone: Scan) -> Scene {
-    let pictures = Pictures {
-        ground: soil.textures("soil"),
-        ground_metres: 3.15,
-        stone: stone.textures("stone"),
-        stone_metres: 1.8,
-    };
-    clearing(settings, pictures)
 }
 
 const SHAPES: usize = 5;
-/// Every shape exists in three levels of detail. Stones never move towards the
-/// camera's minimum distance, so their size alone decides the level.
-const DETAILS: [u32; 3] = [2, 3, 5];
+/// Small, middle and large stones: how finely each is drawn up to which
+/// distance. Every step has four times the triangles of the one before.
+const STONES: [&[(u32, f32)]; 3] =
+    [&[(2, 48.0)], &[(3, 14.0), (2, f32::INFINITY)], &[(5, 7.0), (4, 20.0), (3, f32::INFINITY)]];
 
 fn detail_for(size: f32) -> usize {
     if size < 0.3 {
@@ -92,8 +54,15 @@ pub fn terrain(seed: u64) -> Terrain {
     })
 }
 
-pub fn clearing(settings: ClearingSettings, pictures: Pictures) -> Scene {
-    let land = terrain(settings.seed);
+const PATCHES: usize = 4;
+const FIRS: usize = 4;
+const FERNS: usize = 4;
+
+/// The place with a meadow, boulders and a fir forest below the mountains.
+pub fn clearing(settings: ClearingSettings, kit: ClearingKit) -> Scene {
+    let seed = settings.seed;
+    let land = terrain(seed);
+    let drawn = land.drawn();
     let light = clear_sky(
         SkySettings {
             sun_height: settings.sun_height,
@@ -102,53 +71,90 @@ pub fn clearing(settings: ClearingSettings, pictures: Pictures) -> Scene {
         },
         256,
     );
-    let layer = |first: usize, metres_per_repeat| SurfaceLayer {
-        base_color: first,
-        normal: first + 1,
-        occlusion_roughness_metal: first + 2,
-        metres_per_repeat,
-    };
-    let (soil, stone) = (layer(0, pictures.ground_metres), layer(3, pictures.stone_metres));
+
+    let mut pictures = Pictures::default();
+    let (meadow, stone) = (pictures.layer(kit.ground), pictures.layer(kit.stone));
+    let materials = vec![
+        Material::Ground { flat: meadow, steep: stone },
+        Material::Ground { flat: stone, steep: stone },
+        Material::Surface(pictures.layer(kit.bark)),
+        Material::Foliage(pictures.layer(kit.twigs)),
+        Material::Foliage(pictures.layer(kit.grass)),
+        Material::Foliage(pictures.layer(kit.fern.surface)),
+    ];
+    let [land_look, rock_look, bark, twigs, grass_look, fern_look] = [0, 1, 2, 3, 4, 5];
 
     let mut meshes = vec![land.mesh()];
-    for detail in DETAILS {
-        meshes.extend((0..SHAPES as u64).map(|i| boulder(settings.seed ^ (i * 101), detail)));
-    }
-    let mut objects = vec![ObjectBatch {
-        mesh: 0,
-        material: 0,
-        transforms: vec![Mat4::IDENTITY],
-        casts_shadow: true,
-    }];
-    for (i, transforms) in place_boulders(settings.seed, &land).into_iter().enumerate() {
-        if !transforms.is_empty() {
-            objects.push(ObjectBatch { mesh: i + 1, material: 1, transforms, casts_shadow: true });
-        }
+    let mut objects = vec![ObjectBatch::fixed(0, land_look, vec![Mat4::IDENTITY])];
+    let mut add = |mesh: Mesh| {
+        meshes.push(mesh);
+        meshes.len() - 1
+    };
+
+    for (i, transforms) in place_boulders(seed, &land).into_iter().enumerate() {
+        let (stone, shape) = (STONES[i / SHAPES], (i % SHAPES) as u64);
+        let levels = stone.iter().map(|&(detail, until_m)| {
+            let mesh = add(boulder(seed ^ (shape * 101), detail));
+            let parts = vec![Part { mesh, material: rock_look }];
+            DetailLevel { parts, until_m, casts_shadow: true }
+        });
+        objects.push(ObjectBatch { levels: levels.collect(), transforms, tile_m: 8.0 });
     }
 
+    if settings.planted {
+        let patches = planting::grass::<PATCHES>(seed, &drawn);
+        for (i, transforms) in patches.into_iter().enumerate() {
+            let meshes = grass::patch(seed ^ (i as u64 + 1));
+            let levels =
+                meshes.into_iter().zip(grass::UNTIL_M).enumerate().map(|(n, (m, until_m))| {
+                    let parts = vec![Part { mesh: add(m), material: grass_look }];
+                    DetailLevel { parts, until_m, casts_shadow: n == 0 }
+                });
+            objects.push(ObjectBatch { levels: levels.collect(), transforms, tile_m: 4.0 });
+        }
+
+        for (i, transforms) in planting::firs::<FIRS>(seed, &drawn).into_iter().enumerate() {
+            let tree = Fir::grow(seed ^ (0xF1 + i as u64), 11.0 + i as f32);
+            let levels = tree.levels().into_iter().zip(fir::UNTIL_M).map(|(l, until_m)| {
+                let bark = l.bark.map(|m| Part { mesh: add(m), material: bark });
+                let leaves = Part { mesh: add(l.twigs), material: twigs };
+                let parts = bark.into_iter().chain([leaves]).collect();
+                DetailLevel { parts, until_m, casts_shadow: until_m.is_finite() }
+            });
+            objects.push(ObjectBatch { levels: levels.collect(), transforms, tile_m: 12.0 });
+        }
+
+        for (shape, transforms) in
+            kit.fern.shapes.iter().zip(planting::ferns::<FERNS>(seed, &drawn))
+        {
+            let levels = fern::levels(seed, shape).into_iter().zip(fern::UNTIL_M).enumerate().map(
+                |(n, (m, until_m))| {
+                    let parts = vec![Part { mesh: add(m), material: fern_look }];
+                    DetailLevel { parts, until_m, casts_shadow: n == 0 }
+                },
+            );
+            objects.push(ObjectBatch { levels: levels.collect(), transforms, tile_m: 6.0 });
+        }
+    }
+    objects.retain(|o| !o.transforms.is_empty());
+
     // A little wider than the camera can ever travel.
-    let ground = HeightGrid::sample(110.0, 221, |p| land.height(p));
+    let ground = HeightGrid::sample(40.0, 161, |p| land.height(p));
     let eye_at = Vec2::new(6.5, 9.0);
     let eye = Vec3::new(eye_at.x, land.height(eye_at) + 1.7, eye_at.y);
     let target = Vec3::new(0.0, land.height(Vec2::ZERO) + 0.9, 0.0);
     Scene {
         name: "Clearing".into(),
         meshes,
-        textures: pictures.ground.into_iter().chain(pictures.stone).collect(),
-        materials: vec![
-            Material::Ground { flat: soil, steep: stone },
-            Material::Ground { flat: stone, steep: stone },
-        ],
+        textures: pictures.0,
+        materials,
         objects,
         sun: light.sun,
         sky: light.sky,
-        haze: Some(Haze { start_m: 30.0, density: 0.0011, height_falloff: 0.006 }),
+        haze: Some(Haze { start_m: 20.0, density: 0.0016, height_falloff: 0.006 }),
         camera: Camera::daylight(eye, target),
-        orbit_limits: OrbitLimits {
-            min_distance: 2.0,
-            max_distance: 60.0,
-            max_target_radius: 40.0,
-        },
+        // Inside the ring of trees.
+        orbit_limits: OrbitLimits { min_distance: 2.0, max_distance: 14.0, max_target_radius: 5.0 },
         ground,
     }
 }
@@ -189,7 +195,7 @@ const WALK: [(f32, [f32; 2], f32); 4] = [
 fn place_boulders(seed: u64, land: &Terrain) -> Vec<Vec<Mat4>> {
     let mut random = Random::new(seed ^ 0xB0_1D);
     let mut taken: Vec<(Vec2, f32)> = vec![(Vec2::new(6.5, 9.0), 1.5)]; // keep the camera free
-    let mut shapes = vec![Vec::new(); SHAPES * DETAILS.len()];
+    let mut shapes = vec![Vec::new(); SHAPES * STONES.len()];
     let mut put = |at: Vec2, size: f32, random: &mut Random, taken: &mut Vec<(Vec2, f32)>| {
         if taken.iter().any(|(p, r)| p.distance(at) < (r + size) * 0.85) {
             return;
@@ -220,14 +226,8 @@ fn place_boulders(seed: u64, land: &Terrain) -> Vec<Vec<Mat4>> {
 
 /// The same place with stand-in pictures, for tests without assets.
 pub fn clearing_with_test_pictures(settings: ClearingSettings) -> Scene {
-    use crate::test_pictures::{TEST_SOIL, TEST_STONE, surface_pictures};
-    let pictures = Pictures {
-        ground: surface_pictures("soil", TEST_SOIL, 512),
-        ground_metres: 2.0,
-        stone: surface_pictures("stone", TEST_STONE, 512),
-        stone_metres: 2.5,
-    };
-    clearing(settings, pictures)
+    use crate::test_pictures::test_kit;
+    clearing(settings, test_kit())
 }
 
 #[cfg(test)]

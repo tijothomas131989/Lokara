@@ -104,6 +104,7 @@ pub fn scene(name: &str) -> Scene {
             normals: vec![[0.0, 1.0, 0.0]; 3],
             uvs: vec![[0.0; 2]; 3],
             triangles: vec![[0, 2, 1]],
+            ..Mesh::default()
         }],
         textures: vec![picture(ColorSpace::Srgb), picture(ColorSpace::Linear)],
         materials: vec![Material::Surface(SurfaceLayer {
@@ -112,12 +113,7 @@ pub fn scene(name: &str) -> Scene {
             occlusion_roughness_metal: 1,
             metres_per_repeat: 1.0,
         })],
-        objects: vec![ObjectBatch {
-            mesh: 0,
-            material: 0,
-            transforms: vec![glam::Mat4::IDENTITY],
-            casts_shadow: false,
-        }],
+        objects: vec![ObjectBatch::fixed(0, 0, vec![glam::Mat4::IDENTITY])],
         sun: Sun { direction: glam::Vec3::NEG_Y, color: glam::Vec3::ONE, lux: 1000.0 },
         sky: Sky { width: 8, height: 4, radiance: vec![[0.3; 3]; 32], lux: 1000.0 },
         haze: None,

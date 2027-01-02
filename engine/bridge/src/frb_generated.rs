@@ -156,12 +156,11 @@ fn wire__crate__api__engine__load_clearing_impl(
             };
             let mut deserializer =
                 flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_soil = <crate::api::engine::SurfaceScan>::sse_decode(&mut deserializer);
-            let api_stone = <crate::api::engine::SurfaceScan>::sse_decode(&mut deserializer);
+            let api_files = <crate::api::engine::ClearingFiles>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, crate::api::engine::EngineProblem>((move || {
-                    let output_ok = crate::api::engine::load_clearing(api_soil, api_stone)?;
+                    let output_ok = crate::api::engine::load_clearing(api_files)?;
                     std::result::Result::Ok(output_ok)
                 })())
             }
@@ -447,6 +446,28 @@ impl SseDecode for bool {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         deserializer.cursor.read_u8().unwrap() != 0
+    }
+}
+
+impl SseDecode for crate::api::engine::ClearingFiles {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_meadow = <crate::api::engine::SurfaceScan>::sse_decode(deserializer);
+        let mut var_stone = <crate::api::engine::SurfaceScan>::sse_decode(deserializer);
+        let mut var_bark = <crate::api::engine::SurfaceScan>::sse_decode(deserializer);
+        let mut var_twig = <crate::api::engine::SurfaceScan>::sse_decode(deserializer);
+        let mut var_grass = <crate::api::engine::SurfaceScan>::sse_decode(deserializer);
+        let mut var_fern = <crate::api::engine::SurfaceScan>::sse_decode(deserializer);
+        let mut var_fernShapes = <Vec<u8>>::sse_decode(deserializer);
+        return crate::api::engine::ClearingFiles {
+            meadow: var_meadow,
+            stone: var_stone,
+            bark: var_bark,
+            twig: var_twig,
+            grass: var_grass,
+            fern: var_fern,
+            fern_shapes: var_fernShapes,
+        };
     }
 }
 
@@ -767,6 +788,32 @@ fn pde_ffi_dispatcher_sync_impl(
 // Section: rust2dart
 
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::engine::ClearingFiles {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.meadow.into_into_dart().into_dart(),
+            self.stone.into_into_dart().into_dart(),
+            self.bark.into_into_dart().into_dart(),
+            self.twig.into_into_dart().into_dart(),
+            self.grass.into_into_dart().into_dart(),
+            self.fern.into_into_dart().into_dart(),
+            self.fern_shapes.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::engine::ClearingFiles
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::engine::ClearingFiles>
+    for crate::api::engine::ClearingFiles
+{
+    fn into_into_dart(self) -> crate::api::engine::ClearingFiles {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::engine::EngineGraphics {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
@@ -1027,6 +1074,19 @@ impl SseEncode for bool {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         serializer.cursor.write_u8(self as _).unwrap();
+    }
+}
+
+impl SseEncode for crate::api::engine::ClearingFiles {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::engine::SurfaceScan>::sse_encode(self.meadow, serializer);
+        <crate::api::engine::SurfaceScan>::sse_encode(self.stone, serializer);
+        <crate::api::engine::SurfaceScan>::sse_encode(self.bark, serializer);
+        <crate::api::engine::SurfaceScan>::sse_encode(self.twig, serializer);
+        <crate::api::engine::SurfaceScan>::sse_encode(self.grass, serializer);
+        <crate::api::engine::SurfaceScan>::sse_encode(self.fern, serializer);
+        <Vec<u8>>::sse_encode(self.fern_shapes, serializer);
     }
 }
 

@@ -1,0 +1,66 @@
+// Leaves and grass: cut out by the alpha of the colour picture, seen from both
+// sides, with the sun shining through them.
+//
+// The mesh's colour attribute says how much open sky a point sees. Normals are
+// made for the whole plant, not for each leaf, so they are not turned round on
+// the back of a leaf.
+material {
+    name : foliage,
+    shadingModel : subsurface,
+    requires : [ uv0, color ],
+    blending : masked,
+    maskThreshold : 0.45,
+    culling : none,
+    parameters : [
+        { type : sampler2d, name : color },
+        { type : sampler2d, name : normal },
+        { type : sampler2d, name : orm }
+    ],
+    specularAntiAliasing : true
+}
+
+fragment {
+    float patches(vec2 p) {
+        vec2 i = floor(p);
+        vec2 f = p - i;
+        f = f * f * (3.0 - 2.0 * f);
+        vec4 h = fract(sin(vec4(
+                dot(i, vec2(12.99, 78.23)), dot(i + vec2(1.0, 0.0), vec2(12.99, 78.23)),
+                dot(i + vec2(0.0, 1.0), vec2(12.99, 78.23)),
+                dot(i + vec2(1.0), vec2(12.99, 78.23)))) * 437.58);
+        return mix(mix(h.x, h.y, f.x), mix(h.z, h.w, f.x), f.y);
+    }
+
+    void material(inout MaterialInputs material) {
+        vec2 uv = getUV0();
+        vec3 t = texture(materialParams_normal, uv).xyz * 2.0 - 1.0;
+        material.normal = normalize(vec3(t.xy * 0.6, t.z));
+        prepareMaterial(material);
+
+        // Smaller copies of the picture lose thin leaves. Widen them again, so
+        // that a distant plant does not vanish.
+        vec4 c = texture(materialParams_color, uv);
+        vec2 size = vec2(textureSize(materialParams_color, 0));
+        vec2 dx = dFdx(uv) * size;
+        vec2 dy = dFdy(uv) * size;
+        float level = max(0.5 * log2(max(dot(dx, dx), dot(dy, dy)) + 1e-8), 0.0);
+        float alpha = clamp(c.a * (1.0 + level * 0.6), 0.0, 1.0);
+
+        // No two plants are the same green.
+        vec2 p = getUserWorldPosition().xz;
+        float large = patches(p * 0.13);
+        float small = patches(p * 0.9 + 7.0);
+        vec3 tint = mix(vec3(0.82, 0.94, 0.80), vec3(1.22, 1.06, 0.86), large);
+        vec3 color = c.rgb * tint * (0.85 + 0.3 * small);
+
+        float open = getColor().r;
+        vec3 orm = texture(materialParams_orm, uv).xyz;
+        material.baseColor = vec4(color * mix(0.6, 1.0, open), alpha);
+        material.roughness = max(orm.g, 0.55);
+        material.reflectance = 0.35;
+        material.ambientOcclusion = orm.r * open;
+        material.subsurfaceColor = color * vec3(0.85, 1.0, 0.35) * open;
+        material.thickness = 0.5;
+        material.subsurfacePower = 6.0;
+    }
+}

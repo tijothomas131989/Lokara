@@ -28,7 +28,7 @@ impl Camera {
             focal_length_mm: 28.0,
             aperture: 16.0,
             shutter_seconds: 1.0 / 125.0,
-            iso: 100.0,
+            iso: 150.0,
             focus_distance_m: eye.distance(target).max(0.1),
         }
     }

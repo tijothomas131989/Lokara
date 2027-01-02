@@ -8,7 +8,7 @@ use lokara_domain::ground::HeightGrid;
 use lokara_domain::scene::{ColorSpace, Material, Scene, SurfaceLayer, TextureData};
 
 /// Raise this when the renderer draws the same scene differently than before.
-const LOOK_VERSION: u32 = 1;
+const LOOK_VERSION: u32 = 2;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
 pub struct Fingerprint([u8; 32]);
@@ -117,6 +117,7 @@ pub fn of_scene(scene: &Scene) -> Fingerprint {
         ink.rows(&m.uvs);
         ink.number(m.triangles.len() as u64);
         ink.stream(m.triangles.iter().flatten().map(|i| i.to_le_bytes()));
+        ink.floats(m.openness.iter().copied());
     }
     ink.number(scene.textures.len() as u64);
     for t in &scene.textures {
@@ -145,13 +146,25 @@ pub fn of_scene(scene: &Scene) -> Fingerprint {
                 ink.layer(flat);
                 ink.layer(steep);
             }
+            Material::Foliage(l) => {
+                ink.number(3);
+                ink.layer(l);
+            }
         }
     }
     ink.number(scene.objects.len() as u64);
     for o in &scene.objects {
-        ink.number(o.mesh as u64);
-        ink.number(o.material as u64);
-        ink.number(u64::from(o.casts_shadow));
+        ink.floats([o.tile_m].into_iter());
+        ink.number(o.levels.len() as u64);
+        for l in &o.levels {
+            ink.number(l.parts.len() as u64);
+            for p in &l.parts {
+                ink.number(p.mesh as u64);
+                ink.number(p.material as u64);
+            }
+            ink.floats([l.until_m].into_iter());
+            ink.number(u64::from(l.casts_shadow));
+        }
         ink.number(o.transforms.len() as u64);
         ink.stream(o.transforms.iter().flat_map(|t| t.to_cols_array()).map(f32::to_le_bytes));
     }

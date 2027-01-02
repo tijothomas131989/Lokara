@@ -78,7 +78,7 @@ class _PicturePageState extends ConsumerState<PicturePage> {
               style: context.texts.titleMedium,
             ),
             Text(
-              'Scanned stone and soil. Plants are still missing.',
+              'A test place. The sky is plain and nothing moves in the wind yet.',
               textAlign: TextAlign.center,
               style: context.texts.bodySmall,
             ),

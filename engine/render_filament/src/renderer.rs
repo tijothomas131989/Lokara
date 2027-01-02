@@ -7,8 +7,8 @@ use core::ptr::NonNull;
 use glam::Vec3;
 use lokara_application::ports::{Drawn, Picture, PictureOrder, RenderError, Renderer, Surface};
 use lokara_domain::camera::Camera;
-use lokara_domain::quality::ViewSettings;
-use lokara_domain::scene::{ColorSpace, Material, Scene, SurfaceLayer, TextureData};
+use lokara_domain::quality::{ViewSettings, film_detail};
+use lokara_domain::scene::{ColorSpace, Material, ObjectBatch, Scene, SurfaceLayer, TextureData};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Backend {
@@ -27,12 +27,26 @@ struct Work {
     done: u32,
 }
 
+/// Copies close together, which change their level of detail as one.
+struct ShownGroup {
+    middle: Vec3,
+    half_size: Vec3,
+    /// Distance up to which each level is shown, and its objects in the engine.
+    levels: Vec<(f32, Vec<c_int>)>,
+    shown: Option<usize>,
+}
+
+/// Distances in a scene are meant for this lens.
+const NORMAL_LENS_MM: f32 = 35.0;
+
 /// Owns the C++ engine. The pointer makes this type stay on its thread.
 pub struct FilamentRenderer {
     engine: NonNull<LkEngine>,
     backend: String,
     sun: Vec3,
     work: Option<Work>,
+    groups: Vec<ShownGroup>,
+    detail: f32,
 }
 
 fn error(what: impl Into<String>) -> RenderError {
@@ -81,7 +95,7 @@ impl FilamentRenderer {
         // SAFETY: the engine is alive and the name is a constant C string.
         let name = unsafe { CStr::from_ptr(ffi::lk_backend_name(engine.as_ptr())) };
         let backend = name.to_string_lossy().into_owned();
-        Ok(Self { engine, backend, sun: Vec3::NEG_Y, work: None })
+        Ok(Self { engine, backend, sun: Vec3::NEG_Y, work: None, groups: Vec::new(), detail: 1.0 })
     }
 
     fn e(&self) -> *mut LkEngine {
@@ -109,15 +123,19 @@ impl FilamentRenderer {
         let pictures = |l: &SurfaceLayer| {
             [l.base_color, l.normal, l.occlusion_roughness_metal].map(|i| i as i32)
         };
+        let placed_by_mesh = |kind, l| LkMaterial {
+            kind,
+            flat: pictures(l),
+            steep: [-1; 3],
+            flat_repeats: 1.0,
+            steep_repeats: 1.0,
+        };
         for m in &scene.materials {
             let m = match m {
-                Material::Surface(l) => LkMaterial {
-                    flat: pictures(l),
-                    steep: [-1; 3],
-                    flat_repeats: 1.0,
-                    steep_repeats: 1.0,
-                },
+                Material::Surface(l) => placed_by_mesh(ffi::LK_SURFACE, l),
+                Material::Foliage(l) => placed_by_mesh(ffi::LK_FOLIAGE, l),
                 Material::Ground { flat, steep } => LkMaterial {
+                    kind: ffi::LK_GROUND,
                     flat: pictures(flat),
                     steep: pictures(steep),
                     flat_repeats: 1.0 / flat.metres_per_repeat,
@@ -130,14 +148,17 @@ impl FilamentRenderer {
             }
         }
         for m in &scene.meshes {
-            // SAFETY: the three lists have equal length and triangles name
-            // existing points, both checked. C++ copies the data.
+            let openness =
+                if m.openness.is_empty() { core::ptr::null() } else { m.openness.as_ptr() };
+            // SAFETY: the lists have equal length and triangles name existing
+            // points, both checked. C++ copies the data.
             let index = unsafe {
                 ffi::lk_mesh(
                     self.e(),
                     m.positions.as_ptr().cast(),
                     m.normals.as_ptr().cast(),
                     m.uvs.as_ptr().cast(),
+                    openness,
                     m.positions.len() as u32,
                     m.triangles.as_ptr().cast(),
                     m.triangles.len() as u32,
@@ -150,27 +171,63 @@ impl FilamentRenderer {
         // SAFETY: the engine is alive.
         let largest = unsafe { ffi::lk_max_instances(self.e()) } as usize;
         for o in &scene.objects {
-            for g in group(&scene.meshes[o.mesh], &o.transforms, largest) {
-                let (c, h) = (g.middle, g.half_size);
-                let bounds = [c.x, c.y, c.z, h.x, h.y, h.z];
-                // SAFETY: Mat4 is 16 floats, column by column; indices checked.
-                let ok = unsafe {
-                    ffi::lk_object(
-                        self.e(),
-                        o.mesh as c_int,
-                        o.material as c_int,
-                        g.transforms.as_ptr().cast(),
-                        g.transforms.len() as u32,
-                        bounds.as_ptr(),
-                        c_int::from(o.casts_shadow),
-                    )
-                };
-                if ok == 0 {
-                    return Err(error("An object could not be placed."));
-                }
-            }
+            self.place(scene, o, largest)?;
         }
         self.light(scene)
+    }
+
+    fn place(&mut self, scene: &Scene, o: &ObjectBatch, largest: usize) -> Result<(), RenderError> {
+        for g in group(&scene.meshes, o, largest) {
+            let (c, h) = (g.middle, g.half_size);
+            let bounds = [c.x, c.y, c.z, h.x, h.y, h.z];
+            let mut levels = Vec::with_capacity(o.levels.len());
+            for level in &o.levels {
+                let mut objects = Vec::with_capacity(level.parts.len());
+                for p in &level.parts {
+                    // SAFETY: Mat4 is 16 floats, column by column; indices checked.
+                    let object = unsafe {
+                        ffi::lk_object(
+                            self.e(),
+                            p.mesh as c_int,
+                            p.material as c_int,
+                            g.transforms.as_ptr().cast(),
+                            g.transforms.len() as u32,
+                            bounds.as_ptr(),
+                            c_int::from(level.casts_shadow),
+                        )
+                    };
+                    if object < 0 {
+                        return Err(error("An object could not be placed."));
+                    }
+                    objects.push(object);
+                }
+                levels.push((level.until_m, objects));
+            }
+            self.groups.push(ShownGroup { middle: c, half_size: h, levels, shown: None });
+        }
+        Ok(())
+    }
+
+    /// Shows every group at the level of detail this camera needs.
+    fn choose_detail(&mut self, camera: &Camera, detail: f32) {
+        let engine = self.e();
+        // A longer lens brings things closer.
+        let closer = camera.focal_length_mm / NORMAL_LENS_MM * detail;
+        for g in &mut self.groups {
+            let outside = (camera.eye - g.middle).abs() - g.half_size;
+            let distance = outside.max(Vec3::ZERO).length() / closer;
+            let wanted = g.levels.iter().position(|(until, _)| distance < *until);
+            if wanted == g.shown {
+                continue;
+            }
+            for (level, visible) in [(g.shown, 0), (wanted, 1)] {
+                for &object in level.iter().flat_map(|l| &g.levels[*l].1) {
+                    // SAFETY: the number came from lk_object for this scene.
+                    unsafe { ffi::lk_show(engine, object, visible) };
+                }
+            }
+            g.shown = wanted;
+        }
     }
 
     fn light(&mut self, scene: &Scene) -> Result<(), RenderError> {
@@ -196,6 +253,12 @@ impl FilamentRenderer {
 
     fn step(&mut self) -> Result<Option<Picture>, RenderError> {
         let engine = self.e();
+        // By the camera in the middle of the exposure, so that all passes of a
+        // picture show the same things.
+        let middle = |w: &Work| (camera_within(&w.exposure, 0.5), film_detail(w.order.height));
+        if let Some((camera, detail)) = self.work.as_ref().map(middle) {
+            self.choose_detail(&camera, detail);
+        }
         let Some(work) = &mut self.work else {
             return Err(error("No picture was started."));
         };
@@ -231,12 +294,14 @@ impl Renderer for FilamentRenderer {
 
     fn load(&mut self, scene: &Scene) -> Result<(), RenderError> {
         self.picture_cancel();
+        self.groups.clear();
         // SAFETY: the engine is alive.
         unsafe { ffi::lk_scene_clear(self.e()) };
         let result = self.fill(scene);
         if result.is_err() {
             // SAFETY: as above; half a scene is worse than none.
             unsafe { ffi::lk_scene_clear(self.e()) };
+            self.groups.clear();
         }
         result
     }
@@ -258,6 +323,7 @@ impl Renderer for FilamentRenderer {
     }
 
     fn set_view(&mut self, s: &ViewSettings) {
+        self.detail = s.detail;
         let view = LkView {
             resolution_scale: s.resolution_scale,
             shadow_map_size: s.shadow_map_size,
@@ -272,6 +338,7 @@ impl Renderer for FilamentRenderer {
     }
 
     fn draw(&mut self, camera: &Camera, time_ns: u64) -> Result<Drawn, RenderError> {
+        self.choose_detail(camera, self.detail);
         // SAFETY: the camera lives through the call; no window means "skipped".
         let drawn = unsafe { ffi::lk_draw(self.e(), &camera_for(camera, sample(0)), time_ns) };
         Ok(if drawn == 1 { Drawn::Yes } else { Drawn::Skipped })

@@ -22,6 +22,14 @@ pub struct ViewSettings {
     pub ambient_occlusion: bool,
     pub temporal_antialiasing: bool,
     pub bloom: bool,
+    /// Stretches the distances at which things become simpler; 1 is normal.
+    pub detail: f32,
+}
+
+/// The same for final pictures. They have time, so detail ends only where a
+/// picture of this height could no longer show it.
+pub fn film_detail(height: u32) -> f32 {
+    (height as f32 * 2.5 / 1080.0).clamp(0.4, 5.0)
 }
 
 impl DeviceQuality {
@@ -35,6 +43,7 @@ impl DeviceQuality {
                 ambient_occlusion: false,
                 temporal_antialiasing: false,
                 bloom: true,
+                detail: 0.6,
             },
             Self::Medium => ViewSettings {
                 resolution_scale: 0.7,
@@ -44,6 +53,7 @@ impl DeviceQuality {
                 ambient_occlusion: true,
                 temporal_antialiasing: false,
                 bloom: true,
+                detail: 1.0,
             },
             Self::High => ViewSettings {
                 resolution_scale: 1.0,
@@ -53,6 +63,7 @@ impl DeviceQuality {
                 ambient_occlusion: true,
                 temporal_antialiasing: true,
                 bloom: true,
+                detail: 1.6,
             },
         }
     }
