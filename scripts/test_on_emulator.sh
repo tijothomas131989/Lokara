@@ -17,8 +17,7 @@ emulator -avd lokara -no-window -no-audio -no-boot-anim -no-snapshot \
     -memory 4096 -cores 4 -gpu swiftshader_indirect > "$out/emulator.txt" 2>&1 &
 emulator_pid=$!
 finish() {
-    # Every adb call waits for ever when there is no device.
-    timeout 20 adb logcat -d > "$out/logcat.txt" 2>/dev/null || true
+    # adb waits for ever when there is no device.
     timeout 10 adb emu kill > /dev/null 2>&1 || true
     kill "$emulator_pid" 2>/dev/null || true
 }
@@ -36,21 +35,38 @@ adb shell settings put global window_animation_scale 0
 adb shell wm size 480x800
 adb shell wm density 200
 echo "Emulator is ready after ${SECONDS}s."
-adb logcat -c || true
-
+# Written down as it happens, so that it survives a crash of the emulator.
+adb logcat -v time > "$out/logcat.txt" 2>&1 &
+logcat=$!
 # A picture of the screen every few seconds, to see what the test saw.
-( i=0; while sleep 5; do i=$((i + 1)); adb exec-out screencap -p > "$out/$(printf %03d $i).png" 2>/dev/null || exit 0; done ) &
+(
+    i=0
+    while sleep 4; do
+        i=$((i + 1))
+        timeout 10 adb exec-out screencap -p > "$out/$(printf %03d "$i").png" 2>/dev/null || true
+    done
+) > /dev/null 2>&1 &
 pictures=$!
+
+# Into a file, not a pipe: Gradle's helper would keep a pipe open for ever.
 status=0
-(cd app && timeout 600 flutter test integration_test/engine_test.dart -d emulator-5554) 2>&1 | tee "$out/test.txt" || status=$?
-kill "$pictures" 2>/dev/null || true
+(cd app && timeout -k 10 480 flutter test integration_test/engine_test.dart \
+    -d emulator-5554 --reporter expanded) > "$out/test.txt" 2>&1 || status=$?
+kill "$pictures" "$logcat" 2>/dev/null || true
+tail -60 "$out/test.txt"
 echo "Test ended after ${SECONDS}s with status $status."
+if ! kill -0 "$emulator_pid" 2>/dev/null; then
+    echo "--- THE EMULATOR CRASHED"
+fi
+echo "--- The emulator said"
+tail -25 "$out/emulator.txt"
 
 echo "--- What the engine and Android said"
-adb logcat -d | grep -iE "filament|lokara|FATAL|DEBUG  |AndroidRuntime|EGL_|glGetError" | grep -v "ActivityManager" | tail -120 || true
+grep -iE "filament|lokara|flutter|FATAL|F/DEBUG|AndroidRuntime|EGL_|glGetError" "$out/logcat.txt" \
+    | grep -vE "ActivityManager|PackageManager|artd|dex2oat" | tail -120 || true
 # The fullest picture is the 3D view. Printed as text, because the log can be
 # read in places where the stored files cannot.
-best="$(ls -S "$out"/*.png 2>/dev/null | head -1 || true)"
+best="$(find "$out" -name '*.png' -size +1k -printf '%s %p\n' | sort -rn | head -1 | cut -d' ' -f2-)"
 if [[ -n "$best" ]]; then
     echo "--- SCREENSHOT $(basename "$best")"
     base64 -w 2000 "$best"

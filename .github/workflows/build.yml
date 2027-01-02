@@ -120,6 +120,7 @@ jobs:
           cd app && LOKARA_ABIS=x86_64 flutter build apk --debug --target-platform android-x64 -t integration_test/engine_test.dart
       - name: Test
         run: scripts/test_on_emulator.sh
+        timeout-minutes: 14
       - uses: actions/upload-artifact@v4
         if: always()
         with:
